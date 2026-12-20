@@ -4,6 +4,8 @@ export interface FormFieldControlProps {
   id: string;
   'aria-describedby'?: string;
   'aria-invalid'?: true;
+  required?: true;
+  'aria-required'?: true;
 }
 
 export interface FormFieldProps {
@@ -13,6 +15,8 @@ export interface FormFieldProps {
   id?: string;
   /** Visually hides the label with `sr-only` for compact toolbars or inline inputs. */
   visuallyHiddenLabel?: boolean;
+  /** Marks the control as required by forwarding `required` and `aria-required="true"`. */
+  required?: boolean;
   /** Optional helper text linked to the control via `aria-describedby`. */
   hint?: React.ReactNode;
   /** Optional error text linked via `aria-describedby` and sets `aria-invalid`. */
@@ -41,6 +45,7 @@ export const FormField: React.FC<FormFieldProps> = ({
   label,
   id,
   visuallyHiddenLabel = false,
+  required = false,
   hint,
   error,
   labelAside,
@@ -60,6 +65,7 @@ export const FormField: React.FC<FormFieldProps> = ({
     id: controlId,
     ...(describedBy ? { 'aria-describedby': describedBy } : {}),
     ...(error ? { 'aria-invalid': true as const } : {}),
+    ...(required ? { required: true as const, 'aria-required': true as const } : {}),
   };
 
   let renderedControl: React.ReactNode;
@@ -75,6 +81,10 @@ export const FormField: React.FC<FormFieldProps> = ({
       id: controlId,
       ...(mergedDescribedBy ? { 'aria-describedby': mergedDescribedBy } : {}),
       ...(error ? { 'aria-invalid': true } : {}),
+      ...(required && children.props.required === undefined ? { required: true } : {}),
+      ...(required && children.props['aria-required'] === undefined
+        ? { 'aria-required': true }
+        : {}),
     });
   }
 

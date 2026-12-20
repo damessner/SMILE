@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WEBUNTIS_ACCOUNT_CHANGED_EVENT } from '../app/hooks/useWebUntisOutbox';
 import { localDateKey } from '../components/schulalltag/dateHelpers';
 import { getWebUntisAbsences, type WebUntisAbsenceItem } from '../services/api';
 
@@ -13,6 +14,7 @@ export interface ActivePupilAbsence {
 }
 
 const ABSENCE_CLOCK_TICK_MS = 60_000;
+const EMPTY_ABSENCES: WebUntisAbsenceItem[] = [];
 
 /**
  * Parses WebUntis startTime / endTime values into minutes since midnight (0..1440).
@@ -192,7 +194,7 @@ export interface UseClassAbsencesResult {
  * never blocked.
  */
 export function useClassAbsences(classId: number | null): UseClassAbsencesResult {
-  const [absences, setAbsences] = useState<WebUntisAbsenceItem[]>([]);
+  const [absences, setAbsences] = useState<WebUntisAbsenceItem[]>(EMPTY_ABSENCES);
   const [status, setStatus] = useState<ClassAbsencesStatus>('idle');
   const [clockTick, setClockTick] = useState(() => Date.now());
   const reqSeqRef = useRef(0);
@@ -208,7 +210,7 @@ export function useClassAbsences(classId: number | null): UseClassAbsencesResult
   const load = useCallback(async (targetClassId: number | null) => {
     const seq = ++reqSeqRef.current;
     if (!targetClassId) {
-      setAbsences([]);
+      setAbsences(EMPTY_ABSENCES);
       setStatus('idle');
       return;
     }
@@ -217,22 +219,120 @@ export function useClassAbsences(classId: number | null): UseClassAbsencesResult
     try {
       const res = await getWebUntisAbsences(localDateKey(), targetClassId);
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
-      setAbsences(Array.isArray(res?.absences) ? res.absences : []);
+      const items = Array.isArray(res?.absences) && res.absences.length > 0 ? res.absences : EMPTY_ABSENCES;
+      setAbsences(items);
       setClockTick(Date.now());
       setStatus('loaded');
     } catch (err) {
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
-      setAbsences([]);
+      setAbsences(EMPTY_ABSENCES);
       setStatus(isWebUntisNotConnectedError(err) ? 'disconnected' : 'unavailable');
     }
   }, []);
 
   useEffect(() => {
-    setAbsences([]);
+    setAbsences(EMPTY_ABSENCES);
     void load(classId);
   }, [classId, load]);
 
+  useEffect(() => {
+    const handleAccountChanged = () => {
+      void load(classId);
+    };
+    window.addEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, handleAccountChanged);
+    return () => {
+      window.removeEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, handleAccountChanged);
+    };
+  }, [classId, load]);
+
   // Keep active absence windows up to date while absences are loaded for this class.
+  useEffect(() => {
+    if (absences.length === 0) return;
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        setClockTick(Date.now());
+      }
+    };
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') {
+        return;
+      }
+      setClockTick(Date.now());
+    }, ABSENCE_CLOCK_TICK_MS);
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.clearInterval(timer);
+    };
+  }, [absences.length]);
+
+  const activeAbsenceByPupilId = useMemo(
+    () => buildActiveAbsenceMap(absences, new Date(clockTick)),
+    [absences, clockTick],
+  );
+
+  const refresh = useCallback(async () => {
+    await load(classId);
+  }, [classId, load]);
+
+  return {
+    absences,
+    activeAbsenceByPupilId,
+    status,
+    refresh,
+  };
+}
+
+/**
+ * Fetches today's school-wide WebUntis absences (caller-scoped, no classId) in parallel
+ * and fails open on 409 WEBUNTIS_NOT_CONNECTED or upstream/network errors so Alle Klassen
+ * rendering is never blocked.
+ */
+export function useSchoolAbsences(enabled: boolean): UseClassAbsencesResult {
+  const [absences, setAbsences] = useState<WebUntisAbsenceItem[]>(EMPTY_ABSENCES);
+  const [status, setStatus] = useState<ClassAbsencesStatus>('idle');
+  const [clockTick, setClockTick] = useState(() => Date.now());
+  const reqSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const load = useCallback(async (isEnabled: boolean) => {
+    const seq = ++reqSeqRef.current;
+    if (!isEnabled) {
+      setAbsences(EMPTY_ABSENCES);
+      setStatus('idle');
+      return;
+    }
+
+    setStatus('loading');
+    try {
+      const res = await getWebUntisAbsences(localDateKey());
+      if (!mountedRef.current || seq !== reqSeqRef.current) return;
+      const items = Array.isArray(res?.absences) && res.absences.length > 0 ? res.absences : EMPTY_ABSENCES;
+      setAbsences(items);
+      setClockTick(Date.now());
+      setStatus('loaded');
+    } catch (err) {
+      if (!mountedRef.current || seq !== reqSeqRef.current) return;
+      setAbsences(EMPTY_ABSENCES);
+      setStatus(isWebUntisNotConnectedError(err) ? 'disconnected' : 'unavailable');
+    }
+  }, []);
+
+  useEffect(() => {
+    void load(enabled);
+  }, [enabled, load]);
+
   useEffect(() => {
     if (absences.length === 0) return;
     const timer = window.setInterval(() => {
@@ -247,8 +347,8 @@ export function useClassAbsences(classId: number | null): UseClassAbsencesResult
   );
 
   const refresh = useCallback(async () => {
-    await load(classId);
-  }, [classId, load]);
+    await load(enabled);
+  }, [enabled, load]);
 
   return {
     absences,

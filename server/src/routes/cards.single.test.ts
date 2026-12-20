@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   insertedCards: [] as Array<Record<string, unknown>>,
   insertedAudits: [] as Array<{ table: string | null; values: Record<string, unknown> }>,
   yellowCounts: [] as Array<{ pupilId: number; count: number }>,
+  autoSyncCards: true,
+  teacherShort: 'MUE',
   simulateConcurrentRevoke: false,
   callOrder: [] as string[],
 }));
@@ -39,6 +41,11 @@ const queueWebUntisEventMock = vi.hoisted(() =>
 );
 const queueWebUntisCorrectionMock = vi.hoisted(() =>
   vi.fn(() => {
+    state.callOrder.push('webuntis-correction');
+  }),
+);
+const reconcileWebUntisDeletionMock = vi.hoisted(() =>
+  vi.fn(async () => {
     state.callOrder.push('webuntis-correction');
   }),
 );
@@ -70,8 +77,18 @@ vi.mock('../db/index.js', async (importOriginal) => {
 
   const dbApi = {
     select: (fields?: Record<string, unknown>) => ({
-      from: () => ({
+      from: (table?: unknown) => ({
         where: () => {
+          if (tableName(table) === 'users') {
+            return {
+              limit: async () => [{ webuntisAutoSyncCards: state.autoSyncCards }],
+            };
+          }
+          if (tableName(table) === 'teachers') {
+            return {
+              limit: async () => [{ shortName: state.teacherShort }],
+            };
+          }
           if (fields && 'count' in fields) {
             return {
               groupBy: async () => state.yellowCounts,
@@ -144,7 +161,10 @@ vi.mock('../lib/notification-events.js', () => ({
 }));
 vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: queueWebUntisEventMock,
+  queueWebUntisClassregEvents: vi.fn(),
   queueWebUntisClassregCorrection: queueWebUntisCorrectionMock,
+  queueWebUntisClassregCorrections: vi.fn(),
+  reconcileWebUntisClassregDeletion: reconcileWebUntisDeletionMock,
 }));
 
 const TEST_ENV: Record<string, string> = {
@@ -216,6 +236,8 @@ beforeEach(() => {
   state.insertedCards = [];
   state.insertedAudits = [];
   state.yellowCounts = [];
+  state.autoSyncCards = true;
+  state.teacherShort = 'MUE';
   state.simulateConcurrentRevoke = false;
   state.callOrder = [];
   state.pupil = { id: 22, classId: 2, fullName: 'Bert Beispiel', isArchived: false };
@@ -248,6 +270,7 @@ beforeEach(() => {
   queueNotificationMock.mockClear();
   queueWebUntisEventMock.mockClear();
   queueWebUntisCorrectionMock.mockClear();
+  reconcileWebUntisDeletionMock.mockClear();
   queueTeamsRankMock.mockClear();
 });
 
@@ -290,14 +313,20 @@ describe('POST /api/cards (single-card issuance regressions)', () => {
       teacherId: 101,
       note: 'Wiederholte Störung',
     });
-    expect(queueWebUntisEventMock).toHaveBeenCalledWith({
-      pupilId: 22,
-      classId: 2,
-      type: 'yellow',
-      note: 'Wiederholte Störung',
-      teacherUserId: 'teacher-1',
-      sourceId: CARD_ID,
-    });
+    expect(queueWebUntisEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pupilId: 22,
+        classId: 2,
+        type: 'yellow',
+        note: 'Wiederholte Störung',
+        teacherUserId: 'teacher-1',
+        teacherId: 101,
+        teacherShort: 'MUE',
+        pupilName: 'Bert Beispiel',
+        allowServiceAccountFallback: true,
+        sourceId: CARD_ID,
+      }),
+    );
     expect(queueTeamsRankMock).toHaveBeenCalledWith(
       expect.objectContaining({
         pupilId: 22,
@@ -356,12 +385,41 @@ describe('POST /api/cards (single-card issuance regressions)', () => {
     expect(state.callOrder).toEqual(['broadcast', 'notification', 'webuntis-event', 'teams-rank']);
   });
 
+  it('requires a free-text note for green and yellow cards and skips WebUntis unless opted in', async () => {
+    const emptyGreen = await postCard({ pupilId: 22, classId: 2, cardType: 'green', note: '   ' });
+    expect(emptyGreen.statusCode).toBe(400);
+    const emptyYellow = await postCard({ pupilId: 22, classId: 2, cardType: 'yellow' });
+    expect(emptyYellow.statusCode).toBe(400);
+
+    state.autoSyncCards = false;
+    const optedOutRes = await postCard({
+      pupilId: 22,
+      classId: 2,
+      cardType: 'green',
+      note: 'Hilfsbereit in der Pause',
+    });
+    expect(optedOutRes.statusCode).toBe(201);
+    expect(queueWebUntisEventMock).not.toHaveBeenCalled();
+
+    state.autoSyncCards = true;
+    const optedInRes = await postCard({
+      pupilId: 22,
+      classId: 2,
+      cardType: 'green',
+      note: 'Sehr aufmerksam',
+    });
+    expect(optedInRes.statusCode).toBe(201);
+    expect(queueWebUntisEventMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'green', pupilName: 'Bert Beispiel', teacherShort: 'MUE' }),
+    );
+  });
+
   it('keeps hasPersistedTeacherActor after class and pupil checks in POST /api/cards', async () => {
     const noActorCookie = cookieFor({ teacherId: null });
 
     state.access = { ...state.access, exists: false };
     const missingClassRes = await postCard(
-      { pupilId: 22, classId: 2, cardType: 'green' },
+      { pupilId: 22, classId: 2, cardType: 'green', note: 'Mitarbeit' },
       noActorCookie,
     );
     expect(missingClassRes.statusCode).toBe(404);
@@ -369,14 +427,14 @@ describe('POST /api/cards (single-card issuance regressions)', () => {
     state.access = { ...state.access, exists: true };
     state.pupil = null;
     const missingPupilRes = await postCard(
-      { pupilId: 22, classId: 2, cardType: 'green' },
+      { pupilId: 22, classId: 2, cardType: 'green', note: 'Mitarbeit' },
       noActorCookie,
     );
     expect(missingPupilRes.statusCode).toBe(400);
 
     state.pupil = { id: 22, classId: 2, fullName: 'Bert Beispiel', isArchived: false };
     const missingActorRes = await postCard(
-      { pupilId: 22, classId: 2, cardType: 'green' },
+      { pupilId: 22, classId: 2, cardType: 'green', note: 'Mitarbeit' },
       noActorCookie,
     );
     expect(missingActorRes.statusCode).toBe(503);
@@ -413,15 +471,18 @@ describe('POST /api/cards/:id/revoke (single-card revocation regressions)', () =
       cardId: CARD_ID,
       pupilId: 22,
     });
-    expect(queueWebUntisCorrectionMock).toHaveBeenCalledWith({
-      pupilId: 22,
-      classId: 2,
-      type: 'yellow',
-      note: 'Unterricht gestört',
-      occurredAt: new Date('2026-11-17T08:00:00Z'),
-      teacherUserId: 'teacher-1',
-      sourceId: CARD_ID,
-    });
+    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pupilId: 22,
+        classId: 2,
+        type: 'yellow',
+        note: 'Unterricht gestört',
+        occurredAt: new Date('2026-11-17T08:00:00Z'),
+        teacherUserId: 'teacher-1',
+        sourceId: CARD_ID,
+      }),
+      { onlyIfUpsertExists: true },
+    );
     expect(queueTeamsRankMock).toHaveBeenCalledWith(
       expect.objectContaining({
         pupilId: 22,
@@ -434,14 +495,17 @@ describe('POST /api/cards/:id/revoke (single-card revocation regressions)', () =
     );
   });
 
-  it('skips WebUntis and Teams syncs when revoking a green card', async () => {
-    state.existingCard = { ...state.existingCard, cardType: 'green', note: null };
+  it('reconciles WebUntis and skips Teams syncs when revoking a green card', async () => {
+    state.existingCard = { ...state.existingCard, cardType: 'green', note: 'Lob' };
 
     const res = await postRevoke();
 
     expect(res.statusCode).toBe(200);
-    expect(state.callOrder).toEqual(['broadcast']);
-    expect(queueWebUntisCorrectionMock).not.toHaveBeenCalled();
+    expect(state.callOrder).toEqual(['broadcast', 'webuntis-correction']);
+    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'green', sourceId: CARD_ID }),
+      { onlyIfUpsertExists: true },
+    );
     expect(queueTeamsRankMock).not.toHaveBeenCalled();
   });
 

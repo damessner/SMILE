@@ -1,6 +1,9 @@
+import { useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast } from './Toast';
+import { Dialog } from './ui/Dialog';
 
 function ToastHarness({
   onRetry,
@@ -63,6 +66,28 @@ function ToastHarness({
       >
         Trigger Unique Info
       </button>
+    </div>
+  );
+}
+
+function ToastWithDialogHarness() {
+  const toast = useToast();
+  const [dialogOpen, setDialogOpen] = useState(false);
+
+  return (
+    <div>
+      <button type="button" onClick={() => toast.error('Persistenter Fehler.')}>
+        Show Persistent Error
+      </button>
+      <button type="button" onClick={() => setDialogOpen(true)}>
+        Open Modal
+      </button>
+      {dialogOpen && (
+        <Dialog onClose={() => setDialogOpen(false)} labelledBy="toast-dialog-title">
+          <h2 id="toast-dialog-title">Modal Dialog</h2>
+          <button type="button">Dialog Action</button>
+        </Dialog>
+      )}
     </div>
   );
 }
@@ -304,5 +329,222 @@ describe('Toast', () => {
     // Clicking the retry action invokes the callback.
     fireEvent.click(retryBtn);
     expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves focus to the next remaining toast primary button, then restores prior external focus on keyboard dismiss', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerErrorBtn = screen.getByRole('button', { name: 'Trigger Error' });
+    const triggerActionBtn = screen.getByRole('button', { name: 'Trigger Action' });
+
+    await user.click(triggerErrorBtn);
+    await user.click(triggerActionBtn);
+    expect(document.activeElement).toBe(triggerActionBtn);
+
+    // Focus and dismiss the first toast via keyboard -> focus moves to the remaining toast's primary action button ("Rückgängig").
+    const closeButtons = within(viewport).getAllByRole('button', { name: 'Meldung schließen' });
+    closeButtons[0]!.focus();
+    expect(document.activeElement).toBe(closeButtons[0]);
+    await user.keyboard('{Enter}');
+
+    const undoBtn = within(viewport).getByRole('button', { name: 'Rückgängig' });
+    expect(document.activeElement).toBe(undoBtn);
+
+    // Activate the last toast's action via keyboard -> restores focus to the last focused external button.
+    await user.keyboard('{Enter}');
+    expect(within(viewport).queryByRole('button', { name: 'Rückgängig' })).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(triggerActionBtn);
+  });
+
+  it('falls back to an open dialog instead of an inert external element when dismissing a focused toast', async () => {
+    vi.useRealTimers();
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <div data-testid="background-root">
+          <ToastHarness />
+        </div>
+        <div role="dialog" aria-modal="true" tabIndex={-1} aria-label="Offener Dialog">
+          <button type="button">Dialog Aktion</button>
+        </div>
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerErrorBtn = screen.getByRole('button', { name: 'Trigger Error' });
+
+    // Focus external button, trigger toast, then mark the background inert as dialogStack.ts does.
+    await user.click(triggerErrorBtn);
+    const backgroundRoot = screen.getByTestId('background-root');
+    backgroundRoot.setAttribute('inert', '');
+
+    const closeBtn = within(viewport).getByRole('button', { name: 'Meldung schließen' });
+    closeBtn.focus();
+    await user.keyboard('{Enter}');
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Dialog Aktion' }));
+    expect(document.activeElement).not.toBe(triggerErrorBtn);
+  });
+
+  it('never steals focus when an unfocused toast auto-dismisses', () => {
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerSuccessBtn = screen.getByRole('button', { name: 'Trigger Success' });
+    const triggerInfoBtn = screen.getByRole('button', { name: 'Trigger Info' });
+
+    fireEvent.click(triggerSuccessBtn);
+    expect(within(viewport).getByText('Gespeichert.')).toBeInTheDocument();
+
+    triggerInfoBtn.focus();
+    expect(document.activeElement).toBe(triggerInfoBtn);
+
+    act(() => {
+      vi.advanceTimersByTime(4_250);
+    });
+
+    expect(within(viewport).queryByText('Gespeichert.')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(triggerInfoBtn);
+  });
+});
+
+describe('Toast --toast-viewport-offset and Escape dismissal', () => {
+  let resizeCallbacks: Array<() => void> = [];
+  let observeSpy: ReturnType<typeof vi.fn>;
+  let disconnectSpy: ReturnType<typeof vi.fn>;
+  const OriginalResizeObserver = globalThis.ResizeObserver;
+
+  beforeEach(() => {
+    resizeCallbacks = [];
+    observeSpy = vi.fn();
+    disconnectSpy = vi.fn();
+    class MockResizeObserver {
+      private cb: () => void;
+      constructor(cb: ResizeObserverCallback) {
+        this.cb = () => cb([], this as unknown as ResizeObserver);
+        resizeCallbacks.push(this.cb);
+      }
+      observe(target: Element) {
+        observeSpy(target);
+      }
+      unobserve() {}
+      disconnect() {
+        disconnectSpy();
+      }
+    }
+    vi.stubGlobal('ResizeObserver', MockResizeObserver);
+    document.documentElement.style.removeProperty('--toast-viewport-offset');
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.stubGlobal('ResizeObserver', OriginalResizeObserver);
+    document.documentElement.style.removeProperty('--toast-viewport-offset');
+  });
+
+  it('publishes --toast-viewport-offset while toasts are visible, updates on resize, and resets to 0px when cleared', () => {
+    let mockedHeight = 68;
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          height: mockedHeight,
+          width: 480,
+          top: 0,
+          left: 0,
+          bottom: mockedHeight,
+          right: 480,
+          x: 0,
+          y: 0,
+          toJSON: () => ({}),
+        }) as DOMRect,
+    );
+
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    expect(document.documentElement.style.getPropertyValue('--toast-viewport-offset')).toBe('0px');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Trigger Error' }));
+    expect(observeSpy).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.style.getPropertyValue('--toast-viewport-offset')).toBe('84px');
+
+    mockedHeight = 132;
+    act(() => {
+      for (const cb of resizeCallbacks) cb();
+    });
+    expect(document.documentElement.style.getPropertyValue('--toast-viewport-offset')).toBe('148px');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Meldung schließen' }));
+    expect(disconnectSpy).toHaveBeenCalledTimes(1);
+    expect(document.documentElement.style.getPropertyValue('--toast-viewport-offset')).toBe('0px');
+  });
+
+  it('dismisses the newest persistent toast on Escape without changing document.activeElement', () => {
+    render(
+      <ToastProvider>
+        <ToastHarness />
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    const triggerError = screen.getByRole('button', { name: 'Trigger Error' });
+    const triggerAction = screen.getByRole('button', { name: 'Trigger Action' });
+
+    fireEvent.click(triggerError);
+    fireEvent.click(triggerAction);
+    expect(within(viewport).getByText('Speichern fehlgeschlagen.')).toBeInTheDocument();
+    expect(within(viewport).getByText('Karte vergeben.')).toBeInTheDocument();
+
+    triggerError.focus();
+    expect(document.activeElement).toBe(triggerError);
+
+    // First Escape dismisses the newest toast ("Karte vergeben.") without moving focus.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(viewport).queryByText('Karte vergeben.')).not.toBeInTheDocument();
+    expect(within(viewport).getByText('Speichern fehlgeschlagen.')).toBeInTheDocument();
+    expect(document.activeElement).toBe(triggerError);
+
+    // Second Escape dismisses the remaining persistent error toast without moving focus.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(viewport).queryByText('Speichern fehlgeschlagen.')).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(triggerError);
+  });
+
+  it('yields Escape to an open Dialog so the modal closes without dismissing the toast on the same keypress', () => {
+    render(
+      <ToastProvider>
+        <ToastWithDialogHarness />
+      </ToastProvider>,
+    );
+
+    const viewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
+    fireEvent.click(screen.getByRole('button', { name: 'Show Persistent Error' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Modal' }));
+
+    expect(screen.getByRole('dialog', { name: 'Modal Dialog' })).toBeInTheDocument();
+    expect(within(viewport).getByText('Persistenter Fehler.')).toBeInTheDocument();
+
+    // First Escape closes only the Dialog; toast stays visible.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(viewport).getByText('Persistenter Fehler.')).toBeInTheDocument();
+
+    // Second Escape now dismisses the toast.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(within(viewport).queryByText('Persistenter Fehler.')).not.toBeInTheDocument();
   });
 });
