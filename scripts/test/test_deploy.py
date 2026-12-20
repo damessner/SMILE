@@ -153,7 +153,11 @@ class TestDeployHardening(unittest.TestCase):
 
     def test_prune_backups_sh_prunes_hyphenated_and_keeps_scheduled_dumps(self):
         proc_syntax = subprocess.run(
-            ['bash', '-n'], input=deploy.PRUNE_BACKUPS_SH, text=True, capture_output=True, check=False
+            ['bash', '-n'],
+            input=deploy.PRUNE_BACKUPS_SH,
+            text=True,
+            capture_output=True,
+            check=False,
         )
         self.assertEqual(proc_syntax.returncode, 0, proc_syntax.stderr)
 

@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { Eye, KeyRound, Pencil, Plus, RefreshCw, ShieldAlert, Users, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Check, Eye, KeyRound, Mail, Pencil, RefreshCw, ShieldAlert, Users, X } from 'lucide-react';
 import {
   getAdminUsers,
   resetStartPassword,
@@ -21,6 +21,8 @@ interface Props {
   currentUserRole?: User['role'];
 }
 
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const ROLE_LABEL: Record<AdminUserAccount['role'], string> = {
   admin: 'Administration',
   head_teacher: 'Klassenvorstand',
@@ -28,29 +30,80 @@ const ROLE_LABEL: Record<AdminUserAccount['role'], string> = {
   pupil: 'Schüler/in',
 };
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /**
- * Administrator-only credential handover and recovery email management.
+ * Administrator-only credential handover.
  *
- * Lets school leadership store or update `users.email` inline so teachers can use
- * self-service password reset, while keeping one-time credentials and forced resets
- * available as fallbacks.
+ * This is the delivery channel that replaces the shared bootstrap password. There is no
+ * mail on this LAN, so the administrator generates a one-time credential here and hands it
+ * over out of band; the account is flagged `mustChangePassword` and every mutating
+ * endpoint stays closed until its owner picks their own value.
+ *
+ * The generated credential is shown once, in the open dialog, and deliberately not copied
+ * to the clipboard automatically: a clipboard is reachable by other code on the page, and
+ * the administrator is present to read and relay it.
  */
-export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole = 'admin' }) => {
+export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }) => {
   const confirm = useConfirm();
   const toast = useToast();
   const [accounts, setAccounts] = useState<AdminUserAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busyUsername, setBusyUsername] = useState<string | null>(null);
-  const [editingUsername, setEditingUsername] = useState<string | null>(null);
+  const [editingAccountId, setEditingAccountId] = useState<string | null>(null);
   const [emailDraft, setEmailDraft] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
-  const [savingEmail, setSavingEmail] = useState(false);
+  const [savingEmailId, setSavingEmailId] = useState<string | null>(null);
   const [issued, setIssued] = useState<{ username: string; password: string; notice: string } | null>(
     null
   );
+
+  const recoverySummary = useMemo(() => {
+    const eligible = accounts.filter((account) => account.role !== 'admin');
+    const ready = eligible.filter((account) => account.recoveryReady).length;
+    const missing = eligible.length - ready;
+    return { total: eligible.length, ready, missing };
+  }, [accounts]);
+
+  const startEditingEmail = (account: AdminUserAccount) => {
+    setEditingAccountId(account.id);
+    setEmailDraft(account.email ?? '');
+    setEmailError(null);
+  };
+
+  const cancelEditingEmail = () => {
+    setEditingAccountId(null);
+    setEmailDraft('');
+    setEmailError(null);
+  };
+
+  const handleSaveEmail = async (account: AdminUserAccount, rawValue: string) => {
+    const trimmed = rawValue.trim();
+    if (trimmed && !EMAIL_RE.test(trimmed)) {
+      setEmailError('Bitte eine gültige E-Mail-Adresse angeben.');
+      return;
+    }
+
+    setSavingEmailId(account.id);
+    setEmailError(null);
+    try {
+      await updateAdminUserEmail(account.id, trimmed || null);
+      toast.success(
+        trimmed
+          ? `Wiederherstellungs-E-Mail für ${account.username} gespeichert.`
+          : `Wiederherstellungs-E-Mail für ${account.username} entfernt.`,
+      );
+      setEditingAccountId(null);
+      setEmailDraft('');
+      await load();
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'E-Mail-Adresse konnte nicht gespeichert werden.';
+      setEmailError(message);
+      toast.error(message);
+    } finally {
+      setSavingEmailId(null);
+    }
+  };
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -70,51 +123,6 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole =
   useEffect(() => {
     void load();
   }, [load]);
-
-  const startEditingEmail = (account: AdminUserAccount) => {
-    setEditingUsername(account.username);
-    setEmailDraft(account.email ?? '');
-    setEmailError(null);
-  };
-
-  const cancelEditingEmail = () => {
-    setEditingUsername(null);
-    setEmailDraft('');
-    setEmailError(null);
-  };
-
-  const handleSaveEmail = async (account: AdminUserAccount) => {
-    const trimmed = emailDraft.trim().toLowerCase();
-    if (trimmed && !EMAIL_RE.test(trimmed)) {
-      setEmailError('Bitte geben Sie eine gültige E-Mail-Adresse an.');
-      return;
-    }
-
-    setSavingEmail(true);
-    setEmailError(null);
-    try {
-      const result = await updateAdminUserEmail(account.username, trimmed || null);
-      setAccounts((prev) =>
-        prev.map((item) =>
-          item.username === account.username
-            ? { ...item, email: result.email, hasRecoveryEmail: result.hasRecoveryEmail }
-            : item,
-        ),
-      );
-      toast.success(
-        result.email
-          ? `E-Mail-Adresse für ${account.username} gespeichert.`
-          : `E-Mail-Adresse für ${account.username} entfernt.`,
-      );
-      cancelEditingEmail();
-    } catch (error) {
-      setEmailError(
-        error instanceof Error ? error.message : 'E-Mail-Adresse konnte nicht gespeichert werden.',
-      );
-    } finally {
-      setSavingEmail(false);
-    }
-  };
 
   const handleIssue = async (username: string) => {
     const ok = await confirm({
@@ -199,249 +207,271 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole =
     <Dialog
       onClose={onClose}
       labelledBy="admin-accounts-modal-title"
-      panelClassName="w-full max-w-5xl max-h-[90vh] bg-surface-1 border border-hairline rounded-2xl shadow-lg flex flex-col overflow-hidden text-on-surface"
+      panelClassName="w-full max-w-4xl max-h-[90vh] bg-surface-1 border border-hairline rounded-2xl shadow-lg flex flex-col overflow-hidden text-on-surface"
     >
-      <div className="flex items-start justify-between gap-4 border-b border-hairline px-6 py-4">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-hairline bg-surface-2 text-accent">
-            <Users className="h-5 w-5" aria-hidden="true" />
+        <div className="flex items-center justify-between border-b border-hairline px-6 py-4">
+          <div className="flex items-center gap-2">
+            <Users className="h-5 w-5 text-accent" />
+            <h2 id="admin-accounts-modal-title" className="text-lg font-bold">Konten &amp; Zugangsdaten</h2>
           </div>
-          <div>
-            <h2 id="admin-accounts-modal-title" className="text-lg font-bold text-on-surface">
-              Konten &amp; Zugangsdaten
-            </h2>
-            <p className="mt-0.5 text-sm text-on-surface-muted">
-              Hinterlegte E-Mail-Adressen ermöglichen das selbstständige Zurücksetzen des Passworts.
-            </p>
-          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Schließen"
+            className="rounded-full p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
+          >
+            <X className="h-5 w-5" />
+          </button>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
+
+        {issued && (
+          <StatusBanner
+            tone="warning"
+            icon={<ShieldAlert className="mt-0.5 h-5 w-5" />}
+            className="mx-6 mt-4 items-start rounded-2xl border-2 p-4"
+          >
+            <p className="text-sm font-bold">
+              Einmal-Passwort für {issued.username}
+            </p>
+            <p className="mt-2 font-mono text-xl tracking-wider select-all">
+              {issued.password}
+            </p>
+            <p className="mt-2 text-sm text-on-surface-variant">{issued.notice}</p>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => setIssued(null)}
+              className="mt-3 rounded-xl"
+            >
+              Notiert — schließen
+            </Button>
+          </StatusBanner>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-3 px-6 pt-4">
+          <div className="space-y-1.5">
+            <p className="text-sm text-on-surface-muted">
+              Konten mit <span className="font-semibold text-caution">„Passwort offen“</span> haben ihre
+              Zugangsdaten noch nicht selbst gewählt.
+            </p>
+            {!loading && !loadError && recoverySummary.total > 0 && (
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <Chip tone="green" className="rounded-full">
+                  Reset bereit: {recoverySummary.ready} / {recoverySummary.total}
+                </Chip>
+                {recoverySummary.missing > 0 && (
+                  <Chip tone="amber" className="rounded-full">
+                    {recoverySummary.missing} ohne Wiederherstellungs-E-Mail
+                  </Chip>
+                )}
+              </div>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => void load()}
             disabled={loading}
             aria-label="Neu laden"
-            title="Aktualisieren"
-            className="rounded-xl bg-surface-2 p-2 text-on-surface-variant transition hover:bg-surface-3 hover:text-on-surface disabled:opacity-50 focus-ring"
+            className="rounded-xl bg-surface-2 p-2 text-on-surface-variant transition hover:bg-surface-3 disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Schließen"
-            title="Schließen"
-            className="rounded-xl bg-surface-2 p-2 text-on-surface-muted transition hover:bg-surface-3 hover:text-on-surface focus-ring"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
           </button>
         </div>
-      </div>
 
-      {issued && (
-        <StatusBanner
-          tone="warning"
-          icon={<ShieldAlert className="mt-0.5 h-5 w-5" />}
-          className="mx-6 mt-4 items-start rounded-2xl border-2 p-4"
-        >
-          <p className="text-sm font-bold">
-            Einmal-Passwort für {issued.username}
-          </p>
-          <p className="mt-2 font-mono text-xl tracking-wider select-all">
-            {issued.password}
-          </p>
-          <p className="mt-2 text-sm text-on-surface-variant">{issued.notice}</p>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => setIssued(null)}
-            className="mt-3 rounded-xl"
-          >
-            Notiert — schließen
-          </Button>
-        </StatusBanner>
-      )}
+        <div className="mt-3 flex-1 overflow-y-auto px-6 pb-6">
+          {loadError && (
+            <StatusBanner
+              tone="error"
+              className="rounded-2xl px-4 py-3"
+            >
+              {loadError}
+            </StatusBanner>
+          )}
+          {loading && !loadError && (
+            <p className="px-1 py-6 text-center text-sm text-on-surface-muted">Konten werden geladen…</p>
+          )}
 
-      <div className="flex-1 overflow-y-auto px-6 py-4">
-        {loadError && (
-          <StatusBanner
-            tone="error"
-            className="rounded-2xl px-4 py-3"
-          >
-            {loadError}
-          </StatusBanner>
-        )}
-        {loading && !loadError && (
-          <p className="px-1 py-6 text-center text-sm text-on-surface-muted">Konten werden geladen…</p>
-        )}
+          {!loading && !loadError && (
+            <ul className="space-y-2">
+              {accounts.map((account) => {
+                const isEditingEmail = editingAccountId === account.id;
+                const isSavingEmail = savingEmailId === account.id;
+                const canEditEmail =
+                  account.role !== 'admin' || !currentUserRole || currentUserRole === 'admin';
 
-        {!loading && !loadError && (
-          <ul className="space-y-2.5">
-            {accounts.map((account) => {
-              const isEditing = editingUsername === account.username;
-              const canEditEmail = account.role !== 'admin' || currentUserRole === 'admin';
-              const roleText = `${ROLE_LABEL[account.role]}${account.teacherShort ? ` · ${account.teacherShort}` : ''}`;
-
-              return (
+                return (
                 <li
                   key={account.id}
-                  className={`flex flex-col lg:flex-row lg:items-center justify-between gap-3 rounded-2xl border px-4 py-3.5 transition ${
-                    isEditing
-                      ? 'border-hairline-strong bg-surface-2/80'
-                      : 'border-hairline bg-surface-2/50 hover:border-hairline-strong'
-                  }`}
+                  className="flex flex-col gap-3 rounded-2xl bg-surface-2/60 px-4 py-3"
                 >
-                  <div className="min-w-0 flex-1 space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="truncate font-bold text-on-surface">{account.username}</span>
-                      <span className="rounded-full border border-hairline bg-surface-3/70 px-2.5 py-0.5 text-2xs font-medium text-on-surface-variant">
-                        {roleText}
-                      </span>
-                      {account.mustChangePassword && (
-                        <Chip tone="amber" className="rounded-full uppercase tracking-wide">
-                          Passwort offen
-                        </Chip>
-                      )}
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="min-w-0 space-y-1">
+                      <p className="flex flex-wrap items-center gap-2 font-bold">
+                        <span className="truncate">{account.username}</span>
+                        {account.mustChangePassword && (
+                          <Chip tone="amber" className="rounded-full uppercase tracking-wide">
+                            Passwort offen
+                          </Chip>
+                        )}
+                        {account.role === 'admin' ? (
+                          <Chip tone="muted" className="rounded-full">
+                            Kein Self-Service-Reset
+                          </Chip>
+                        ) : account.recoveryReady ? (
+                          <Chip tone="green" className="rounded-full">
+                            Reset bereit
+                          </Chip>
+                        ) : (
+                          <Chip tone="amber" className="rounded-full">
+                            Keine E-Mail
+                          </Chip>
+                        )}
+                      </p>
+                      <p className="text-sm text-on-surface-muted">
+                        {ROLE_LABEL[account.role]}
+                        {account.teacherShort ? ` · ${account.teacherShort}` : ''}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-2 text-xs text-on-surface-variant">
+                        <Mail className="h-3.5 w-3.5 shrink-0 text-on-surface-muted" aria-hidden="true" />
+                        {account.email ? (
+                          <span className="truncate font-medium text-on-surface">{account.email}</span>
+                        ) : account.hasNotificationEmailFallback ? (
+                          <span className="text-on-surface-muted">
+                            Keine Konto-E-Mail (Fallback über Benachrichtigungen aktiv)
+                          </span>
+                        ) : (
+                          <span className="text-on-surface-muted">
+                            Keine Wiederherstellungs-E-Mail hinterlegt
+                          </span>
+                        )}
+                        {canEditEmail && !isEditingEmail && (
+                          <button
+                            type="button"
+                            onClick={() => startEditingEmail(account)}
+                            className="focus-ring inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-semibold text-accent transition hover:bg-surface-3"
+                          >
+                            <Pencil className="h-3 w-3" aria-hidden="true" />
+                            <span>{account.email ? 'E-Mail ändern' : 'E-Mail hinterlegen'}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
 
-                    {isEditing ? (
-                      <div className="space-y-1.5 pt-0.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            type="email"
-                            value={emailDraft}
-                            onChange={(event) => {
-                              setEmailDraft(event.target.value);
-                              if (emailError) setEmailError(null);
-                            }}
-                            onKeyDown={(event) => {
-                              if (event.key === 'Enter') {
-                                event.preventDefault();
-                                void handleSaveEmail(account);
-                              } else if (event.key === 'Escape') {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                cancelEditingEmail();
-                              }
-                            }}
-                            disabled={savingEmail}
-                            aria-label={`E-Mail-Adresse für ${account.username}`}
-                            aria-invalid={Boolean(emailError) || undefined}
-                            placeholder="lehrkraft@schule.at"
-                            className="field w-full sm:w-64 rounded-xl bg-surface-0 px-3 py-1.5 text-sm text-on-surface focus:border-info focus-ring"
-                          />
-                          <div className="flex shrink-0 items-center gap-2">
-                            <Button
-                              type="button"
-                              variant="primary"
-                              size="sm"
-                              disabled={savingEmail}
-                              onClick={() => void handleSaveEmail(account)}
-                              className="rounded-xl px-3 py-1.5"
-                            >
-                              {savingEmail ? 'Speichere…' : 'Speichern'}
-                            </Button>
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled={savingEmail}
-                              onClick={cancelEditingEmail}
-                              className="rounded-xl px-3 py-1.5"
-                            >
-                              Abbrechen
-                            </Button>
-                          </div>
-                        </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(account.role === 'teacher' || account.role === 'head_teacher') && (
+                        <Button
+                          variant="info"
+                          size="sm"
+                          onClick={() => void handleViewAs(account.username)}
+                          disabled={busyUsername === account.username}
+                          title="App schreibgeschützt aus Sicht dieses Kontos ansehen"
+                          className="rounded-xl px-3 py-1.5 gap-1.5"
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Ansehen als
+                        </Button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => void handleIssue(account.username)}
+                        disabled={busyUsername === account.username}
+                        className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-on-accent transition hover:opacity-90 disabled:opacity-50"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                        Einmal-Passwort
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleForceReset(account.username)}
+                        disabled={busyUsername === account.username || account.mustChangePassword}
+                        title={
+                          account.mustChangePassword
+                            ? 'Ein Passwortwechsel ist für dieses Konto bereits vorgemerkt'
+                            : 'Sitzungen beenden und beim nächsten Anmelden zum Passwortwechsel zwingen'
+                        }
+                        className="rounded-xl bg-surface-3 px-3 py-1.5 text-sm font-bold text-on-surface transition hover:bg-surface-highest disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        Passwortwechsel erzwingen
+                      </button>
+                    </div>
+                  </div>
+
+                  {isEditingEmail && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleSaveEmail(account, emailDraft);
+                      }}
+                      className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface-1 p-3 sm:flex-row sm:items-end"
+                    >
+                      <div className="flex-1 space-y-1">
+                        <label
+                          htmlFor={`admin-email-${account.id}`}
+                          className="block text-xs font-semibold text-on-surface-muted"
+                        >
+                          Wiederherstellungs-E-Mail für {account.username}
+                        </label>
+                        <input
+                          id={`admin-email-${account.id}`}
+                          type="email"
+                          value={emailDraft}
+                          onChange={(e) => {
+                            setEmailDraft(e.target.value);
+                            if (emailError) setEmailError(null);
+                          }}
+                          placeholder="vorname.nachname@schule.at"
+                          disabled={isSavingEmail}
+                          aria-invalid={Boolean(emailError) || undefined}
+                          className="field min-h-[38px] w-full rounded-lg bg-surface-0 px-3 text-sm focus:border-amber-400 focus-ring"
+                        />
                         {emailError && (
-                          <p role="alert" className="text-2xs font-medium text-critical">
+                          <p role="alert" className="text-xs font-semibold text-critical">
                             {emailError}
                           </p>
                         )}
                       </div>
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        {account.email ? (
-                          <span className="truncate text-sm text-on-surface-variant">
-                            {account.email}
-                          </span>
-                        ) : (
-                          <span className="text-sm italic text-on-surface-muted">
-                            Keine E-Mail hinterlegt
-                          </span>
-                        )}
-                        {canEditEmail && (
-                          <button
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          disabled={isSavingEmail}
+                          className="rounded-lg"
+                        >
+                          <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>{isSavingEmail ? 'Speichere…' : 'Speichern'}</span>
+                        </Button>
+                        {account.email && (
+                          <Button
                             type="button"
-                            onClick={() => startEditingEmail(account)}
-                            disabled={busyUsername === account.username}
-                            aria-label={
-                              account.email
-                                ? `E-Mail-Adresse für ${account.username} bearbeiten`
-                                : `E-Mail-Adresse für ${account.username} hinterlegen`
-                            }
-                            className="inline-flex items-center gap-1 rounded-lg border border-hairline bg-surface-1 px-2.5 py-1 text-2xs font-medium text-on-surface-variant transition hover:bg-surface-3 hover:text-on-surface disabled:opacity-50 focus-ring"
+                            variant="secondary"
+                            size="sm"
+                            disabled={isSavingEmail}
+                            onClick={() => void handleSaveEmail(account, '')}
+                            className="rounded-lg"
                           >
-                            {account.email ? (
-                              <>
-                                <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>E-Mail</span>
-                              </>
-                            ) : (
-                              <>
-                                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                                <span>E-Mail hinterlegen</span>
-                              </>
-                            )}
-                          </button>
+                            Entfernen
+                          </Button>
                         )}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          disabled={isSavingEmail}
+                          onClick={cancelEditingEmail}
+                          className="rounded-lg"
+                        >
+                          Abbrechen
+                        </Button>
                       </div>
-                    )}
-                  </div>
-
-                  <div className="flex shrink-0 flex-wrap items-center gap-2">
-                    {(account.role === 'teacher' || account.role === 'head_teacher') && (
-                      <Button
-                        variant="info"
-                        size="sm"
-                        onClick={() => void handleViewAs(account.username)}
-                        disabled={busyUsername === account.username}
-                        title="App schreibgeschützt aus Sicht dieses Kontos ansehen"
-                        className="rounded-xl px-3 py-1.5 gap-1.5"
-                      >
-                        <Eye className="h-3.5 w-3.5" />
-                        Ansehen als
-                      </Button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void handleIssue(account.username)}
-                      disabled={busyUsername === account.username}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-accent px-3 py-1.5 text-sm font-bold text-on-accent transition hover:opacity-90 disabled:opacity-50 focus-ring"
-                    >
-                      <KeyRound className="h-3.5 w-3.5" />
-                      Einmal-Passwort
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleForceReset(account.username)}
-                      disabled={busyUsername === account.username || account.mustChangePassword}
-                      title={
-                        account.mustChangePassword
-                          ? 'Ein Passwortwechsel ist für dieses Konto bereits vorgemerkt'
-                          : 'Sitzungen beenden und beim nächsten Anmelden zum Passwortwechsel zwingen'
-                      }
-                      className="rounded-xl bg-surface-3 px-3 py-1.5 text-sm font-bold text-on-surface transition hover:bg-surface-highest disabled:cursor-not-allowed disabled:opacity-40 focus-ring"
-                    >
-                      Passwortwechsel erzwingen
-                    </button>
-                  </div>
+                    </form>
+                  )}
                 </li>
-              );
-            })}
-          </ul>
-        )}
-      </div>
+                );
+              })}
+            </ul>
+          )}
+        </div>
     </Dialog>
   );
 };

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { CANONICAL_MAP } from './subject.js';
 
 /**
@@ -13,7 +12,7 @@ import { CANONICAL_MAP } from './subject.js';
  * in either direction.
  */
 
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const clientSource = readFileSync(
   path.resolve(here, '../../../client/src/lib/pupilItems.ts'),
   'utf-8',

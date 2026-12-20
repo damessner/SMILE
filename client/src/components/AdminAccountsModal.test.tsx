@@ -24,8 +24,9 @@ const ACCOUNTS = [
   {
     id: 'u1',
     username: 'admin',
-    email: 'admin@schule.at',
-    hasRecoveryEmail: true,
+    email: null,
+    hasNotificationEmailFallback: false,
+    recoveryReady: false,
     role: 'admin' as const,
     teacherId: 1,
     teacherShort: 'ADM',
@@ -36,7 +37,8 @@ const ACCOUNTS = [
     id: 'u2',
     username: 'maria',
     email: null,
-    hasRecoveryEmail: false,
+    hasNotificationEmailFallback: false,
+    recoveryReady: false,
     role: 'teacher' as const,
     teacherId: 42,
     teacherShort: 'MED',
@@ -45,11 +47,11 @@ const ACCOUNTS = [
   },
 ];
 
-function renderModal() {
+function renderModal(currentUserRole?: 'admin' | 'head_teacher' | 'teacher' | 'pupil') {
   return render(
     <ToastProvider>
       <ConfirmProvider>
-        <AdminAccountsModal onClose={() => {}} />
+        <AdminAccountsModal currentUserRole={currentUserRole} onClose={() => {}} />
       </ConfirmProvider>
     </ToastProvider>
   );
@@ -68,6 +70,15 @@ describe('AdminAccountsModal', () => {
     });
     vi.mocked(requestPasswordReset).mockResolvedValue({ success: true } as any);
     vi.mocked(startViewAs).mockResolvedValue({ success: true } as any);
+    vi.mocked(updateAdminUserEmail).mockResolvedValue({
+      success: true,
+      id: 'u2',
+      username: 'maria',
+      email: 'maria.meier@schule.at',
+      hasRecoveryEmail: true,
+      hasNotificationEmailFallback: false,
+      recoveryReady: true,
+    });
   });
 
   it('lists accounts and marks which ones still owe a password choice', async () => {
@@ -183,46 +194,44 @@ describe('AdminAccountsModal', () => {
     await waitFor(() => expect(startViewAs).toHaveBeenCalledWith('maria'));
   });
 
-  it('displays stored email or missing-email prompt and supports inline recovery email editing', async () => {
-    vi.mocked(updateAdminUserEmail).mockResolvedValueOnce({
-      success: true,
-      username: 'maria',
-      email: 'maria.meier@schule.at',
-      hasRecoveryEmail: true,
-    });
+  it('displays readiness counters, flags missing emails, and saves inline recovery email edits', async () => {
     const user = userEvent.setup();
-    renderModal();
+    vi.mocked(getAdminUsers)
+      .mockResolvedValueOnce({ users: ACCOUNTS })
+      .mockResolvedValueOnce({
+        users: [
+          ACCOUNTS[0],
+          { ...ACCOUNTS[1], email: 'maria.meier@schule.at', recoveryReady: true },
+        ],
+      });
 
+    renderModal('admin');
     await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
-    expect(screen.getByText('admin@schule.at')).toBeInTheDocument();
-    expect(screen.getByText('Keine E-Mail hinterlegt')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /E-Mail-Adresse für maria hinterlegen/i }));
-    const emailInput = screen.getByLabelText('E-Mail-Adresse für maria');
-    await user.type(emailInput, 'Maria.Meier@Schule.AT');
-    await user.click(screen.getByRole('button', { name: /^Speichern$/i }));
+    expect(screen.getByText('Reset bereit: 0 / 1')).toBeInTheDocument();
+    expect(screen.getByText('1 ohne Wiederherstellungs-E-Mail')).toBeInTheDocument();
+    expect(screen.getByText('Keine E-Mail')).toBeInTheDocument();
+
+    const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
+    await user.click(editButtons[1]);
+
+    const emailInput = screen.getByLabelText('Wiederherstellungs-E-Mail für maria');
+    await user.type(emailInput, 'maria.meier@schule.at');
+    await user.click(screen.getByRole('button', { name: /^speichern$/i }));
 
     await waitFor(() =>
-      expect(updateAdminUserEmail).toHaveBeenCalledWith('maria', 'maria.meier@schule.at'),
+      expect(updateAdminUserEmail).toHaveBeenCalledWith('u2', 'maria.meier@schule.at'),
     );
-    expect(screen.getByText('maria.meier@schule.at')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('maria.meier@schule.at')).toBeInTheDocument());
+    expect(screen.getByText('Reset bereit: 1 / 1')).toBeInTheDocument();
   });
 
-  it('hides email edit button on admin row for non-admin leadership', async () => {
-    render(
-      <ToastProvider>
-        <ConfirmProvider>
-          <AdminAccountsModal currentUserRole="head_teacher" onClose={() => {}} />
-        </ConfirmProvider>
-      </ToastProvider>,
-    );
+  it('hides the admin email editor for non-admin leadership accounts', async () => {
+    renderModal('head_teacher');
+    await waitFor(() => expect(screen.getByText('maria')).toBeInTheDocument());
 
-    await waitFor(() => expect(screen.getByText('admin')).toBeInTheDocument());
-    expect(
-      screen.queryByRole('button', { name: /E-Mail-Adresse für admin/i }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.getByRole('button', { name: /E-Mail-Adresse für maria hinterlegen/i }),
-    ).toBeInTheDocument();
+    // Only the non-admin teacher row exposes the email edit trigger
+    const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
+    expect(editButtons).toHaveLength(1);
   });
 });

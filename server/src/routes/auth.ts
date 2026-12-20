@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
-import type { FastifyPluginAsync, FastifyRequest } from 'fastify';
-import { and, eq, gt, isNull, ne, sql } from 'drizzle-orm';
+import { performance } from 'node:perf_hooks';
+import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db } from '../db/index.js';
 import { auditLogs, notificationPreferences, passwordResets, teachers, users } from '../db/schema.js';
@@ -10,7 +11,7 @@ import {
   isSmtpConfigured,
   sendMail,
 } from '../lib/email.js';
-import { badRequest, forbid, invalidateTeacherCache, requireAuth, safeTeacherId } from '../lib/guards.js';
+import { badRequest, forbid, invalidateTeacherCache, parseUuidParam, requireAuth, safeTeacherId } from '../lib/guards.js';
 import { hashPassword, verifyPassword } from '../lib/password-hash.js';
 import {
   assertPasswordCurrent,
@@ -98,6 +99,28 @@ export const FORGOT_PASSWORD_GENERIC_NOTICE =
 export const INVALID_RESET_TOKEN_MESSAGE =
   'Der Link zum Zurücksetzen ist ungültig oder abgelaufen. Bitte fordern Sie einen neuen Link an.';
 
+/**
+ * Minimum response floor (+ small random jitter) for POST /api/auth/forgot-password
+ * so post-lookup branches (unknown, admin, inactive, email-less, active staff) return
+ * with uniform latency and mask database write work.
+ */
+export const FORGOT_PASSWORD_MIN_RESPONSE_MS = 120;
+export const FORGOT_PASSWORD_JITTER_MAX_MS = 30;
+
+async function waitForForgotPasswordFloor(startedAtMs: number): Promise<void> {
+  const jitterMs = crypto.randomInt(0, FORGOT_PASSWORD_JITTER_MAX_MS + 1);
+  const targetMs = FORGOT_PASSWORD_MIN_RESPONSE_MS + jitterMs;
+  const remainingMs = Math.ceil(targetMs - (performance.now() - startedAtMs));
+  if (remainingMs > 0) {
+    await new Promise<void>((resolve) => setTimeout(resolve, remainingMs));
+  }
+}
+
+async function sendForgotPasswordNotice(reply: FastifyReply, startedAtMs: number) {
+  await waitForForgotPasswordFloor(startedAtMs);
+  return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+}
+
 /** Hashes a raw reset token with SHA-256 so the database never stores the plaintext secret. */
 export function hashPasswordResetToken(token: string): string {
   return crypto.createHash('sha256').update(token).digest('hex');
@@ -130,6 +153,7 @@ const LOGIN_LOCKED_MESSAGE = 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten
  */
 const loginFailures = new Map<string, { count: number; windowStart: number }>();
 const loginIpFailures = new Map<string, { count: number; windowStart: number }>();
+const passwordChangeFailures = new Map<string, { count: number; windowStart: number }>();
 const LOGIN_FAILURE_MAP_SOFT_LIMIT = 10_000;
 
 function loginLockActive(username: string, now: number): boolean {
@@ -180,10 +204,39 @@ function recordLoginIpFailure(ip: string, now: number): void {
   }
 }
 
+function passwordChangeLockActive(userId: string, now: number): boolean {
+  const entry = passwordChangeFailures.get(userId);
+  if (!entry) return false;
+  if (now - entry.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) {
+    passwordChangeFailures.delete(userId);
+    return false;
+  }
+  return entry.count >= LOGIN_MAX_FAILURES;
+}
+
+function recordPasswordChangeFailure(userId: string, now: number): void {
+  const entry = passwordChangeFailures.get(userId);
+  if (!entry || now - entry.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) {
+    passwordChangeFailures.set(userId, { count: 1, windowStart: now });
+  } else {
+    entry.count += 1;
+  }
+  if (passwordChangeFailures.size > LOGIN_FAILURE_MAP_SOFT_LIMIT) {
+    for (const [key, value] of passwordChangeFailures) {
+      if (now - value.windowStart >= LOGIN_LOCKOUT_WINDOW_MS) passwordChangeFailures.delete(key);
+    }
+  }
+}
+
 /** Test helper: forget every recorded failure. */
 export function resetLoginFailures(): void {
   loginFailures.clear();
   loginIpFailures.clear();
+}
+
+/** Test helper: forget every recorded password-change failure. */
+export function resetPasswordChangeFailures(): void {
+  passwordChangeFailures.clear();
 }
 
 /** True when a still-flagged start password is older than the 14-day limit. */
@@ -198,32 +251,30 @@ export function startPasswordExpired(
   return now - issued > START_PASSWORD_MAX_AGE_MS;
 }
 
-/** Standard e-mail format check shared with notification settings. */
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const INVALID_EMAIL_MESSAGE = 'Bitte eine gültige E-Mail-Adresse angeben.';
+const DUPLICATE_EMAIL_MESSAGE = 'Diese E-Mail-Adresse ist bereits einem anderen Konto zugeordnet.';
 
-function normalizeAndValidateEmail(
-  rawEmail: string | null | undefined,
-): { email: string | null; error?: string } {
-  if (rawEmail === null || rawEmail === undefined) {
-    return { email: null };
+function parseOptionalEmailInput(
+  raw: string | null | undefined,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  const trimmed = raw?.trim().toLowerCase() ?? '';
+  if (!trimmed) {
+    return { ok: true, value: null };
   }
-  const normalized = rawEmail.trim().toLowerCase();
-  if (!normalized) {
-    return { email: null };
+  if (trimmed.length > 254 || !EMAIL_RE.test(trimmed)) {
+    return { ok: false, error: INVALID_EMAIL_MESSAGE };
   }
-  if (normalized.length > 254 || !EMAIL_RE.test(normalized)) {
-    return { email: null, error: 'Bitte geben Sie eine gültige E-Mail-Adresse an.' };
-  }
-  return { email: normalized };
+  return { ok: true, value: trimmed };
 }
 
-async function isEmailTakenByAnotherUser(email: string, excludeUserId: string): Promise<boolean> {
-  const [existing] = await db
+async function hasConflictingUserEmail(email: string, excludeUserId: string): Promise<boolean> {
+  const matches = await db
     .select({ id: users.id })
     .from(users)
-    .where(and(sql`lower(${users.email}) = ${email}`, ne(users.id, excludeUserId)))
-    .limit(1);
-  return Boolean(existing);
+    .where(sql`lower(${users.email}) = ${email}`)
+    .limit(2);
+  return matches.some((row) => row.id !== excludeUserId);
 }
 
 async function publicUser(user: typeof users.$inferSelect) {
@@ -232,10 +283,12 @@ async function publicUser(user: typeof users.$inferSelect) {
     const [t] = await db.select().from(teachers).where(eq(teachers.id, user.teacherId)).limit(1);
     teacher = t ?? null;
   }
+  const email = user.email?.trim() || null;
   return {
     id: user.id,
     username: user.username,
-    email: user.email ?? null,
+    email,
+    hasRecoveryEmail: Boolean(email),
     role: user.role,
     teacherId: user.teacherId,
     teacher,
@@ -384,17 +437,34 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           properties: {
             currentPassword: { type: 'string', maxLength: 256 },
             newPassword: { type: 'string', minLength: 1, maxLength: 256 },
-            email: { type: ['string', 'null'], maxLength: 254 },
+            recoveryEmail: { type: ['string', 'null'], maxLength: 254 },
           },
+        },
+      },
+      config: {
+        rateLimit: {
+          max: fastify.rateLimitLoginMax,
+          timeWindow: `${fastify.rateLimitLoginWindowSeconds}s`,
+          // Key on verified account identity (populated by fastify.authenticate in
+          // preValidation, before @fastify/rate-limit runs in preHandler) so IP rotation
+          // cannot bypass the limit and users behind a shared school NAT do not block
+          // each other.
+          keyGenerator: (request) => `password-change:${request.authUser?.id ?? request.ip}`,
         },
       },
     },
     async (request, reply) => {
     const authUser = requireAuth(request);
-    const { currentPassword, newPassword, email } = (request.body ?? {}) as {
+    const now = Date.now();
+    if (passwordChangeLockActive(authUser.id, now)) {
+      request.log.info({ userId: authUser.id }, 'Password change refused: too many failed attempts');
+      return reply.status(429).send({ error: LOGIN_LOCKED_MESSAGE });
+    }
+
+    const { currentPassword, newPassword, recoveryEmail } = (request.body ?? {}) as {
       currentPassword?: string;
       newPassword?: string;
-      email?: string | null;
+      recoveryEmail?: string | null;
     };
 
     if (!newPassword) {
@@ -402,22 +472,6 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     }
     const problem = validateNewPassword(newPassword);
     if (problem) return badRequest(reply, problem);
-
-    const hasEmailField = email !== undefined && email !== null && email.trim().length > 0;
-    let nextEmail: string | undefined;
-    if (hasEmailField) {
-      if (authUser.role === 'pupil') {
-        return forbid(reply, 'Schülerkonten können keine E-Mail-Adresse hinterlegen.');
-      }
-      const parsed = normalizeAndValidateEmail(email);
-      if (parsed.error) return badRequest(reply, parsed.error);
-      if (parsed.email && (await isEmailTakenByAnotherUser(parsed.email, authUser.id))) {
-        return reply.status(409).send({
-          error: 'Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.',
-        });
-      }
-      nextEmail = parsed.email ?? undefined;
-    }
 
     const [user] = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
     if (!user) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
@@ -428,6 +482,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Bitte geben Sie Ihr bisheriges Passwort an.');
       }
       if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+        recordPasswordChangeFailure(authUser.id, now);
         return reply.status(401).send({
           error: 'Das bisherige Passwort ist nicht korrekt.',
           code: 'INVALID_CURRENT_PASSWORD',
@@ -444,6 +499,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Bitte geben Sie Ihr aktuelles Passwort an.');
       }
       if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+        recordPasswordChangeFailure(authUser.id, now);
         return reply.status(401).send({
           error: 'Das aktuelle Passwort ist nicht korrekt.',
           code: 'INVALID_CURRENT_PASSWORD',
@@ -454,7 +510,24 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
     }
 
+    let nextRecoveryEmail: string | undefined;
+    if (recoveryEmail !== undefined && user.role !== 'pupil') {
+      const parsedEmail = parseOptionalEmailInput(recoveryEmail);
+      if (!parsedEmail.ok) {
+        return badRequest(reply, parsedEmail.error);
+      }
+      if (parsedEmail.value !== null) {
+        if (await hasConflictingUserEmail(parsedEmail.value, user.id)) {
+          return badRequest(reply, DUPLICATE_EMAIL_MESSAGE);
+        }
+        nextRecoveryEmail = parsedEmail.value;
+      }
+    }
+
     const nextPasswordHash = await hashPassword(newPassword, BCRYPT_ROUNDS);
+    const previousNormalizedEmail = user.email?.trim().toLowerCase() ?? null;
+    const recoveryEmailChanged =
+      nextRecoveryEmail !== undefined && nextRecoveryEmail !== previousNormalizedEmail;
 
     let newSessionVersion = user.sessionVersion;
     let passwordChangeApplied = false;
@@ -466,7 +539,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           mustChangePassword: false,
           passwordIssuedAt: new Date(),
           sessionVersion: sql`${users.sessionVersion} + 1`,
-          ...(nextEmail !== undefined ? { email: nextEmail } : {}),
+          ...(nextRecoveryEmail !== undefined ? { email: nextRecoveryEmail } : {}),
         })
         .where(and(eq(users.id, authUser.id), eq(users.sessionVersion, user.sessionVersion)))
         .returning({ sessionVersion: users.sessionVersion });
@@ -474,32 +547,32 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       newSessionVersion = updatedUser.sessionVersion;
       passwordChangeApplied = true;
 
-      if (nextEmail !== undefined) {
-        await tx.insert(auditLogs).values({
-          actorId: safeTeacherId(user.teacherId),
-          action: 'SELF_EMAIL_UPDATED',
-          entity: 'user',
-          entityId: String(user.id),
-          payload: {
-            username: user.username,
-            hasEmail: true,
-            cleared: false,
-            via: 'password_change',
-          },
-        });
-      }
-
       // Close any outstanding reset request.
       await tx
         .update(passwordResets)
         .set({ completedAt: sql`NOW()` })
         .where(sql`${passwordResets.userId} = ${authUser.id} AND ${passwordResets.completedAt} IS NULL`);
+
+      if (recoveryEmailChanged) {
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'SELF_RECOVERY_EMAIL_UPDATED',
+          entity: 'user',
+          entityId: String(user.id),
+          payload: {
+            username: user.username,
+            source: 'password_change',
+            hasEmail: true,
+          },
+        });
+      }
     });
 
     if (!passwordChangeApplied) {
       return reply.status(409).send({ error: 'Die Sitzung wurde zurückgesetzt. Bitte laden Sie die Seite neu.' });
     }
 
+    passwordChangeFailures.delete(authUser.id);
     clearUserMustChangePassword(authUser.id);
     invalidateTeacherCache();
 
@@ -515,12 +588,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     });
     setSessionCookie(reply, token);
 
-    const updatedPublicUser = await publicUser({
-      ...user,
-      email: nextEmail !== undefined ? nextEmail : user.email,
-      mustChangePassword: false,
-    });
-    return reply.send({ success: true, user: updatedPublicUser });
+    const updatedSnapshot = nextRecoveryEmail !== undefined ? { ...user, email: nextRecoveryEmail } : user;
+    return reply.send({ success: true, user: { ...(await publicUser(updatedSnapshot)), mustChangePassword: false } });
   });
 
   /**
@@ -559,13 +628,16 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
       return reply.send({
         users: rows.map((row) => {
-          const storedEmail = row.email?.trim() || null;
-          const fallbackEmail = row.notificationEmail?.trim() || null;
+          const email = row.email?.trim() || null;
+          const hasNotificationEmailFallback = Boolean(row.notificationEmail?.trim());
+          const recoveryReady =
+            row.role !== 'admin' && Boolean(email || hasNotificationEmailFallback);
           return {
             id: row.id,
             username: row.username,
-            email: storedEmail,
-            hasRecoveryEmail: Boolean(storedEmail || fallbackEmail),
+            email,
+            hasNotificationEmailFallback,
+            recoveryReady,
             role: row.role,
             teacherId: row.teacherId,
             teacherShort: row.teacherShort ?? null,
@@ -578,117 +650,10 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
   );
 
   /**
-   * PATCH /api/auth/users/:username/email — lets account administrators store or clear
-   * a recovery e-mail address on a user account.
+   * PUT /api/auth/me/email — allows authenticated staff (excluding pupils and read-only
+   * viewAs sessions) to set, update, or clear their own account recovery e-mail address.
    */
-  fastify.patch(
-    '/users/:username/email',
-    {
-      preValidation: [fastify.requireAccountAdministrator],
-      schema: {
-        params: {
-          type: 'object',
-          required: ['username'],
-          properties: {
-            username: { type: 'string', minLength: 1, maxLength: 64 },
-          },
-        },
-        body: {
-          type: 'object',
-          required: ['email'],
-          additionalProperties: false,
-          properties: {
-            email: { type: ['string', 'null'], maxLength: 254 },
-          },
-        },
-      },
-    },
-    async (request, reply) => {
-      const requester = requireAuth(request);
-      if (!assertPasswordCurrent(requester, reply)) return;
-
-      const { username } = request.params as { username: string };
-      const normalizedUsername = username.trim().toLowerCase();
-      if (!normalizedUsername) {
-        return badRequest(reply, 'Benutzername ist erforderlich.');
-      }
-
-      const { email: rawEmail } = (request.body ?? {}) as { email?: string | null };
-      const parsed = normalizeAndValidateEmail(rawEmail);
-      if (parsed.error) {
-        return badRequest(reply, parsed.error);
-      }
-      const nextEmail = parsed.email;
-
-      const [target] = await db
-        .select()
-        .from(users)
-        .where(eq(users.username, normalizedUsername))
-        .limit(1);
-      if (!target) {
-        return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
-      }
-
-      // Only an admin account may edit the email of another admin account.
-      if (target.role === 'admin' && requester.role !== 'admin') {
-        return forbid(
-          reply,
-          'Nur ein Administratorkonto darf die E-Mail-Adresse der Administration ändern.',
-        );
-      }
-
-      if (nextEmail && (await isEmailTakenByAnotherUser(nextEmail, target.id))) {
-        return reply.status(409).send({
-          error: 'Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.',
-        });
-      }
-
-      await db.transaction(async (tx) => {
-        await tx
-          .update(users)
-          .set({ email: nextEmail })
-          .where(eq(users.id, target.id));
-
-        await tx.insert(auditLogs).values({
-          actorId: safeTeacherId(requester.teacherId),
-          action: 'ACCOUNT_EMAIL_UPDATED',
-          entity: 'user',
-          entityId: String(target.id),
-          payload: {
-            username: target.username,
-            hasEmail: Boolean(nextEmail),
-            cleared: nextEmail === null,
-            by: requester.username,
-          },
-        });
-      });
-
-      const [pref] = await db
-        .select({ email: notificationPreferences.email })
-        .from(notificationPreferences)
-        .where(eq(notificationPreferences.userId, target.id))
-        .limit(1);
-      const hasRecoveryEmail = Boolean(nextEmail || pref?.email?.trim());
-
-      request.log.info(
-        { username: target.username, hasEmail: Boolean(nextEmail), by: requester.username },
-        'Account recovery email updated by administrator',
-      );
-
-      return reply.send({
-        success: true,
-        username: target.username,
-        email: nextEmail,
-        hasRecoveryEmail,
-      });
-    },
-  );
-
-  /**
-   * PATCH /api/auth/me/email — lets authenticated staff store or clear their own
-   * recovery e-mail address without subscribing to class notifications.
-   */
-  fastify.patch(
+  fastify.put(
     '/me/email',
     {
       preValidation: [fastify.authenticate],
@@ -705,34 +670,32 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
     },
     async (request, reply) => {
       const authUser = requireAuth(request);
+      if (authUser.viewAs) {
+        return reply.status(403).send({
+          error: 'Ansicht als Lehrkraft ist schreibgeschützt.',
+          code: 'VIEW_AS_READ_ONLY',
+        });
+      }
       if (authUser.role === 'pupil') {
-        return forbid(reply, 'Schülerkonten können keine E-Mail-Adresse verwalten.');
+        return forbid(reply, 'Schülerkonten können keine Wiederherstellungs-E-Mail hinterlegen.');
       }
       if (!assertPasswordCurrent(authUser, reply)) return;
 
-      const { email: rawEmail } = (request.body ?? {}) as { email?: string | null };
-      const parsed = normalizeAndValidateEmail(rawEmail);
-      if (parsed.error) {
+      const { email } = (request.body ?? {}) as { email?: string | null };
+      const parsed = parseOptionalEmailInput(email);
+      if (!parsed.ok) {
         return badRequest(reply, parsed.error);
       }
-      const nextEmail = parsed.email;
 
-      const [user] = await db
-        .select()
-        .from(users)
-        .where(eq(users.id, authUser.id))
-        .limit(1);
-      if (!user) {
-        return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
+      const [user] = await db.select().from(users).where(eq(users.id, authUser.id)).limit(1);
+      if (!user) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
+
+      if (parsed.value !== null && (await hasConflictingUserEmail(parsed.value, user.id))) {
+        return badRequest(reply, DUPLICATE_EMAIL_MESSAGE);
       }
 
-      if (nextEmail && (await isEmailTakenByAnotherUser(nextEmail, user.id))) {
-        return reply.status(409).send({
-          error: 'Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.',
-        });
-      }
-
-      await db.transaction(async (tx) => {
+      const nextEmail = parsed.value;
+      const updated = await db.transaction(async (tx) => {
         await tx
           .update(users)
           .set({ email: nextEmail })
@@ -740,7 +703,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
 
         await tx.insert(auditLogs).values({
           actorId: safeTeacherId(user.teacherId),
-          action: 'SELF_EMAIL_UPDATED',
+          action: 'SELF_RECOVERY_EMAIL_UPDATED',
           entity: 'user',
           entityId: String(user.id),
           payload: {
@@ -749,16 +712,118 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
             cleared: nextEmail === null,
           },
         });
+
+        return { ...user, email: nextEmail };
       });
 
       request.log.info(
         { username: user.username, hasEmail: Boolean(nextEmail) },
         'Self-service recovery email updated',
       );
-
       return reply.send({
         success: true,
-        email: nextEmail,
+        user: await publicUser(updated),
+      });
+    },
+  );
+
+  /**
+   * PATCH /api/auth/users/:id/email — allows account administrators (admins and school
+   * leadership) to set or clear a user's recovery e-mail address. Only admins may modify
+   * another admin account.
+   */
+  fastify.patch(
+    '/users/:id/email',
+    {
+      preValidation: [fastify.requireAccountAdministrator],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['email'],
+          additionalProperties: false,
+          properties: {
+            email: { type: ['string', 'null'], maxLength: 254 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const requester = requireAuth(request);
+      if (!assertPasswordCurrent(requester, reply)) return;
+
+      const params = (request.params ?? {}) as { id?: string };
+      const targetId = parseUuidParam(params.id);
+      if (!targetId) {
+        return badRequest(reply, 'Ungültige Benutzer-ID.');
+      }
+
+      const { email } = (request.body ?? {}) as { email?: string | null };
+      const parsed = parseOptionalEmailInput(email);
+      if (!parsed.ok) {
+        return badRequest(reply, parsed.error);
+      }
+
+      const [target] = await db.select().from(users).where(eq(users.id, targetId)).limit(1);
+      if (!target) return reply.status(404).send({ error: 'Benutzer nicht gefunden' });
+
+      if (target.role === 'admin' && requester.role !== 'admin') {
+        return forbid(
+          reply,
+          'Nur ein Administratorkonto darf die E-Mail-Adresse der Administration ändern.',
+        );
+      }
+
+      if (parsed.value !== null && (await hasConflictingUserEmail(parsed.value, target.id))) {
+        return badRequest(reply, DUPLICATE_EMAIL_MESSAGE);
+      }
+
+      const nextEmail = parsed.value;
+      const result = await db.transaction(async (tx) => {
+        await tx
+          .update(users)
+          .set({ email: nextEmail })
+          .where(eq(users.id, target.id));
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(requester.teacherId),
+          action: 'USER_EMAIL_UPDATED',
+          entity: 'user',
+          entityId: String(target.id),
+          payload: {
+            username: target.username,
+            changedBy: requester.username,
+            hasEmail: Boolean(nextEmail),
+            cleared: nextEmail === null,
+          },
+        });
+
+        const [pref] = await tx
+          .select({ email: notificationPreferences.email })
+          .from(notificationPreferences)
+          .where(eq(notificationPreferences.userId, target.id))
+          .limit(1);
+
+        const hasNotificationEmailFallback = Boolean(pref?.email?.trim());
+        const recoveryReady =
+          target.role !== 'admin' && Boolean(nextEmail || hasNotificationEmailFallback);
+
+        return {
+          id: target.id,
+          username: target.username,
+          email: nextEmail,
+          hasRecoveryEmail: Boolean(nextEmail),
+          hasNotificationEmailFallback,
+          recoveryReady,
+        };
+      });
+
+      request.log.info(
+        { username: target.username, hasEmail: Boolean(nextEmail), updatedBy: requester.username },
+        'Account recovery email updated by administrator',
+      );
+      return reply.send({
+        success: true,
+        ...result,
       });
     },
   );
@@ -809,6 +874,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
       }
 
+      const startedAt = performance.now();
+
       let [user] = await db
         .select()
         .from(users)
@@ -837,7 +904,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       // Refuse self-service resets for unknown accounts and administrator accounts while
       // returning the same generic 200 notice to prevent account enumeration.
       if (!user || user.role === 'admin') {
-        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+        return sendForgotPasswordNotice(reply, startedAt);
       }
 
       let displayName = user.username;
@@ -848,7 +915,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
           .where(eq(teachers.id, user.teacherId))
           .limit(1);
         if (teacher && !teacher.active) {
-          return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+          return sendForgotPasswordNotice(reply, startedAt);
         }
         if (teacher?.fullName) {
           displayName = teacher.fullName;
@@ -866,7 +933,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       if (!email) {
-        return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+        return sendForgotPasswordNotice(reply, startedAt);
       }
 
       const rawToken = crypto.randomBytes(32).toString('base64url');
@@ -902,10 +969,29 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         resetUrl,
         expiresInMinutes: Math.round(PASSWORD_RESET_TOKEN_TTL_MS / 60_000),
       });
-      await sendMail({ ...mailContent, to: [email] });
+
+      // Dispatch SMTP delivery asynchronously so outbound network I/O cannot be used
+      // as a timing oracle to distinguish active staff accounts from other identifiers.
+      void Promise.resolve()
+        .then(() => sendMail({ ...mailContent, to: [email] }))
+        .then((delivered) => {
+          if (!delivered) {
+            request.log.warn(
+              { username: user.username },
+              'Self-service password reset email delivery failed',
+            );
+          }
+        })
+        .catch((error: unknown) => {
+          const errorName = error instanceof Error ? error.name : 'UnknownError';
+          request.log.warn(
+            { username: user.username, errorName },
+            'Self-service password reset email dispatch failed',
+          );
+        });
 
       request.log.info({ username: user.username }, 'Self-service password reset requested');
-      return reply.send({ success: true, notice: FORGOT_PASSWORD_GENERIC_NOTICE });
+      return sendForgotPasswordNotice(reply, startedAt);
     },
   );
 
@@ -1018,6 +1104,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       loginFailures.delete(resetUser.username);
+      passwordChangeFailures.delete(resetUser.id);
       clearUserMustChangePassword(resetUser.id);
       invalidateSessionStateCache(resetUser.id);
       invalidateTeacherCache();
@@ -1134,6 +1221,7 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
         });
       });
 
+      passwordChangeFailures.delete(user.id);
       markUserMustChangePassword(user.id);
       invalidateTeacherCache();
       closeUserWebSockets(user.id);
@@ -1308,20 +1396,6 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.status(201).send({ success: true, reset: row });
     },
   );
-
-  /**
-   * GET /api/auth/session — cheap liveness probe used by the client to decide whether
-   * to show the login screen. Never throws, so the UI has one predictable call.
-   */
-  fastify.get('/session', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    const authUser = requireAuth(request);
-    return reply.send({
-      authenticated: true,
-      userId: authUser.id,
-      mustChangePassword: !!authUser.mustChangePassword,
-      expiresAt: sessionExpiresAt(),
-    });
-  });
 
   /**
    * POST /api/auth/view-as — read-only "Ansehen als" for school leadership (SLC/MED) and

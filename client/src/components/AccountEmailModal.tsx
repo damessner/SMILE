@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Mail, Save, Trash2, X } from 'lucide-react';
-import { ApiError, updateMyEmail } from '../services/api';
+import { ApiError, updateMyRecoveryEmail } from '../services/api';
 import type { User } from '../types';
 import { useToast } from './Toast';
 import { Button, Dialog, FormField, StatusBanner } from './ui';
@@ -43,10 +43,11 @@ export function AccountEmailModal({
 
     setSaving(true);
     try {
-      const result = await updateMyEmail(trimmed || null);
-      onEmailUpdated(result.email);
+      const result = await updateMyRecoveryEmail(trimmed || null);
+      const persisted = result.user?.email ?? (trimmed || null);
+      onEmailUpdated(persisted);
       toast.success(
-        result.email
+        persisted
           ? 'E-Mail-Adresse für die Passwort-Wiederherstellung gespeichert.'
           : 'E-Mail-Adresse aus dem Konto entfernt.',
       );

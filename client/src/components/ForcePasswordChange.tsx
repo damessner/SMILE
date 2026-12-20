@@ -1,6 +1,6 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useId, useState } from 'react';
 import { KeyRound, LogOut, ShieldAlert } from 'lucide-react';
-import { changePassword, getPasswordResetStatus, ApiError } from '../services/api';
+import { changePassword, ApiError } from '../services/api';
 import { User } from '../types';
 import { FormField } from './ui/FormField';
 import { IconButton } from './ui/IconButton';
@@ -12,8 +12,6 @@ interface Props {
   onLogout: () => void;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
 /**
  * Shown when an account is still on its bootstrap password.
  *
@@ -21,33 +19,19 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * PASSWORD_CHANGE_REQUIRED while `must_change_password` is set, so this is a
  * convenience layer rather than the only control.
  */
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout }) => {
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [recoveryEmail, setRecoveryEmail] = useState(user.email ?? '');
-  const [smtpResetEnabled, setSmtpResetEnabled] = useState(false);
   const [error, setError] = useState('');
   const [newPasswordError, setNewPasswordError] = useState('');
   const [confirmPasswordError, setConfirmPasswordError] = useState('');
   const [recoveryEmailError, setRecoveryEmailError] = useState('');
   const [loading, setLoading] = useState(false);
   const serverErrorId = useId();
-
-  useEffect(() => {
-    if (user.role === 'pupil' || typeof getPasswordResetStatus !== 'function') return;
-    let active = true;
-    void getPasswordResetStatus()
-      .then((res) => {
-        if (active) setSmtpResetEnabled(Boolean(res?.enabled));
-      })
-      .catch(() => {
-        if (active) setSmtpResetEnabled(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, [user.role]);
 
   const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -75,18 +59,17 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
       return;
     }
 
-    const trimmedEmail = recoveryEmail.trim().toLowerCase();
-    if (smtpResetEnabled && trimmedEmail && !EMAIL_RE.test(trimmedEmail)) {
-      setRecoveryEmailError('Bitte geben Sie eine gültige E-Mail-Adresse an.');
+    const trimmedRecoveryEmail = recoveryEmail.trim();
+    if (trimmedRecoveryEmail && !EMAIL_RE.test(trimmedRecoveryEmail)) {
+      setRecoveryEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
       return;
     }
 
     setLoading(true);
     try {
-      const result =
-        smtpResetEnabled && trimmedEmail
-          ? await changePassword(currentPassword, newPassword, trimmedEmail)
-          : await changePassword(currentPassword, newPassword);
+      const result = trimmedRecoveryEmail
+        ? await changePassword(currentPassword, newPassword, trimmedRecoveryEmail)
+        : await changePassword(currentPassword, newPassword);
       onChanged(result.user);
     } catch (err: any) {
       setError(
@@ -199,12 +182,12 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
             />
           </FormField>
 
-          {smtpResetEnabled && (
+          {user.role !== 'pupil' && (
             <FormField
               id="recovery-email"
-              label="E-Mail-Adresse für Passwort-Reset (optional)"
+              label="Wiederherstellungs-E-Mail (optional)"
               labelClassName="block text-sm font-semibold text-on-surface-muted uppercase tracking-wider mb-2"
-              hint="Ermöglicht das selbstständige Zurücksetzen Ihres Passworts ohne Klassen-Benachrichtigungen."
+              hint="Mit einer hinterlegten Dienst-E-Mail können Sie Ihr Passwort später selbst über „Passwort vergessen?“ zurücksetzen — unabhängig von Klassen-Benachrichtigungen."
               hintClassName="mt-1.5 text-sm text-on-surface-muted"
               error={recoveryEmailError || undefined}
               errorClassName="mt-1.5 text-2xs text-critical"
@@ -213,8 +196,8 @@ export const ForcePasswordChange: React.FC<Props> = ({ user, onChanged, onLogout
               <input
                 type="email"
                 autoComplete="email"
-                placeholder="lehrkraft@schule.at"
                 value={recoveryEmail}
+                placeholder="vorname.nachname@schule.at"
                 onChange={(e) => {
                   setRecoveryEmail(e.target.value);
                   if (recoveryEmailError) setRecoveryEmailError('');

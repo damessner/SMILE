@@ -6,7 +6,6 @@ import * as api from '../services/api';
 
 vi.mock('../services/api', () => ({
   changePassword: vi.fn(),
-  getPasswordResetStatus: vi.fn(),
   ApiError: class ApiError extends Error {},
 }));
 
@@ -20,7 +19,6 @@ const mockUser = {
 describe('ForcePasswordChange', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.getPasswordResetStatus).mockResolvedValue({ enabled: false });
   });
 
   it('renders inside a main landmark and links the 12-character hint to the new password input', () => {
@@ -88,30 +86,41 @@ describe('ForcePasswordChange', () => {
     expect(curInput).toHaveAccessibleDescription('Das bisherige Passwort ist falsch.');
   });
 
-  it('offers an optional recovery email field when SMTP password reset is enabled', async () => {
-    vi.mocked(api.getPasswordResetStatus).mockResolvedValueOnce({ enabled: true });
+  it('submits an optional recovery email alongside the new password and validates syntax', async () => {
+    const onChanged = vi.fn();
     vi.mocked(api.changePassword).mockResolvedValueOnce({
       success: true,
-      user: { ...mockUser, mustChangePassword: false, email: 'o.fischer@schule.at' },
+      user: { ...mockUser, mustChangePassword: false, email: 'ofj@schule.at', hasRecoveryEmail: true },
     });
-    const onChanged = vi.fn();
 
     render(<ForcePasswordChange user={mockUser} onChanged={onChanged} onLogout={vi.fn()} />);
 
-    const emailInput = await screen.findByLabelText('E-Mail-Adresse für Passwort-Reset (optional)');
-    await userEvent.type(screen.getByLabelText('Bisheriges Passwort'), 'OldStartPass1');
-    await userEvent.type(screen.getByLabelText('Neues Passwort'), 'StrongPassword123');
-    await userEvent.type(screen.getByLabelText('Neues Passwort bestätigen'), 'StrongPassword123');
-    await userEvent.type(emailInput, 'O.Fischer@Schule.AT');
+    const curInput = screen.getByLabelText('Bisheriges Passwort');
+    const newInput = screen.getByLabelText('Neues Passwort');
+    const confInput = screen.getByLabelText('Neues Passwort bestätigen');
+    const emailInput = screen.getByLabelText('Wiederherstellungs-E-Mail (optional)');
+
+    await userEvent.type(curInput, 'OldStartPass1');
+    await userEvent.type(newInput, 'StrongPassword123');
+    await userEvent.type(confInput, 'StrongPassword123');
+    await userEvent.type(emailInput, 'not-an-email');
     await userEvent.click(screen.getByRole('button', { name: 'Passwort ändern' }));
 
-    await waitFor(() => {
+    expect(api.changePassword).not.toHaveBeenCalled();
+
+    await userEvent.clear(emailInput);
+    await userEvent.type(emailInput, 'ofj@schule.at');
+    await userEvent.click(screen.getByRole('button', { name: 'Passwort ändern' }));
+
+    await waitFor(() =>
       expect(api.changePassword).toHaveBeenCalledWith(
         'OldStartPass1',
         'StrongPassword123',
-        'o.fischer@schule.at',
-      );
-    });
-    expect(onChanged).toHaveBeenCalled();
+        'ofj@schule.at',
+      ),
+    );
+    expect(onChanged).toHaveBeenCalledWith(
+      expect.objectContaining({ email: 'ofj@schule.at', hasRecoveryEmail: true }),
+    );
   });
 });

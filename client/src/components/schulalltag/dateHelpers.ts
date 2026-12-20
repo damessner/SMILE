@@ -13,10 +13,10 @@ export function earliestRetroactiveDateKey(): string {
   return localDateKey(date);
 }
 
-export function formatElapsedMinutes(isoDate: string): string {
+export function formatElapsedMinutes(isoDate: string, nowMs: number = Date.now()): string {
   const parsed = Date.parse(isoDate);
-  if (!Number.isFinite(parsed)) return 'aktiv';
-  const mins = Math.max(1, Math.round((Date.now() - parsed) / 60000));
+  if (!Number.isFinite(parsed) || !Number.isFinite(nowMs)) return 'aktiv';
+  const mins = Math.max(1, Math.round((nowMs - parsed) / 60000));
   return `${mins} min`;
 }
 

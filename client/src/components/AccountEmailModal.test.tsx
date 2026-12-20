@@ -3,11 +3,11 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { AccountEmailModal } from './AccountEmailModal';
 import { ToastProvider } from './Toast';
-import { ApiError, updateMyEmail } from '../services/api';
+import { ApiError, updateMyRecoveryEmail } from '../services/api';
 import type { User } from '../types';
 
 vi.mock('../services/api', () => ({
-  updateMyEmail: vi.fn(),
+  updateMyRecoveryEmail: vi.fn(),
   ApiError: class ApiError extends Error {
     status: number;
     constructor(message: string, status = 400) {
@@ -33,9 +33,9 @@ describe('AccountEmailModal', () => {
   });
 
   it('saves a new recovery email and updates currentUser state', async () => {
-    vi.mocked(updateMyEmail).mockResolvedValueOnce({
+    vi.mocked(updateMyRecoveryEmail).mockResolvedValueOnce({
       success: true,
-      email: 'o.fischer@schule.at',
+      user: { ...teacherUser, email: 'o.fischer@schule.at', hasRecoveryEmail: true },
     });
     const onEmailUpdated = vi.fn();
     const onClose = vi.fn();
@@ -56,7 +56,7 @@ describe('AccountEmailModal', () => {
     await user.click(screen.getByRole('button', { name: /Speichern/i }));
 
     await waitFor(() => {
-      expect(updateMyEmail).toHaveBeenCalledWith('o.fischer@schule.at');
+      expect(updateMyRecoveryEmail).toHaveBeenCalledWith('o.fischer@schule.at');
     });
     expect(onEmailUpdated).toHaveBeenCalledWith('o.fischer@schule.at');
     expect(onClose).toHaveBeenCalled();
@@ -80,15 +80,18 @@ describe('AccountEmailModal', () => {
 
     expect(input).toBeInvalid();
     expect(input).toHaveAccessibleDescription(/Bitte geben Sie eine gültige E-Mail-Adresse an\./);
-    expect(updateMyEmail).not.toHaveBeenCalled();
+    expect(updateMyRecoveryEmail).not.toHaveBeenCalled();
   });
 
   it('allows removing an existing recovery email and surfaces duplicate server errors', async () => {
-    vi.mocked(updateMyEmail)
+    vi.mocked(updateMyRecoveryEmail)
       .mockRejectedValueOnce(
         new ApiError('Diese E-Mail-Adresse wird bereits von einem anderen Konto verwendet.', 409),
       )
-      .mockResolvedValueOnce({ success: true, email: null });
+      .mockResolvedValueOnce({
+        success: true,
+        user: { ...teacherUser, email: null, hasRecoveryEmail: false },
+      });
 
     const onEmailUpdated = vi.fn();
     const onClose = vi.fn();
@@ -112,7 +115,7 @@ describe('AccountEmailModal', () => {
 
     await user.click(screen.getByRole('button', { name: /E-Mail entfernen/i }));
     await waitFor(() => {
-      expect(updateMyEmail).toHaveBeenCalledWith(null);
+      expect(updateMyRecoveryEmail).toHaveBeenCalledWith(null);
     });
     expect(onEmailUpdated).toHaveBeenCalledWith(null);
     expect(onClose).toHaveBeenCalled();
