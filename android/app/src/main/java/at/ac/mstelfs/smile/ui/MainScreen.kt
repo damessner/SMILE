@@ -90,10 +90,15 @@ import at.ac.mstelfs.smile.data.LiveSyncAlertKind
 import at.ac.mstelfs.smile.data.LiveSyncClient
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.ServerAddress
+import at.ac.mstelfs.smile.data.TimeoutEscalationsResponse
+import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -109,6 +114,119 @@ internal fun buildSessionKey(user: User, baseURL: String): String =
 
 internal fun shouldRefreshActiveBadgeOnManualRefresh(selectedTab: AppTab): Boolean =
     selectedTab == AppTab.Statistik
+
+internal fun shouldRefreshActiveTimeoutsOnWebSocketEvent(selectedTab: AppTab): Boolean =
+    selectedTab == AppTab.Statistik
+
+internal data class BadgeRefreshResult(
+    val activeTimeoutCount: Int? = null,
+    val pendingEscalationCount: Int? = null,
+    val escalationsForbidden: Boolean = false,
+)
+
+internal suspend fun fetchBadgeUpdates(
+    includeActiveTimeouts: Boolean,
+    canShowEscalations: Boolean,
+    fetchActiveTimeouts: suspend () -> List<TimeoutIncident>,
+    fetchEscalations: suspend () -> TimeoutEscalationsResponse,
+): BadgeRefreshResult = coroutineScope {
+    val activeDeferred = if (includeActiveTimeouts) {
+        async {
+            try {
+                fetchActiveTimeouts().size
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }
+    } else {
+        null
+    }
+    val escalationsDeferred = if (canShowEscalations) {
+        async {
+            try {
+                fetchEscalations().totalPendingCount to false
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: ApiException.ServerError) {
+                if (e.status == 403) 0 to true else null to false
+            } catch (_: Exception) {
+                null to false
+            }
+        }
+    } else {
+        null
+    }
+
+    val activeCount = activeDeferred?.await()
+    val escalationOutcome = escalationsDeferred?.await()
+    BadgeRefreshResult(
+        activeTimeoutCount = activeCount,
+        pendingEscalationCount = escalationOutcome?.first,
+        escalationsForbidden = escalationOutcome?.second ?: false,
+    )
+}
+
+internal suspend fun runAndroidLifecycleRefreshWave(
+    isForegroundResume: Boolean,
+    selectedTab: AppTab,
+    shouldReconcile: Boolean,
+    flushOutbox: suspend () -> Unit,
+    refreshSchulalltag: suspend (includeActiveTimeouts: Boolean) -> Unit,
+    refreshLernwerkstatt: suspend (activeTimeoutsOverride: (suspend () -> List<TimeoutIncident>?)?) -> Unit,
+    reconcileMissedNoShows: suspend () -> List<TimeoutIncident>?,
+    refreshEscalationBadge: suspend () -> Unit,
+    refreshActiveBadge: suspend () -> Unit,
+    onActiveCountUpdated: (Int) -> Unit,
+) {
+    // Always flush queued offline mutations before reading server state.
+    flushOutbox()
+
+    coroutineScope {
+        if (shouldReconcile) {
+            val reconcileDeferred = async { reconcileMissedNoShows() }
+            val escalationsDeferred = async { refreshEscalationBadge() }
+            val tabDeferred = if (isForegroundResume) {
+                when (selectedTab) {
+                    AppTab.Schulalltag -> async { refreshSchulalltag(false) }
+                    AppTab.Lernwerkstatt -> async {
+                        refreshLernwerkstatt { reconcileDeferred.await() }
+                    }
+                    AppTab.Statistik -> null
+                }
+            } else {
+                null
+            }
+
+            val active = reconcileDeferred.await()
+            if (active != null) {
+                onActiveCountUpdated(active.size)
+            }
+            escalationsDeferred.await()
+            tabDeferred?.await()
+        } else if (isForegroundResume) {
+            val tabDeferred = when (selectedTab) {
+                AppTab.Schulalltag -> async { refreshSchulalltag(true) }
+                AppTab.Lernwerkstatt -> async { refreshLernwerkstatt(null) }
+                AppTab.Statistik -> null
+            }
+            val badgeDeferred = if (selectedTab == AppTab.Statistik) {
+                async { refreshActiveBadge() }
+            } else {
+                async { refreshEscalationBadge() }
+            }
+            tabDeferred?.await()
+            badgeDeferred.await()
+        } else {
+            if (selectedTab == AppTab.Statistik) {
+                refreshActiveBadge()
+            } else {
+                refreshEscalationBadge()
+            }
+        }
+    }
+}
 
 internal suspend fun dispatchMainPollingTick(
     selectedTab: AppTab,
@@ -126,10 +244,12 @@ internal suspend fun dispatchMainPollingTick(
 internal suspend fun runLifecycleAwarePolling(
     lifecycle: Lifecycle,
     intervalMs: Long = 30_000L,
+    refreshOnForegroundResume: Boolean = true,
     onTick: suspend () -> Unit,
 ) {
     runForegroundPollingWithGate(
         intervalMs = intervalMs,
+        refreshOnForegroundResume = refreshOnForegroundResume,
         repeatWhileForeground = { block ->
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED, block)
         },
@@ -139,12 +259,13 @@ internal suspend fun runLifecycleAwarePolling(
 
 internal suspend fun runForegroundPollingWithGate(
     intervalMs: Long = 30_000L,
+    refreshOnForegroundResume: Boolean = true,
     repeatWhileForeground: suspend (suspend CoroutineScope.() -> Unit) -> Unit,
     onTick: suspend () -> Unit,
 ) {
     var hasEnteredForegroundOnce = false
     repeatWhileForeground {
-        if (hasEnteredForegroundOnce) {
+        if (hasEnteredForegroundOnce && refreshOnForegroundResume) {
             onTick()
         }
         hasEnteredForegroundOnce = true
@@ -214,20 +335,34 @@ fun MainScreen(api: ApiClient, user: User) {
         }
     }
 
-    suspend fun refreshActiveBadge() {
-        try {
-            activeTimeoutCount = api.getActiveTimeouts().size
-        } catch (_: Exception) { /* keep old badge on transient errors */ }
-        if ((user.isSchoolLeadership || isDemoMode) && !escalationsForbidden) {
-            try {
-                pendingEscalationCount = api.getTimeoutEscalations().totalPendingCount
-            } catch (e: ApiException.ServerError) {
-                if (e.status == 403) {
-                    escalationsForbidden = true
-                    pendingEscalationCount = 0
-                }
-            } catch (_: Exception) { /* keep old badge on transient errors */ }
+    fun applyBadgeResult(result: BadgeRefreshResult) {
+        result.activeTimeoutCount?.let { activeTimeoutCount = it }
+        if (result.escalationsForbidden) {
+            escalationsForbidden = true
+            pendingEscalationCount = 0
+        } else {
+            result.pendingEscalationCount?.let { pendingEscalationCount = it }
         }
+    }
+
+    suspend fun refreshEscalationBadge() {
+        val result = fetchBadgeUpdates(
+            includeActiveTimeouts = false,
+            canShowEscalations = (user.isSchoolLeadership || isDemoMode) && !escalationsForbidden,
+            fetchActiveTimeouts = { api.getActiveTimeouts() },
+            fetchEscalations = { api.getTimeoutEscalations() },
+        )
+        applyBadgeResult(result)
+    }
+
+    suspend fun refreshActiveBadge() {
+        val result = fetchBadgeUpdates(
+            includeActiveTimeouts = true,
+            canShowEscalations = (user.isSchoolLeadership || isDemoMode) && !escalationsForbidden,
+            fetchActiveTimeouts = { api.getActiveTimeouts() },
+            fetchEscalations = { api.getTimeoutEscalations() },
+        )
+        applyBadgeResult(result)
     }
 
     // Keep WebSocket subscribed to the currently viewed class (and room 999).
@@ -239,7 +374,11 @@ fun MainScreen(api: ApiClient, user: User) {
     LaunchedEffect(liveSync) {
         liveSync.timeoutRefreshEvents.collect {
             refreshTrigger++
-            refreshActiveBadge()
+            if (shouldRefreshActiveTimeoutsOnWebSocketEvent(selectedTab)) {
+                refreshActiveBadge()
+            } else {
+                refreshEscalationBadge()
+            }
         }
     }
 
@@ -253,16 +392,34 @@ fun MainScreen(api: ApiClient, user: User) {
         }
     }
 
-    // Connect on foreground, reconcile missed no-shows, and disconnect cleanly on background / dispose.
+    // Connect on foreground, run one coordinated refresh wave, and disconnect cleanly on background / dispose.
     DisposableEffect(lifecycleOwner, liveSync, user) {
+        var hasStartedOnce = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_START -> {
+                    val isForegroundResume = hasStartedOnce
+                    hasStartedOnce = true
                     liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
                     scope.launch {
-                        api.outbox.flush()
-                        refreshActiveBadge()
-                        liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+                        runAndroidLifecycleRefreshWave(
+                            isForegroundResume = isForegroundResume,
+                            selectedTab = selectedTab,
+                            shouldReconcile = user.viewAs != true && !api.isDemoMode.value,
+                            flushOutbox = { api.outbox.flush() },
+                            refreshSchulalltag = { includeActive ->
+                                schulalltagViewModel.refreshFromServer(includeActiveTimeouts = includeActive)
+                            },
+                            refreshLernwerkstatt = { activeOverride ->
+                                lernwerkstattViewModel.loadData(activeTimeoutsOverride = activeOverride)
+                            },
+                            reconcileMissedNoShows = {
+                                liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+                            },
+                            refreshEscalationBadge = ::refreshEscalationBadge,
+                            refreshActiveBadge = ::refreshActiveBadge,
+                            onActiveCountUpdated = { activeTimeoutCount = it },
+                        )
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -272,12 +429,6 @@ fun MainScreen(api: ApiClient, user: User) {
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-            liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
-            scope.launch {
-                liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
-            }
-        }
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             liveSync.dispose()
@@ -295,6 +446,7 @@ fun MainScreen(api: ApiClient, user: User) {
         runLifecycleAwarePolling(
             lifecycle = lifecycleOwner.lifecycle,
             intervalMs = 30_000L,
+            refreshOnForegroundResume = false,
             onTick = {
                 dispatchMainPollingTick(
                     selectedTab = selectedTab,

@@ -6,11 +6,14 @@ import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.ClassPupilsResponse
+import at.ac.mstelfs.smile.data.LiveSyncApi
+import at.ac.mstelfs.smile.data.LiveSyncClient
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.SmileApi
 import at.ac.mstelfs.smile.data.StatClassOption
 import at.ac.mstelfs.smile.data.StatisticsResponse
+import at.ac.mstelfs.smile.data.TimeoutEscalationsResponse
 import at.ac.mstelfs.smile.data.TimeoutHistoryPage
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableLesson
@@ -18,6 +21,10 @@ import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.data.WebUntisAbsenceItem
 import at.ac.mstelfs.smile.data.WebUntisAbsencesResponse
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -26,6 +33,8 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -794,6 +803,329 @@ class TabViewModelsTest {
         assertFalse(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Schulalltag))
         assertFalse(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Lernwerkstatt))
         assertTrue(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Statistik))
+    }
+
+    @Test
+    fun webSocketRefreshOnlyFetchesActiveTimeoutsDirectlyOnStatistikTab() {
+        assertFalse(shouldRefreshActiveTimeoutsOnWebSocketEvent(AppTab.Schulalltag))
+        assertFalse(shouldRefreshActiveTimeoutsOnWebSocketEvent(AppTab.Lernwerkstatt))
+        assertTrue(shouldRefreshActiveTimeoutsOnWebSocketEvent(AppTab.Statistik))
+    }
+
+    @Test
+    fun fetchBadgeUpdatesRunsActiveAndEscalationsConcurrentlyAndHandles403AndTransientErrors() = runBlocking {
+        val activeCalls = AtomicInteger(0)
+        val escalationCalls = AtomicInteger(0)
+        val inFlight = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+
+        suspend fun <T> tracked(delayMs: Long, block: () -> T): T {
+            val current = inFlight.incrementAndGet()
+            maxConcurrent.accumulateAndGet(current, ::maxOf)
+            try {
+                delay(delayMs)
+                return block()
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+
+        val sampleIncident = TimeoutIncident(
+            id = "t1",
+            pupilId = 1,
+            classId = 1,
+            sentAt = "2026-12-10T10:00:00Z",
+            taskAssignment = "Aufgabe",
+            status = "active",
+        )
+
+        var parallelResult = BadgeRefreshResult()
+        val elapsedMs = measureTimeMillis {
+            parallelResult = fetchBadgeUpdates(
+                includeActiveTimeouts = true,
+                canShowEscalations = true,
+                fetchActiveTimeouts = {
+                    activeCalls.incrementAndGet()
+                    tracked(100L) { listOf(sampleIncident, sampleIncident.copy(id = "t2")) }
+                },
+                fetchEscalations = {
+                    escalationCalls.incrementAndGet()
+                    tracked(100L) { TimeoutEscalationsResponse(totalPendingCount = 3) }
+                },
+            )
+        }
+
+        assertEquals(BadgeRefreshResult(activeTimeoutCount = 2, pendingEscalationCount = 3, escalationsForbidden = false), parallelResult)
+        assertEquals(1, activeCalls.get())
+        assertEquals(1, escalationCalls.get())
+        assertEquals(2, maxConcurrent.get())
+        assertTrue("Expected parallel badge fetch (~100ms), got ${elapsedMs}ms", elapsedMs < 185L)
+
+        // Escalations-only mode skips getActiveTimeouts()
+        activeCalls.set(0)
+        escalationCalls.set(0)
+        val escalationsOnly = fetchBadgeUpdates(
+            includeActiveTimeouts = false,
+            canShowEscalations = true,
+            fetchActiveTimeouts = {
+                activeCalls.incrementAndGet()
+                listOf(sampleIncident)
+            },
+            fetchEscalations = {
+                escalationCalls.incrementAndGet()
+                TimeoutEscalationsResponse(totalPendingCount = 5)
+            },
+        )
+        assertEquals(BadgeRefreshResult(activeTimeoutCount = null, pendingEscalationCount = 5, escalationsForbidden = false), escalationsOnly)
+        assertEquals(0, activeCalls.get())
+        assertEquals(1, escalationCalls.get())
+
+        // 403 marks escalationsForbidden = true and resets count to 0 while keeping active count
+        val forbiddenResult = fetchBadgeUpdates(
+            includeActiveTimeouts = true,
+            canShowEscalations = true,
+            fetchActiveTimeouts = { listOf(sampleIncident) },
+            fetchEscalations = { throw ApiException.ServerError(403, "Forbidden", null) },
+        )
+        assertEquals(BadgeRefreshResult(activeTimeoutCount = 1, pendingEscalationCount = 0, escalationsForbidden = true), forbiddenResult)
+
+        // Transient escalation failure leaves pendingEscalationCount null without blocking active count
+        val transientErrorResult = fetchBadgeUpdates(
+            includeActiveTimeouts = true,
+            canShowEscalations = true,
+            fetchActiveTimeouts = { listOf(sampleIncident) },
+            fetchEscalations = { throw RuntimeException("Temporary network blip") },
+        )
+        assertEquals(BadgeRefreshResult(activeTimeoutCount = 1, pendingEscalationCount = null, escalationsForbidden = false), transientErrorResult)
+    }
+
+    @Test
+    fun androidColdStartLifecycleWaveFlushesOutboxFirstAndRunsReconcileAndEscalationsInOneWave() = runBlocking {
+        val delayMs = 100L
+        val api = FakeSmileApi(delayMs = delayMs)
+        val liveSyncApi = object : LiveSyncApi {
+            override val isDemoMode = MutableStateFlow(false)
+            override fun openWebSocket(listener: WebSocketListener): WebSocket? = null
+            override suspend fun getActiveTimeouts(): List<TimeoutIncident> = api.getActiveTimeouts()
+            override suspend fun getTimeoutHistory(): List<TimeoutIncident> = api.getTimeoutHistory()
+        }
+        val liveSync = LiveSyncClient(liveSyncApi)
+        val leadershipUser = User(id = "1", username = "med", role = "head_teacher", teacherId = 2)
+
+        val events = mutableListOf<String>()
+        var badgeCount = 0
+        var escalationCount = 0
+        val escalationCalls = AtomicInteger(0)
+
+        val elapsedMs = measureTimeMillis {
+            runAndroidLifecycleRefreshWave(
+                isForegroundResume = false,
+                selectedTab = AppTab.Schulalltag,
+                shouldReconcile = true,
+                flushOutbox = {
+                    events.add("flush_start")
+                    delay(40L)
+                    events.add("flush_done")
+                },
+                refreshSchulalltag = { error("Cold start shell wave should not duplicate tab refresh") },
+                refreshLernwerkstatt = { error("Cold start shell wave should not duplicate tab refresh") },
+                reconcileMissedNoShows = {
+                    events.add("reconcile_start")
+                    liveSync.reconcileMissedNoShows(leadershipUser, classId = 1)
+                },
+                refreshEscalationBadge = {
+                    events.add("escalations_start")
+                    escalationCalls.incrementAndGet()
+                    delay(delayMs)
+                    escalationCount = 4
+                },
+                refreshActiveBadge = { error("Cold start reconcile should supply active timeout count") },
+                onActiveCountUpdated = { badgeCount = it },
+            )
+        }
+
+        // Outbox flush strictly completes before any read begins
+        assertEquals("flush_start", events[0])
+        assertEquals("flush_done", events[1])
+        assertTrue(events.indexOf("flush_done") < events.indexOf("reconcile_start"))
+        assertTrue(events.indexOf("flush_done") < events.indexOf("escalations_start"))
+
+        // At most 1 active, 1 history, 1 escalation request in a single parallel wave after flush (~140ms)
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.timeoutHistoryCalls.get())
+        assertEquals(1, escalationCalls.get())
+        assertEquals(2, badgeCount)
+        assertEquals(4, escalationCount)
+        assertTrue(
+            "Expected cold start flush (40ms) + 1 parallel wave (100ms) < 230ms, got ${elapsedMs}ms",
+            elapsedMs < 230L,
+        )
+        liveSync.dispose()
+    }
+
+    @Test
+    fun androidForegroundResumeWaveDeduplicatesActiveTimeoutsAcrossAllTabs() = runBlocking {
+        val delayMs = 100L
+        val api = FakeSmileApi(delayMs = delayMs)
+        val liveSyncApi = object : LiveSyncApi {
+            override val isDemoMode = MutableStateFlow(false)
+            override fun openWebSocket(listener: WebSocketListener): WebSocket? = null
+            override suspend fun getActiveTimeouts(): List<TimeoutIncident> = api.getActiveTimeouts()
+            override suspend fun getTimeoutHistory(): List<TimeoutIncident> = api.getTimeoutHistory()
+        }
+        val liveSync = LiveSyncClient(liveSyncApi)
+        val schulalltagVm = SchulalltagViewModel(api)
+        val lernwerkstattVm = LernwerkstattViewModel(api)
+        val leadershipUser = User(id = "1", username = "med", role = "head_teacher", teacherId = 2)
+
+        schulalltagVm.ensureInitialLoaded()
+        api.resetCounters()
+
+        // 1. Schulalltag foreground resume: 1 active, 1 history (reconcile), 1 escalation, 1 parallel wave
+        val escalationCalls = AtomicInteger(0)
+        var badgeCount = 0
+        val schulalltagElapsedMs = measureTimeMillis {
+            runAndroidLifecycleRefreshWave(
+                isForegroundResume = true,
+                selectedTab = AppTab.Schulalltag,
+                shouldReconcile = true,
+                flushOutbox = { delay(30L) },
+                refreshSchulalltag = { includeActive -> schulalltagVm.refreshFromServer(includeActiveTimeouts = includeActive) },
+                refreshLernwerkstatt = { override -> lernwerkstattVm.loadData(activeTimeoutsOverride = override) },
+                reconcileMissedNoShows = { liveSync.reconcileMissedNoShows(leadershipUser, classId = 1) },
+                refreshEscalationBadge = {
+                    escalationCalls.incrementAndGet()
+                    delay(delayMs)
+                },
+                refreshActiveBadge = { error("Should reuse reconciler active timeouts") },
+                onActiveCountUpdated = { badgeCount = it },
+            )
+        }
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.timeoutHistoryCalls.get())
+        assertEquals(1, escalationCalls.get())
+        assertEquals(1, api.timetableCalls.get())
+        assertEquals(2, badgeCount)
+        assertTrue("Expected Schulalltag resume in ~130ms, got ${schulalltagElapsedMs}ms", schulalltagElapsedMs < 230L)
+
+        // 2. Lernwerkstatt foreground resume: 1 active (shared between reconciler + tab), 1 escalation, 1 parallel wave
+        api.resetCounters()
+        escalationCalls.set(0)
+        badgeCount = 0
+        val lernwerkstattElapsedMs = measureTimeMillis {
+            runAndroidLifecycleRefreshWave(
+                isForegroundResume = true,
+                selectedTab = AppTab.Lernwerkstatt,
+                shouldReconcile = true,
+                flushOutbox = { delay(30L) },
+                refreshSchulalltag = { includeActive -> schulalltagVm.refreshFromServer(includeActiveTimeouts = includeActive) },
+                refreshLernwerkstatt = { override -> lernwerkstattVm.loadData(activeTimeoutsOverride = override) },
+                reconcileMissedNoShows = { liveSync.reconcileMissedNoShows(leadershipUser, classId = 1) },
+                refreshEscalationBadge = {
+                    escalationCalls.incrementAndGet()
+                    delay(delayMs)
+                },
+                refreshActiveBadge = { error("Should reuse reconciler active timeouts") },
+                onActiveCountUpdated = { badgeCount = it },
+            )
+        }
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, escalationCalls.get())
+        assertEquals(2, lernwerkstattVm.uiState.value.activeItems.size)
+        assertEquals(2, badgeCount)
+        assertTrue("Expected Lernwerkstatt resume in ~130ms, got ${lernwerkstattElapsedMs}ms", lernwerkstattElapsedMs < 230L)
+
+        // 3. Statistik foreground resume: 1 active, 1 history (reconcile), 1 escalation, 1 parallel wave
+        api.resetCounters()
+        escalationCalls.set(0)
+        badgeCount = 0
+        val statistikElapsedMs = measureTimeMillis {
+            runAndroidLifecycleRefreshWave(
+                isForegroundResume = true,
+                selectedTab = AppTab.Statistik,
+                shouldReconcile = true,
+                flushOutbox = { delay(30L) },
+                refreshSchulalltag = { includeActive -> schulalltagVm.refreshFromServer(includeActiveTimeouts = includeActive) },
+                refreshLernwerkstatt = { override -> lernwerkstattVm.loadData(activeTimeoutsOverride = override) },
+                reconcileMissedNoShows = { liveSync.reconcileMissedNoShows(leadershipUser, classId = 1) },
+                refreshEscalationBadge = {
+                    escalationCalls.incrementAndGet()
+                    delay(delayMs)
+                },
+                refreshActiveBadge = { error("Should reuse reconciler active timeouts") },
+                onActiveCountUpdated = { badgeCount = it },
+            )
+        }
+        assertEquals(1, api.activeTimeoutsCalls.get())
+        assertEquals(1, api.timeoutHistoryCalls.get())
+        assertEquals(1, escalationCalls.get())
+        assertEquals(2, badgeCount)
+        assertTrue("Expected Statistik resume in ~130ms, got ${statistikElapsedMs}ms", statistikElapsedMs < 230L)
+
+        liveSync.dispose()
+    }
+
+    @Test
+    fun foregroundPollingWithoutResumeTickAvoidsOverlappingOnStartRefresh() = runBlocking {
+        val isForeground = MutableStateFlow(true)
+        val tickCount = AtomicInteger(0)
+
+        val pollingJob: Job = launch {
+            runForegroundPollingWithGate(
+                intervalMs = 40L,
+                refreshOnForegroundResume = false,
+                repeatWhileForeground = { block ->
+                    isForeground.collectLatest { foreground ->
+                        if (foreground) {
+                            block()
+                        }
+                    }
+                },
+                onTick = { tickCount.incrementAndGet() },
+            )
+        }
+
+        // Wait for first periodic tick in foreground
+        delay(100L)
+        val countBeforeBackground = tickCount.get()
+        assertTrue("Expected periodic tick while in foreground, got $countBeforeBackground", countBeforeBackground >= 1)
+
+        // Background pauses polling
+        isForeground.value = false
+        delay(100L)
+        assertEquals(countBeforeBackground, tickCount.get())
+
+        // Return to foreground: NO immediate tick (ON_START owns the resume wave), then periodic ticks resume
+        isForeground.value = true
+        delay(15L)
+        assertEquals(countBeforeBackground, tickCount.get())
+
+        delay(85L)
+        assertTrue(
+            "Expected periodic polling to resume after interval, got ${tickCount.get()} vs $countBeforeBackground",
+            tickCount.get() >= countBeforeBackground + 1,
+        )
+        pollingJob.cancel()
+    }
+
+    @Test
+    fun lifecycleObserverOnStartedLifecycleReceivesOnStartExactlyOnce() {
+        val owner = object : LifecycleOwner {
+            val registry = LifecycleRegistry.createUnsafe(this)
+            override val lifecycle: Lifecycle get() = registry
+        }
+        owner.registry.currentState = Lifecycle.State.STARTED
+
+        val startEvents = AtomicInteger(0)
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_START) {
+                startEvents.incrementAndGet()
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+
+        assertEquals(1, startEvents.get())
+        owner.lifecycle.removeObserver(observer)
     }
 
     // MARK: - Fake SmileApi

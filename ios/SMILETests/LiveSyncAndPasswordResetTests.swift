@@ -149,6 +149,154 @@ final class LiveSyncAndPasswordResetTests: XCTestCase {
         XCTAssertNil(PasswordResetHelpers.validateNewPassword("ValidPass1234", confirmPassword: "ValidPass1234"))
     }
 
+    private enum FakeLiveSyncError: Error {
+        case unavailable
+    }
+
+    @MainActor
+    private final class FakeLiveSyncAPI: LiveSyncAPI {
+        var isDemoMode: Bool
+        let delayNanoseconds: UInt64
+        var activeItems: [TimeoutIncident]
+        var historyItems: [TimeoutIncident]
+        var failActive = false
+        var failHistory = false
+
+        private(set) var activeCalls = 0
+        private(set) var historyCalls = 0
+        private var inFlight = 0
+        private(set) var maxConcurrent = 0
+
+        init(
+            delayNanoseconds: UInt64 = 0,
+            isDemoMode: Bool = false,
+            activeItems: [TimeoutIncident] = [],
+            historyItems: [TimeoutIncident] = []
+        ) {
+            self.delayNanoseconds = delayNanoseconds
+            self.isDemoMode = isDemoMode
+            self.activeItems = activeItems
+            self.historyItems = historyItems
+        }
+
+        private func simulateRequest<T>(_ work: () throws -> T) async throws -> T {
+            inFlight += 1
+            if inFlight > maxConcurrent {
+                maxConcurrent = inFlight
+            }
+            defer { inFlight -= 1 }
+            if delayNanoseconds > 0 {
+                try await Task.sleep(nanoseconds: delayNanoseconds)
+            }
+            return try work()
+        }
+
+        func getActiveTimeouts() async throws -> [TimeoutIncident] {
+            activeCalls += 1
+            return try await simulateRequest {
+                if failActive { throw FakeLiveSyncError.unavailable }
+                return activeItems
+            }
+        }
+
+        func getTimeoutHistory() async throws -> [TimeoutIncident] {
+            historyCalls += 1
+            return try await simulateRequest {
+                if failHistory { throw FakeLiveSyncError.unavailable }
+                return historyItems
+            }
+        }
+
+        func createWebSocketTask() -> URLSessionWebSocketTask? {
+            nil
+        }
+    }
+
+    @MainActor
+    func testReconcileMissedNoShowsFetchesActiveAndHistoryConcurrently() async {
+        let activeIncident = makeIncident(id: "inc-parallel", status: "active", classId: 2, sentByTeacherId: 4)
+        let api = FakeLiveSyncAPI(
+            delayNanoseconds: 100_000_000,
+            activeItems: [activeIncident],
+            historyItems: []
+        )
+        let client = LiveSyncClient(api: api)
+        let teacher = User(id: "1", username: "hub", role: "teacher", teacherId: 4, teacher: nil)
+
+        let start = ContinuousClock.now
+        let returned = await client.reconcileMissedNoShows(user: teacher, selectedClassId: 2)
+        let elapsed = start.duration(to: .now)
+
+        XCTAssertEqual(returned, [activeIncident])
+        XCTAssertEqual(api.activeCalls, 1)
+        XCTAssertEqual(api.historyCalls, 1)
+        XCTAssertGreaterThanOrEqual(api.maxConcurrent, 2)
+        XCTAssertLessThan(elapsed, .milliseconds(185))
+    }
+
+    @MainActor
+    func testReconcileMissedNoShowsWithPrefetchedActiveSkipsActiveCall() async {
+        let activeIncident = makeIncident(id: "inc-prefetch", status: "active", classId: 2, sentByTeacherId: 4)
+        let noShowIncident = makeIncident(
+            id: "inc-prefetch",
+            status: "no_show",
+            classId: 2,
+            sentByTeacherId: 4,
+            resolutionNote: "Nicht erschienen"
+        )
+        let api = FakeLiveSyncAPI(activeItems: [activeIncident], historyItems: [])
+        let client = LiveSyncClient(api: api)
+        let teacher = User(id: "1", username: "hub", role: "teacher", teacherId: 4, teacher: nil)
+
+        let seeded = await client.reconcileMissedNoShows(
+            user: teacher,
+            selectedClassId: 2,
+            prefetchedActiveTimeouts: [activeIncident]
+        )
+        XCTAssertEqual(seeded, [activeIncident])
+        XCTAssertEqual(api.activeCalls, 0)
+        XCTAssertEqual(api.historyCalls, 1)
+        XCTAssertNil(client.currentAlert)
+
+        api.historyItems = [noShowIncident]
+        let updated = await client.reconcileMissedNoShows(
+            user: teacher,
+            selectedClassId: 2,
+            prefetchedActiveTimeouts: []
+        )
+        XCTAssertEqual(updated, [])
+        XCTAssertEqual(api.activeCalls, 0)
+        XCTAssertEqual(api.historyCalls, 2)
+        XCTAssertEqual(client.currentAlert?.kind, .noShow)
+    }
+
+    @MainActor
+    func testReconcileMissedNoShowsSkipsViewAsAndDemoModeAndToleratesHistoryFailure() async {
+        let activeIncident = makeIncident(id: "inc-guard", status: "active", classId: 2, sentByTeacherId: 4)
+        let api = FakeLiveSyncAPI(activeItems: [activeIncident])
+        api.failHistory = true
+        let client = LiveSyncClient(api: api)
+        let viewAsUser = User(id: "1", username: "hub", role: "teacher", teacherId: 4, teacher: nil, viewAs: true)
+        let teacher = User(id: "1", username: "hub", role: "teacher", teacherId: 4, teacher: nil)
+
+        let viewAsResult = await client.reconcileMissedNoShows(user: viewAsUser, selectedClassId: 2)
+        XCTAssertNil(viewAsResult)
+        XCTAssertEqual(api.activeCalls, 0)
+        XCTAssertEqual(api.historyCalls, 0)
+
+        api.isDemoMode = true
+        let demoResult = await client.reconcileMissedNoShows(user: teacher, selectedClassId: 2)
+        XCTAssertNil(demoResult)
+        XCTAssertEqual(api.activeCalls, 0)
+        XCTAssertEqual(api.historyCalls, 0)
+
+        api.isDemoMode = false
+        let liveResult = await client.reconcileMissedNoShows(user: teacher, selectedClassId: 2)
+        XCTAssertEqual(liveResult, [activeIncident])
+        XCTAssertEqual(api.activeCalls, 1)
+        XCTAssertEqual(api.historyCalls, 1)
+    }
+
     private func makeIncident(
         id: String,
         status: String,

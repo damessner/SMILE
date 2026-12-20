@@ -251,7 +251,7 @@ private class HostScopedTrustManager(
  * session-cookie based. All GETs bypass any cache so the 30-second polling
  * always sees fresh server state.
  */
-class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
+class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi, LiveSyncApi {
 
     companion object {
         const val PREFS_NAME = "smile_prefs"
@@ -312,7 +312,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
 
     val currentUser = MutableStateFlow<User?>(null)
     val isAuthenticated = MutableStateFlow(false)
-    val isDemoMode = MutableStateFlow(false)
+    override val isDemoMode = MutableStateFlow(false)
 
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
@@ -432,7 +432,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
 
     fun webSocketUrl(): String? = buildWebSocketUrl(baseURL)
 
-    fun openWebSocket(listener: WebSocketListener): WebSocket? {
+    override fun openWebSocket(listener: WebSocketListener): WebSocket? {
         val url = webSocketUrl() ?: return null
         val request = Request.Builder()
             .url(url)

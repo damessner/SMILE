@@ -97,8 +97,12 @@ class LernwerkstattViewModel(
     /**
      * Fetches active timeouts and timeout history concurrently in a single parallel wave.
      * Timeout history errors are caught inside its async block so active items still load.
+     * When [activeTimeoutsOverride] is supplied by a coordinated lifecycle refresh, it reuses
+     * the shared active timeouts result instead of issuing a second `GET /timeouts/active`.
      */
-    suspend fun loadData() {
+    suspend fun loadData(
+        activeTimeoutsOverride: (suspend () -> List<TimeoutIncident>?)? = null,
+    ) {
         initialLoadInProgress = true
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         val snapshot = _uiState.value
@@ -106,7 +110,13 @@ class LernwerkstattViewModel(
         val hasDateError = snapshot.historyDateError != null
         try {
             val (active, historyPage) = coroutineScope {
-                val activeDeferred = async { api.getActiveTimeouts() }
+                val activeDeferred = async {
+                    if (activeTimeoutsOverride != null) {
+                        activeTimeoutsOverride()
+                    } else {
+                        api.getActiveTimeouts()
+                    }
+                }
                 val historyDeferred = async {
                     if (hasDateError) {
                         TimeoutHistoryPage(
@@ -135,10 +145,10 @@ class LernwerkstattViewModel(
                 }
                 activeDeferred.await() to historyDeferred.await()
             }
-            _activeTimeoutCountUpdates.tryEmit(active.size)
+            active?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
             _uiState.update {
                 it.copy(
-                    activeItems = active,
+                    activeItems = active ?: it.activeItems,
                     historyItems = historyPage.items,
                     historyTotal = historyPage.total,
                     historyHasMore = historyPage.hasMore,

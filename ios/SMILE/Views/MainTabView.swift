@@ -129,8 +129,17 @@ struct MainTabView: View {
                 showWhatsNew = true
             }
             liveSync.start(user: user, selectedClassId: selectedClassId)
-            await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
-            await refreshActiveBadge()
+            await MainTabLifecycleCoordinator.runStartupWave(
+                selectedTab: selectedTab,
+                shouldReconcile: user.viewAs != true && !api.isDemoMode,
+                flushOutbox: { await api.flushOutbox() },
+                reconcileMissedNoShows: {
+                    await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
+                },
+                refreshEscalations: { await refreshEscalationBadge() },
+                refreshActiveBadge: { await refreshActiveBadge() },
+                onActiveCountUpdated: { count in activeTimeoutCount = count }
+            )
         }
         .task(id: PollingKey(isActive: scenePhase == .active, selectedTab: selectedTab)) {
             await MainTabPollingScheduler.runPollingLoop(
@@ -149,14 +158,24 @@ struct MainTabView: View {
             if newPhase == .active {
                 liveSync.start(user: user, selectedClassId: selectedClassId)
                 Task {
-                    let previousFlush = api.outbox.lastFlushedAt
-                    await api.flushOutbox()
-                    let didFlushOutbox = api.outbox.lastFlushedAt != previousFlush
-                    if !(didFlushOutbox && selectedTab == .schulalltag) {
-                        await dispatchRefresh(for: selectedTab)
-                    }
-                    await refreshActiveBadge()
-                    await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
+                    await MainTabLifecycleCoordinator.runForegroundResumeWave(
+                        selectedTab: selectedTab,
+                        shouldReconcile: user.viewAs != true && !api.isDemoMode,
+                        flushOutbox: {
+                            let previousFlush = api.outbox.lastFlushedAt
+                            await api.flushOutbox()
+                            return api.outbox.lastFlushedAt != previousFlush
+                        },
+                        dispatchTabRefresh: { tab in
+                            await dispatchRefresh(for: tab)
+                        },
+                        reconcileMissedNoShows: {
+                            await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
+                        },
+                        refreshEscalations: { await refreshEscalationBadge() },
+                        refreshActiveBadge: { await refreshActiveBadge() },
+                        onActiveCountUpdated: { count in activeTimeoutCount = count }
+                    )
                 }
             } else {
                 liveSync.stop()
@@ -234,22 +253,182 @@ struct MainTabView: View {
         )
     }
 
-    private func refreshActiveBadge() async {
-        if let active = try? await api.getActiveTimeouts() {
-            activeTimeoutCount = active.count
+    private func applyBadgeResult(_ result: BadgeRefreshResult) {
+        if let activeCount = result.activeTimeoutCount {
+            activeTimeoutCount = activeCount
         }
-        if canShowEscalations {
-            do {
-                let res = try await api.getTimeoutEscalations()
-                pendingEscalationCount = res.totalPendingCount
-            } catch let apiError as APIError {
-                if case .serverError(let status, _, _) = apiError, status == 403 {
-                    escalationsForbidden = true
-                    pendingEscalationCount = 0
-                }
-            } catch {
-                // Keep previous badge on transient network errors
+        if result.escalationsForbidden {
+            escalationsForbidden = true
+            pendingEscalationCount = 0
+        } else if let escalationCount = result.pendingEscalationCount {
+            pendingEscalationCount = escalationCount
+        }
+    }
+
+    private func refreshEscalationBadge() async {
+        let result = await MainTabLifecycleCoordinator.fetchBadgeUpdates(
+            includeActiveTimeouts: false,
+            canShowEscalations: canShowEscalations,
+            fetchActiveTimeouts: { try await api.getActiveTimeouts() },
+            fetchEscalations: { try await api.getTimeoutEscalations() }
+        )
+        applyBadgeResult(result)
+    }
+
+    private func refreshActiveBadge() async {
+        let result = await MainTabLifecycleCoordinator.fetchBadgeUpdates(
+            includeActiveTimeouts: true,
+            canShowEscalations: canShowEscalations,
+            fetchActiveTimeouts: { try await api.getActiveTimeouts() },
+            fetchEscalations: { try await api.getTimeoutEscalations() }
+        )
+        applyBadgeResult(result)
+    }
+}
+
+struct BadgeRefreshResult: Equatable {
+    let activeTimeoutCount: Int?
+    let pendingEscalationCount: Int?
+    let escalationsForbidden: Bool
+}
+
+@MainActor
+enum MainTabLifecycleCoordinator {
+    private static func loadActiveCount(
+        enabled: Bool,
+        fetchActiveTimeouts: @MainActor () async throws -> [TimeoutIncident]
+    ) async -> Int? {
+        guard enabled else { return nil }
+        return (try? await fetchActiveTimeouts())?.count
+    }
+
+    private static func loadEscalationOutcome(
+        enabled: Bool,
+        fetchEscalations: @MainActor () async throws -> TimeoutEscalationsResponse
+    ) async -> (count: Int?, forbidden: Bool) {
+        guard enabled else { return (nil, false) }
+        do {
+            let res = try await fetchEscalations()
+            return (res.totalPendingCount, false)
+        } catch let apiError as APIError {
+            if case .serverError(let status, _, _) = apiError, status == 403 {
+                return (0, true)
             }
+            return (nil, false)
+        } catch {
+            return (nil, false)
+        }
+    }
+
+    private static func runTabRefreshIfNeeded(
+        shouldRun: Bool,
+        selectedTab: MainTabView.AppTab,
+        dispatchTabRefresh: @MainActor (MainTabView.AppTab) async -> Void
+    ) async {
+        guard shouldRun, selectedTab != .statistik else { return }
+        await dispatchTabRefresh(selectedTab)
+    }
+
+    private static func runBadgeRefreshWithoutReconcile(
+        selectedTab: MainTabView.AppTab,
+        refreshEscalations: @MainActor () async -> Void,
+        refreshActiveBadge: @MainActor () async -> Void
+    ) async {
+        if selectedTab == .statistik {
+            await refreshActiveBadge()
+        } else {
+            await refreshEscalations()
+        }
+    }
+
+    static func fetchBadgeUpdates(
+        includeActiveTimeouts: Bool,
+        canShowEscalations: Bool,
+        fetchActiveTimeouts: @escaping @MainActor () async throws -> [TimeoutIncident],
+        fetchEscalations: @escaping @MainActor () async throws -> TimeoutEscalationsResponse
+    ) async -> BadgeRefreshResult {
+        async let activeCount = loadActiveCount(
+            enabled: includeActiveTimeouts,
+            fetchActiveTimeouts: fetchActiveTimeouts
+        )
+        async let escalation = loadEscalationOutcome(
+            enabled: canShowEscalations,
+            fetchEscalations: fetchEscalations
+        )
+        let (resolvedActiveCount, resolvedEscalation) = await (activeCount, escalation)
+        return BadgeRefreshResult(
+            activeTimeoutCount: resolvedActiveCount,
+            pendingEscalationCount: resolvedEscalation.count,
+            escalationsForbidden: resolvedEscalation.forbidden
+        )
+    }
+
+    static func runStartupWave(
+        selectedTab: MainTabView.AppTab,
+        shouldReconcile: Bool,
+        flushOutbox: @escaping @MainActor () async -> Void,
+        reconcileMissedNoShows: @escaping @MainActor () async -> [TimeoutIncident]?,
+        refreshEscalations: @escaping @MainActor () async -> Void,
+        refreshActiveBadge: @escaping @MainActor () async -> Void,
+        onActiveCountUpdated: @MainActor (Int) -> Void
+    ) async {
+        // Flush queued offline mutations strictly before reading server state.
+        await flushOutbox()
+
+        if shouldReconcile {
+            async let activeTimeouts = reconcileMissedNoShows()
+            async let escalationsTask: Void = refreshEscalations()
+            let (reconciledActive, _) = await (activeTimeouts, escalationsTask)
+            if let active = reconciledActive {
+                onActiveCountUpdated(active.count)
+            }
+        } else {
+            await runBadgeRefreshWithoutReconcile(
+                selectedTab: selectedTab,
+                refreshEscalations: refreshEscalations,
+                refreshActiveBadge: refreshActiveBadge
+            )
+        }
+    }
+
+    static func runForegroundResumeWave(
+        selectedTab: MainTabView.AppTab,
+        shouldReconcile: Bool,
+        flushOutbox: @escaping @MainActor () async -> Bool,
+        dispatchTabRefresh: @escaping @MainActor (MainTabView.AppTab) async -> Void,
+        reconcileMissedNoShows: @escaping @MainActor () async -> [TimeoutIncident]?,
+        refreshEscalations: @escaping @MainActor () async -> Void,
+        refreshActiveBadge: @escaping @MainActor () async -> Void,
+        onActiveCountUpdated: @MainActor (Int) -> Void
+    ) async {
+        // Flush queued offline mutations strictly before reading server state.
+        let didFlushOutbox = await flushOutbox()
+        let shouldDispatchTab = !(didFlushOutbox && selectedTab == .schulalltag)
+
+        if shouldReconcile {
+            async let tabTask: Void = runTabRefreshIfNeeded(
+                shouldRun: shouldDispatchTab,
+                selectedTab: selectedTab,
+                dispatchTabRefresh: dispatchTabRefresh
+            )
+            async let activeTimeouts = reconcileMissedNoShows()
+            async let escalationsTask: Void = refreshEscalations()
+            let (_, reconciledActive, _) = await (tabTask, activeTimeouts, escalationsTask)
+            if let active = reconciledActive {
+                onActiveCountUpdated(active.count)
+            }
+        } else {
+            async let tabTask: Void = runTabRefreshIfNeeded(
+                shouldRun: shouldDispatchTab,
+                selectedTab: selectedTab,
+                dispatchTabRefresh: dispatchTabRefresh
+            )
+            async let badgeTask: Void = runBadgeRefreshWithoutReconcile(
+                selectedTab: selectedTab,
+                refreshEscalations: refreshEscalations,
+                refreshActiveBadge: refreshActiveBadge
+            )
+            _ = await (tabTask, badgeTask)
         }
     }
 }

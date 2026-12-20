@@ -1,10 +1,13 @@
 package at.ac.mstelfs.smile.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -380,8 +383,19 @@ class TimeoutNoShowReconciler {
  * skips read-only `viewAs` sessions, deduplicates dual-room broadcasts, and
  * reconnects with exponential backoff on transient network drops.
  */
+/**
+ * Minimal API surface required by [LiveSyncClient] so WebSocket lifecycle and
+ * no-show reconciliation can be unit-tested with a fake API without Android Context.
+ */
+interface LiveSyncApi {
+    val isDemoMode: StateFlow<Boolean>
+    fun openWebSocket(listener: WebSocketListener): WebSocket?
+    suspend fun getActiveTimeouts(): List<TimeoutIncident>
+    suspend fun getTimeoutHistory(): List<TimeoutIncident>
+}
+
 class LiveSyncClient(
-    private val api: ApiClient,
+    private val api: LiveSyncApi,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val deduplicator = LiveSyncDeduplicator()
@@ -454,14 +468,36 @@ class LiveSyncClient(
         scope.cancel()
     }
 
-    suspend fun reconcileMissedNoShows(user: User, classId: Int?) {
-        if (user.viewAs == true || api.isDemoMode.value) return
-        try {
-            val active = api.getActiveTimeouts()
-            val history = try {
-                api.getTimeoutHistory()
-            } catch (_: Exception) {
-                emptyList()
+    suspend fun reconcileMissedNoShows(
+        user: User,
+        classId: Int?,
+        prefetchedActiveTimeouts: List<TimeoutIncident>? = null,
+    ): List<TimeoutIncident>? {
+        if (user.viewAs == true || api.isDemoMode.value) return null
+        return try {
+            val (active, history) = if (prefetchedActiveTimeouts != null) {
+                val loadedHistory = try {
+                    api.getTimeoutHistory()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                prefetchedActiveTimeouts to loadedHistory
+            } else {
+                coroutineScope {
+                    val activeDeferred = async { api.getActiveTimeouts() }
+                    val historyDeferred = async {
+                        try {
+                            api.getTimeoutHistory()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    }
+                    activeDeferred.await() to historyDeferred.await()
+                }
             }
             val missedAlerts = reconciler.reconcile(
                 active = active,
@@ -470,8 +506,12 @@ class LiveSyncClient(
                 selectedClassId = classId,
             )
             missedAlerts.lastOrNull()?.let { showAlert(it) }
+            active
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Exception) {
             // Keep existing state on transient network error
+            null
         }
     }
 

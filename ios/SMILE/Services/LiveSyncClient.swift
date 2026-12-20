@@ -360,6 +360,18 @@ final class TimeoutNoShowReconciler {
     }
 }
 
+/// Minimal API surface required by `LiveSyncClient` so no-show reconciliation
+/// can be unit-tested with a fake API without live network sockets.
+@MainActor
+protocol LiveSyncAPI: AnyObject {
+    var isDemoMode: Bool { get }
+    func getActiveTimeouts() async throws -> [TimeoutIncident]
+    func getTimeoutHistory() async throws -> [TimeoutIncident]
+    func createWebSocketTask() -> URLSessionWebSocketTask?
+}
+
+extension APIClient: LiveSyncAPI {}
+
 /// Native `URLSessionWebSocketTask` live-sync client for iOS.
 @MainActor
 final class LiveSyncClient: ObservableObject {
@@ -367,7 +379,7 @@ final class LiveSyncClient: ObservableObject {
     @Published private(set) var isConnected = false
     @Published private(set) var timeoutRefreshTick = 0
 
-    private let api: APIClient
+    private let api: any LiveSyncAPI
     private let deduplicator = LiveSyncDeduplicator()
     private let reconciler = TimeoutNoShowReconciler()
 
@@ -385,7 +397,7 @@ final class LiveSyncClient: ObservableObject {
 
     private let reconnectDelaysSeconds: [Double] = [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
 
-    init(api: APIClient) {
+    init(api: any LiveSyncAPI) {
         self.api = api
     }
 
@@ -432,11 +444,25 @@ final class LiveSyncClient: ObservableObject {
         currentAlert = nil
     }
 
-    func reconcileMissedNoShows(user: User, selectedClassId: Int?) async {
-        guard user.viewAs != true, !api.isDemoMode else { return }
+    @discardableResult
+    func reconcileMissedNoShows(
+        user: User,
+        selectedClassId: Int?,
+        prefetchedActiveTimeouts: [TimeoutIncident]? = nil
+    ) async -> [TimeoutIncident]? {
+        guard user.viewAs != true, !api.isDemoMode else { return nil }
         do {
-            let active = try await api.getActiveTimeouts()
-            let history = (try? await api.getTimeoutHistory()) ?? []
+            let active: [TimeoutIncident]
+            let history: [TimeoutIncident]
+            if let prefetched = prefetchedActiveTimeouts {
+                active = prefetched
+                history = (try? await api.getTimeoutHistory()) ?? []
+            } else {
+                async let activeReq = api.getActiveTimeouts()
+                async let historyReq: [TimeoutIncident]? = try? api.getTimeoutHistory()
+                active = try await activeReq
+                history = await historyReq ?? []
+            }
             let missed = reconciler.reconcile(
                 active: active,
                 history: history,
@@ -446,8 +472,10 @@ final class LiveSyncClient: ObservableObject {
             if let latest = missed.last {
                 showAlert(latest)
             }
+            return active
         } catch {
             // Transient network error: preserve last-known state
+            return nil
         }
     }
 

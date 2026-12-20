@@ -215,17 +215,21 @@ class SchulalltagViewModel(
     }
 
     /**
-     * Periodic refresh: runs timetable, active timeouts, and the selected class's
-     * pupils, cards, and timeouts in a single parallel wave (5 concurrent calls).
+     * Periodic refresh: runs timetable, optional active timeouts, and the selected class's
+     * pupils, cards, timeouts, and absences in a single parallel wave.
      */
-    suspend fun refreshFromServer() {
+    suspend fun refreshFromServer(includeActiveTimeouts: Boolean = true) {
         val classId = _uiState.value.selectedClassId
         if (classId == null) {
             try {
                 val (loadedTimetable, activeTimeouts) = coroutineScope {
                     val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
-                    val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
-                    timetableDeferred.await() to activeDeferred.await()
+                    val activeDeferred = if (includeActiveTimeouts) {
+                        async { runOptional { api.getActiveTimeouts() } }
+                    } else {
+                        null
+                    }
+                    timetableDeferred.await() to activeDeferred?.await()
                 }
                 if (loadedTimetable != null) {
                     _uiState.update { it.copy(timetable = loadedTimetable) }
@@ -242,14 +246,18 @@ class SchulalltagViewModel(
         try {
             val result = coroutineScope {
                 val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
-                val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
+                val activeDeferred = if (includeActiveTimeouts) {
+                    async { runOptional { api.getActiveTimeouts() } }
+                } else {
+                    null
+                }
                 val pupilsDeferred = async { api.getClassPupils(classId) }
                 val cardsDeferred = async { api.getClassCards(classId) }
                 val timeoutsDeferred = async { api.getClassTimeouts(classId) }
                 val absencesDeferred = async { fetchAbsences(classId) }
                 RefreshWaveResult(
                     timetable = timetableDeferred.await(),
-                    activeTimeouts = activeDeferred.await(),
+                    activeTimeouts = activeDeferred?.await(),
                     pupils = pupilsDeferred.await().pupils,
                     cards = cardsDeferred.await(),
                     timeouts = timeoutsDeferred.await(),

@@ -1,12 +1,19 @@
 package at.ac.mstelfs.smile.data
 
 import at.ac.mstelfs.smile.ui.timeoutStatusLabel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
+import okhttp3.WebSocket
+import okhttp3.WebSocketListener
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.system.measureTimeMillis
 
 class LiveSyncClientTest {
 
@@ -196,5 +203,170 @@ class LiveSyncClientTest {
         assertNotNull(validateNewPassword("alllowercase123", "alllowercase123"))
         assertNotNull(validateNewPassword("ValidPass1234", "Mismatch1234"))
         assertNull(validateNewPassword("ValidPass1234", "ValidPass1234"))
+    }
+
+    private class FakeLiveSyncApi(
+        private val delayMs: Long = 0L,
+        isDemo: Boolean = false,
+        var activeItems: List<TimeoutIncident> = emptyList(),
+        var historyItems: List<TimeoutIncident> = emptyList(),
+        var failActive: Boolean = false,
+        var failHistory: Boolean = false,
+    ) : LiveSyncApi {
+        override val isDemoMode = MutableStateFlow(isDemo)
+        val activeCalls = AtomicInteger(0)
+        val historyCalls = AtomicInteger(0)
+        private val inFlight = AtomicInteger(0)
+        val maxConcurrent = AtomicInteger(0)
+
+        private suspend fun <T> trackCall(block: () -> T): T {
+            val current = inFlight.incrementAndGet()
+            maxConcurrent.accumulateAndGet(current, ::maxOf)
+            try {
+                if (delayMs > 0L) delay(delayMs)
+                return block()
+            } finally {
+                inFlight.decrementAndGet()
+            }
+        }
+
+        override fun openWebSocket(listener: WebSocketListener): WebSocket? = null
+
+        override suspend fun getActiveTimeouts(): List<TimeoutIncident> {
+            activeCalls.incrementAndGet()
+            return trackCall {
+                if (failActive) throw RuntimeException("Active timeouts unavailable")
+                activeItems
+            }
+        }
+
+        override suspend fun getTimeoutHistory(): List<TimeoutIncident> {
+            historyCalls.incrementAndGet()
+            return trackCall {
+                if (failHistory) throw RuntimeException("History unavailable")
+                historyItems
+            }
+        }
+    }
+
+    @Test
+    fun reconcileMissedNoShows_fetchesActiveAndHistoryConcurrently() = runBlocking {
+        val activeIncident = TimeoutIncident(
+            id = "inc-1",
+            pupilId = 10,
+            classId = 2,
+            sentByTeacherId = 4,
+            sentAt = "2026-12-17T09:00:00Z",
+            taskAssignment = "Mathe",
+            status = "active",
+            pupilName = "Lukas M.",
+            className = "2A",
+        )
+        val api = FakeLiveSyncApi(
+            delayMs = 100L,
+            activeItems = listOf(activeIncident),
+            historyItems = emptyList(),
+        )
+        val client = LiveSyncClient(api)
+        val teacher = User(id = "1", username = "hub", role = "teacher", teacherId = 4)
+
+        var returned: List<TimeoutIncident>? = null
+        val elapsedMs = measureTimeMillis {
+            returned = client.reconcileMissedNoShows(teacher, classId = 2)
+        }
+
+        assertEquals(listOf(activeIncident), returned)
+        assertEquals(1, api.activeCalls.get())
+        assertEquals(1, api.historyCalls.get())
+        assertTrue(
+            "Expected active and history fetches to overlap concurrently, maxConcurrent=${api.maxConcurrent.get()}",
+            api.maxConcurrent.get() >= 2,
+        )
+        assertTrue(
+            "Expected concurrent reconcile (~100ms) instead of sequential (~200ms), elapsed=${elapsedMs}ms",
+            elapsedMs < 185L,
+        )
+        client.dispose()
+    }
+
+    @Test
+    fun reconcileMissedNoShows_withPrefetchedActiveSkipsActiveRequest() = runBlocking {
+        val activeIncident = TimeoutIncident(
+            id = "inc-20",
+            pupilId = 11,
+            classId = 2,
+            sentByTeacherId = 4,
+            sentAt = "2026-12-17T09:00:00Z",
+            taskAssignment = "Deutsch",
+            status = "active",
+            pupilName = "Lukas M.",
+            className = "2A",
+        )
+        val noShowIncident = activeIncident.copy(status = "no_show", resolutionNote = "Nicht erschienen")
+        val api = FakeLiveSyncApi(
+            activeItems = listOf(activeIncident),
+            historyItems = emptyList(),
+        )
+        val client = LiveSyncClient(api)
+        val teacher = User(id = "1", username = "hub", role = "teacher", teacherId = 4)
+
+        // Seed reconciler with prefetched active timeouts -> 0 getActiveTimeouts calls
+        val seeded = client.reconcileMissedNoShows(
+            user = teacher,
+            classId = 2,
+            prefetchedActiveTimeouts = listOf(activeIncident),
+        )
+        assertEquals(listOf(activeIncident), seeded)
+        assertEquals(0, api.activeCalls.get())
+        assertEquals(1, api.historyCalls.get())
+        assertNull(client.currentAlert.value)
+
+        // Transition active -> no_show with prefetched empty active list -> still detects missed alert
+        api.historyItems = listOf(noShowIncident)
+        val second = client.reconcileMissedNoShows(
+            user = teacher,
+            classId = 2,
+            prefetchedActiveTimeouts = emptyList(),
+        )
+        assertEquals(emptyList<TimeoutIncident>(), second)
+        assertEquals(0, api.activeCalls.get())
+        assertEquals(2, api.historyCalls.get())
+        assertEquals(LiveSyncAlertKind.NO_SHOW, client.currentAlert.value?.kind)
+        client.dispose()
+    }
+
+    @Test
+    fun reconcileMissedNoShows_skipsViewAsAndDemoModeAndToleratesHistoryFailure() = runBlocking {
+        val activeIncident = TimeoutIncident(
+            id = "inc-30",
+            pupilId = 12,
+            classId = 2,
+            sentByTeacherId = 4,
+            sentAt = "2026-12-17T09:00:00Z",
+            taskAssignment = "Englisch",
+            status = "active",
+        )
+        val api = FakeLiveSyncApi(activeItems = listOf(activeIncident), failHistory = true)
+        val client = LiveSyncClient(api)
+        val teacher = User(id = "1", username = "hub", role = "teacher", teacherId = 4)
+
+        // viewAs short-circuits with 0 calls
+        assertNull(client.reconcileMissedNoShows(teacher.copy(viewAs = true), classId = 2))
+        assertEquals(0, api.activeCalls.get())
+        assertEquals(0, api.historyCalls.get())
+
+        // demoMode short-circuits with 0 calls
+        api.isDemoMode.value = true
+        assertNull(client.reconcileMissedNoShows(teacher, classId = 2))
+        assertEquals(0, api.activeCalls.get())
+        assertEquals(0, api.historyCalls.get())
+
+        // Transient history failure still returns active timeouts
+        api.isDemoMode.value = false
+        val active = client.reconcileMissedNoShows(teacher, classId = 2)
+        assertEquals(listOf(activeIncident), active)
+        assertEquals(1, api.activeCalls.get())
+        assertEquals(1, api.historyCalls.get())
+        client.dispose()
     }
 }
