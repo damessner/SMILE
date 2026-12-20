@@ -1,13 +1,13 @@
-import { and, asc, eq, inArray, lt, lte } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, lte, sql } from 'drizzle-orm';
 import { config } from '../../config.js';
 import { db } from '../../db/index.js';
 import { webuntisSyncOutbox } from '../../db/schema.js';
 import { isRestoreInProgress } from '../restore-lock.js';
-import { getWebUntisClientForUser } from './client.js';
+import { getWebUntisClientForUser, getWebUntisServiceClient } from './client.js';
 import { WebUntisError, isWebUntisError } from './errors.js';
 
 export type ClassregOutboxKind = 'classreg_upsert' | 'classreg_correction';
-export type ClassregEventKind = 'yellow' | 'red' | 'timeout';
+export type ClassregEventKind = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
 
 /**
  * Everything needed to render the entry later.
@@ -28,6 +28,10 @@ export interface ClassregOutboxPayload {
   time: string;
   note?: string | null;
   sourceId?: string;
+  pupilName?: string;
+  teacherId?: number;
+  teacherShort?: string;
+  allowServiceAccountFallback?: boolean;
 }
 
 export interface EnqueueOutboxInput {
@@ -92,6 +96,24 @@ export async function cancelPendingWebUntisOutboxByKey(idempotencyKey: string): 
   return deleted.length > 0;
 }
 
+/**
+ * Returns `true` when an outbox row with `idempotencyKey` was already sent
+ * (`done`) or is currently being transmitted (`processing`).
+ */
+export async function hasActiveOrSentWebUntisOutboxByKey(idempotencyKey: string): Promise<boolean> {
+  const existing = await db
+    .select({ id: webuntisSyncOutbox.id })
+    .from(webuntisSyncOutbox)
+    .where(
+      and(
+        eq(webuntisSyncOutbox.idempotencyKey, idempotencyKey),
+        inArray(webuntisSyncOutbox.status, ['done', 'processing']),
+      ),
+    )
+    .limit(1);
+  return existing.length > 0;
+}
+
 export interface OutboxProcessResult {
   processed: number;
   succeeded: number;
@@ -118,7 +140,90 @@ function asDateString(payload: ClassregOutboxPayload): string | null {
   return /^\d{4}-\d{2}-\d{2}$/.test(payload.date) ? payload.date : null;
 }
 
-async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise<void> {
+interface OutboxTimetableLesson {
+  id: number;
+  startTime: number;
+  endTime: number;
+  status?: string;
+  teachers?: Array<{ id: number; name: string }>;
+}
+
+interface OutboxTimetableClient {
+  getDailyTimetable?: (
+    targetDate: string,
+    classId?: number,
+  ) => Promise<OutboxTimetableLesson[]>;
+}
+
+type BatchTimetableCache = Map<object, Map<string, Promise<OutboxTimetableLesson[] | null>>>;
+
+function getCachedDailyTimetable(
+  client: OutboxTimetableClient,
+  date: string,
+  classId: number,
+  timetableCache?: BatchTimetableCache,
+): Promise<OutboxTimetableLesson[] | null> {
+  const getDailyTimetable = client.getDailyTimetable;
+  if (typeof getDailyTimetable !== 'function') {
+    return Promise.resolve(null);
+  }
+  const fetchLessons = () =>
+    Promise.resolve()
+      .then(() => getDailyTimetable.call(client, date, classId))
+      .catch(() => null);
+
+  if (!timetableCache) {
+    return fetchLessons();
+  }
+
+  let clientCache = timetableCache.get(client);
+  if (!clientCache) {
+    clientCache = new Map();
+    timetableCache.set(client, clientCache);
+  }
+
+  const key = `${date}:${classId}`;
+  const existing = clientCache.get(key);
+  if (existing) return existing;
+
+  const pending = fetchLessons();
+  clientCache.set(key, pending);
+  return pending;
+}
+
+async function resolveLessonIdForOutbox(
+  client: OutboxTimetableClient,
+  date: string,
+  time: string,
+  classId: number,
+  teacherId?: number,
+  timetableCache?: BatchTimetableCache,
+): Promise<number | undefined> {
+  if (typeof client.getDailyTimetable !== 'function') return undefined;
+  const timeInt = Number(time.replace(':', ''));
+  if (!Number.isFinite(timeInt)) return undefined;
+  const lessons = await getCachedDailyTimetable(client, date, classId, timetableCache);
+  if (!lessons || lessons.length === 0) return undefined;
+  const matching = lessons.filter(
+    (lesson) =>
+      lesson.status !== 'cancelled' &&
+      lesson.startTime <= timeInt &&
+      lesson.endTime >= timeInt,
+  );
+  if (matching.length === 0) return undefined;
+  if (teacherId != null) {
+    const own = matching.find((lesson) =>
+      lesson.teachers?.some((teacher) => teacher.id === teacherId),
+    );
+    if (own) return own.id;
+  }
+  return matching[0]?.id;
+}
+
+async function processItem(
+  row: typeof webuntisSyncOutbox.$inferSelect,
+  timetableCache: BatchTimetableCache,
+): Promise<void> {
   const payload = row.payload as ClassregOutboxPayload | null;
   if (!payload || typeof payload.pupilId !== 'number' || typeof payload.classId !== 'number') {
     throw new WebUntisError('WEBUNTIS_INVALID_REQUEST', 'Ungültiger Outbox-Eintrag (Payload).');
@@ -128,16 +233,32 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
     throw new WebUntisError('WEBUNTIS_INVALID_REQUEST', 'Ungültiges Datum oder Ungültige Uhrzeit im Outbox-Eintrag.');
   }
 
-  // The service account is deliberately absent here: mirrors are official
-  // records and must be written by the teacher who caused them, not by a shared
-  // monitor identity.
-  const resolved = await getWebUntisClientForUser(row.userId);
+  // Prefer the issuing teacher's personal WebUntis account; opted-in card
+  // mirrors explicitly allow falling back to the SMILE monitor account so
+  // teachers without personal WebUntis credentials still get entries recorded.
+  const personal = await getWebUntisClientForUser(row.userId);
+  const serviceClient =
+    !personal &&
+    payload.allowServiceAccountFallback &&
+    typeof getWebUntisServiceClient === 'function'
+      ? await getWebUntisServiceClient()
+      : null;
+  const resolved = personal ?? (serviceClient ? { client: serviceClient, account: 'service' as const } : null);
   if (!resolved) {
     throw new WebUntisError(
       'WEBUNTIS_NOT_CONNECTED',
       'Die Lehrkraft hat kein persönliches WebUntis-Konto (mehr) verknüpft.',
     );
   }
+
+  const lessonId = await resolveLessonIdForOutbox(
+    resolved.client,
+    date,
+    payload.time,
+    payload.classId,
+    payload.teacherId,
+    timetableCache,
+  );
 
   const result = await resolved.client.createKlassenbuchEntry({
     studentId: payload.pupilId,
@@ -146,6 +267,7 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
     time: payload.time,
     categoryId: payload.categoryId,
     text: payload.text,
+    ...(lessonId !== undefined ? { lessonId } : {}),
   });
 
   // The client reports a rejected form/login page as `{ success: false }`
@@ -167,10 +289,12 @@ async function processItem(row: typeof webuntisSyncOutbox.$inferSelect): Promise
  * workers cannot both write the same entry. A lost race simply skips the row.
  */
 export async function processWebUntisOutbox(
-  options: { limit?: number; now?: Date; userId?: string } = {},
+  options: { limit?: number; now?: Date; userId?: string; concurrency?: number; ids?: string[] } = {},
 ): Promise<OutboxProcessResult> {
   const now = options.now ?? new Date();
   const limit = Math.min(Math.max(options.limit ?? 10, 1), 100);
+  const rawConcurrency = options.concurrency ?? config.webuntis.sync.concurrency;
+  const concurrency = Math.min(Math.max(Math.trunc(rawConcurrency) || 1, 1), 20);
   const result: OutboxProcessResult = { processed: 0, succeeded: 0, retried: 0, failed: 0 };
 
   // Recover claims left behind by a crash or deploy between claim and status
@@ -197,57 +321,98 @@ export async function processWebUntisOutbox(
         // retry can never write to WebUntis under other users' accounts. The
         // background worker omits it and intentionally processes the whole queue.
         ...(options.userId ? [eq(webuntisSyncOutbox.userId, options.userId)] : []),
+        ...(options.ids && options.ids.length > 0 ? [inArray(webuntisSyncOutbox.id, options.ids)] : []),
       ),
     )
     .orderBy(asc(webuntisSyncOutbox.createdAt))
     .limit(limit);
 
-  for (const candidate of candidates) {
-    const [claimed] = await db
+  if (candidates.length === 0) return result;
+
+  const candidateIds = candidates.map((row) => row.id);
+  const claimed = await db
+    .update(webuntisSyncOutbox)
+    .set({
+      status: 'processing',
+      attempts: sql`${webuntisSyncOutbox.attempts} + 1`,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        inArray(webuntisSyncOutbox.id, candidateIds),
+        eq(webuntisSyncOutbox.status, 'pending'),
+      ),
+    )
+    .returning();
+
+  if (claimed.length === 0) return result;
+
+  result.processed = claimed.length;
+
+  const timetableCache: BatchTimetableCache = new Map();
+  const succeededIds: string[] = [];
+  const failureUpdates: Array<{
+    id: string;
+    canRetry: boolean;
+    lastError: string;
+    nextAttemptAt: Date;
+  }> = [];
+
+  let nextIndex = 0;
+  const workerCount = Math.min(concurrency, claimed.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIndex < claimed.length) {
+        const row = claimed[nextIndex++];
+        if (!row) continue;
+        try {
+          await processItem(row, timetableCache);
+          succeededIds.push(row.id);
+        } catch (err) {
+          const retryable = isWebUntisError(err) ? err.retryable : false;
+          const ageMs = now.getTime() - row.createdAt.getTime();
+          const canRetry =
+            retryable &&
+            row.attempts < row.maxAttempts &&
+            ageMs < config.webuntis.sync.maxAgeMs;
+
+          const message = err instanceof Error ? err.message : String(err);
+          failureUpdates.push({
+            id: row.id,
+            canRetry,
+            lastError: message.slice(0, 1000),
+            nextAttemptAt: canRetry ? new Date(now.getTime() + backoffMs(row.attempts)) : now,
+          });
+        }
+      }
+    }),
+  );
+
+  const completedAt = new Date();
+  if (succeededIds.length > 0) {
+    await db
       .update(webuntisSyncOutbox)
-      .set({
-        status: 'processing',
-        attempts: candidate.attempts + 1,
-        updatedAt: now,
-      })
-      .where(
-        and(
-          eq(webuntisSyncOutbox.id, candidate.id),
-          eq(webuntisSyncOutbox.status, 'pending'),
-        ),
-      )
-      .returning();
-    if (!claimed) continue;
+      .set({ status: 'done', lastError: null, updatedAt: completedAt })
+      .where(inArray(webuntisSyncOutbox.id, succeededIds));
+    result.succeeded = succeededIds.length;
+  }
 
-    result.processed += 1;
-
-    try {
-      await processItem(claimed);
-      await db
-        .update(webuntisSyncOutbox)
-        .set({ status: 'done', lastError: null, updatedAt: new Date() })
-        .where(eq(webuntisSyncOutbox.id, claimed.id));
-      result.succeeded += 1;
-    } catch (err) {
-      const retryable = isWebUntisError(err) ? err.retryable : false;
-      const ageMs = now.getTime() - claimed.createdAt.getTime();
-      const canRetry =
-        retryable &&
-        claimed.attempts < claimed.maxAttempts &&
-        ageMs < config.webuntis.sync.maxAgeMs;
-
-      const message = err instanceof Error ? err.message : String(err);
-      await db
-        .update(webuntisSyncOutbox)
-        .set({
-          status: canRetry ? 'pending' : 'failed',
-          lastError: message.slice(0, 1000),
-          nextAttemptAt: canRetry ? new Date(now.getTime() + backoffMs(claimed.attempts)) : now,
-          updatedAt: new Date(),
-        })
-        .where(eq(webuntisSyncOutbox.id, claimed.id));
-
-      if (canRetry) result.retried += 1;
+  if (failureUpdates.length > 0) {
+    await Promise.all(
+      failureUpdates.map((failure) =>
+        db
+          .update(webuntisSyncOutbox)
+          .set({
+            status: failure.canRetry ? 'pending' : 'failed',
+            lastError: failure.lastError,
+            nextAttemptAt: failure.nextAttemptAt,
+            updatedAt: completedAt,
+          })
+          .where(eq(webuntisSyncOutbox.id, failure.id)),
+      ),
+    );
+    for (const failure of failureUpdates) {
+      if (failure.canRetry) result.retried += 1;
       else result.failed += 1;
     }
   }

@@ -43,6 +43,7 @@ export interface StatusBannerProps
   onDismiss?: () => void;
   dismissLabel?: string;
   as?: 'div' | 'span';
+  ref?: React.Ref<HTMLElement>;
   children?: React.ReactNode;
 }
 
@@ -78,6 +79,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
   onDismiss,
   dismissLabel = 'Schließen',
   as,
+  ref,
   className,
   children,
   ...rest
@@ -93,7 +95,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
   const liveProps = resolveLiveProps(tone, liveMode);
 
   if (!hasContent && persistRegion) {
-    return <Tag {...liveProps} {...rest} className="sr-only" />;
+    return <Tag ref={ref as React.Ref<never>} {...liveProps} {...rest} className="sr-only" />;
   }
 
   const hasCustomTextColor = hasToken(
@@ -108,6 +110,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
     );
     return (
       <Tag
+        ref={ref as React.Ref<never>}
         {...liveProps}
         {...rest}
         className={clsx(
@@ -130,7 +133,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
             variant="ghost"
             label={dismissLabel}
             onClick={onDismiss}
-            className="text-current opacity-80 hover:opacity-100"
+            className="text-current"
           >
             <X className="h-3 w-3" />
           </IconButton>
@@ -155,6 +158,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
 
   return (
     <Tag
+      ref={ref as React.Ref<never>}
       {...liveProps}
       {...rest}
       className={clsx(
@@ -188,7 +192,7 @@ export const StatusBanner: React.FC<StatusBannerProps> = ({
                   type="button"
                   onClick={onDismiss}
                   aria-label={dismissLabel}
-                  className="focus-ring rounded-lg p-1 text-current opacity-80 transition hover:opacity-100"
+                  className="focus-ring rounded-lg p-1 text-current transition hover:bg-surface-2"
                 >
                   <X className="h-4 w-4" aria-hidden="true" />
                 </button>

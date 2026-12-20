@@ -465,7 +465,9 @@ def main():
         if os.path.exists(gen_script):
             res = subprocess.run(
                 [sys.executable, gen_script, "--html", html_file, "--md", md_file],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             # Reports are a named deliverable of this pipeline. A silent failure
             # here means teachers get nothing at class conference and only find
@@ -487,7 +489,9 @@ def main():
         if os.path.exists(excel_script):
             res = subprocess.run(
                 [sys.executable, excel_script, excel_file],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
             if res.returncode != 0:
                 report_errors.append(

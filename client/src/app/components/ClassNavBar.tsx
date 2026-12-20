@@ -1,5 +1,5 @@
 import { Clock, GraduationCap } from 'lucide-react';
-import { Chip } from '../../components/ui/Chip';
+import { Chip, StatusIndicator } from '../../components/ui';
 import type { SchoolClass } from '../../types';
 
 export interface ClassNavBarProps {
@@ -69,15 +69,17 @@ export function ClassNavBar({
                   ? 'bg-accent text-on-accent shadow-sm'
                   : hasOwnClass || isCurrentLesson
                   ? 'bg-surface-2 hover:bg-surface-bright text-on-surface border border-accent/40 shadow-xs'
-                  : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70 opacity-85 hover:opacity-100'
+                  : 'bg-surface-0/70 hover:bg-surface-2 text-on-surface-variant border border-hairline/70'
               }`}
             >
               {isCurrentLesson && (
-                <span
-                  className={`w-2 h-2 rounded-full shrink-0 animate-pulse-soft ${
-                    isSelected ? 'bg-on-accent' : 'bg-positive'
-                  }`}
+                <StatusIndicator
+                  tone={isSelected ? 'inherit' : 'success'}
+                  icon={<Clock className="w-3.5 h-3.5 motion-safe:animate-pulse-soft" />}
+                  label="Aktuelle Stunde"
+                  labelVisibility="sr-only"
                   title="Aktuelle Stunde"
+                  className={isSelected ? 'text-on-accent' : undefined}
                 />
               )}
               <span className="tracking-tight">{cls.name}</span>

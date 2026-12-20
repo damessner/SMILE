@@ -199,7 +199,7 @@ describe('parseIdParam', () => {
     expect(parseIdParam('7')).toBe(7);
   });
 
-  // NaN previously reached parameterised SQL via /timetable/teacher/:teacherId.
+  // NaN previously reached parameterised SQL via route parameters.
   it('rejects non-numeric input instead of forwarding NaN', () => {
     expect(parseIdParam('abc')).toBeNull();
     expect(parseIdParam('')).toBeNull();
@@ -536,7 +536,7 @@ describe('buildSessionGuard durable identity', () => {
           actSessionVersion: 1,
         },
         method: 'GET',
-        url: '/api/auth/session',
+        url: '/api/auth/me',
       };
     }
 

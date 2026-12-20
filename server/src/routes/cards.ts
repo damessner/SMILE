@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 import { db, getPool } from '../db/index.js';
 import { auditLogs, behaviorCards, behaviorTags } from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
+import { resolveRetroactiveOccurrence } from '../lib/retroactive-timeout.js';
 import { config } from '../config.js';
 import {
   assertPasswordCurrent,
@@ -28,14 +29,16 @@ import {
   queueClassEventNotifications,
 } from '../lib/notification-events.js';
 import {
-  queueWebUntisClassregCorrection,
-  queueWebUntisClassregCorrections,
   queueWebUntisClassregEvent,
   queueWebUntisClassregEvents,
+  reconcileWebUntisClassregDeletion,
 } from '../lib/webuntis/sync.js';
+import { loadWebUntisActorSyncConfig } from '../lib/webuntis/actor-sync.js';
 import {
+  computeIdempotencyRequestHash,
   extractIdempotencyKey,
   lookupIdempotentResponse,
+  sendIdempotencyConflict,
   storeIdempotentResponse,
 } from '../lib/idempotency.js';
 
@@ -96,6 +99,37 @@ function normalizeCardNote(
     return null;
   }
   return { note: cleanNote };
+}
+
+function resolveCardOccurrence(
+  retroactive: boolean | undefined,
+  retroactiveDate: string | undefined,
+  retroactivePeriod: number | undefined,
+  reply: FastifyReply,
+): { ok: true; occurredAt: Date | null; meta: { date: string; period: number } | null } | { ok: false } {
+  if (!retroactive) {
+    return { ok: true, occurredAt: null, meta: null };
+  }
+  if (!retroactiveDate || !retroactivePeriod) {
+    badRequest(reply, 'Für eine Stundenzuordnung sind Datum und Stunde erforderlich.');
+    return { ok: false };
+  }
+  const resolved = resolveRetroactiveOccurrence(
+    retroactiveDate,
+    retroactivePeriod,
+    new Date(),
+    config.retroactiveTimeoutMaxDays,
+    { allowCurrentPeriod: true, entityLabel: 'Karten' },
+  );
+  if (!resolved.ok) {
+    badRequest(reply, resolved.error);
+    return { ok: false };
+  }
+  return {
+    ok: true,
+    occurredAt: resolved.occurrence.occurredAt,
+    meta: { date: retroactiveDate, period: resolved.occurrence.period },
+  };
 }
 
 function requirePersistedTeacherActor(user: AuthUser, reply: FastifyReply): number | null {
@@ -188,8 +222,10 @@ async function insertIssuedCardsWithAudits(params: {
   bulk?: boolean;
   includeTagFields?: boolean;
   tag?: { id: string; label: string } | null;
+  occurredAt?: Date | null;
+  retroactiveMeta?: { date: string; period: number } | null;
 }) {
-  const { targets, cardType, actorId, userTeacherId, note, bulk, includeTagFields, tag } = params;
+  const { targets, cardType, actorId, userTeacherId, note, bulk, includeTagFields, tag, occurredAt, retroactiveMeta } = params;
   const cardRows = targets.map((t) => ({
     pupilId: t.pupilId,
     classId: t.classId,
@@ -197,6 +233,7 @@ async function insertIssuedCardsWithAudits(params: {
     cardType,
     ...(includeTagFields ? { tagId: tag?.id ?? null } : {}),
     note,
+    ...(occurredAt ? { createdAt: occurredAt } : {}),
   }));
 
   return db.transaction(async (tx) => {
@@ -219,6 +256,7 @@ async function insertIssuedCardsWithAudits(params: {
           tagLabel: tag?.label ?? null,
           note,
           reason: 'Instant rank loss',
+          ...(retroactiveMeta ? { retroactive: true, date: retroactiveMeta.date, period: retroactiveMeta.period } : {}),
         },
       });
     }
@@ -236,6 +274,7 @@ async function insertIssuedCardsWithAudits(params: {
           ...(includeTagFields ? { tagId: tag?.id ?? null, tagLabel: tag?.label ?? null } : {}),
           note,
           ...(bulk ? { bulk: true } : {}),
+          ...(retroactiveMeta ? { retroactive: true, date: retroactiveMeta.date, period: retroactiveMeta.period } : {}),
         },
       }));
 
@@ -273,14 +312,33 @@ async function findYellowAlertPupilIds(pupilIds: number[]): Promise<number[]> {
 }
 
 function queueIssuedCardSyncs(
-  cards: Array<{ id: string; pupilId: number; classId: number }>,
+  cards: Array<{ id: string; pupilId: number; classId: number; createdAt?: Date }>,
   cardType: CardType,
   pupilNameById: Map<number, string>,
   actorId: number,
   teacherUserId: string,
   note: string | null,
-  options: { bulk?: boolean } = {},
+  options: {
+    bulk?: boolean;
+    autoSyncWebUntis?: boolean;
+    teacherShort?: string | null;
+    occurredAt?: Date | null;
+  } = {},
 ) {
+  const buildWebUntisPayload = (card: { id: string; pupilId: number; classId: number; createdAt?: Date }) => ({
+    pupilId: card.pupilId,
+    classId: card.classId,
+    type: cardType,
+    note,
+    ...(options.occurredAt ?? card.createdAt ? { occurredAt: options.occurredAt ?? card.createdAt } : {}),
+    teacherUserId,
+    teacherId: actorId,
+    teacherShort: options.teacherShort ?? null,
+    pupilName: pupilNameById.get(card.pupilId) ?? null,
+    allowServiceAccountFallback: true,
+    sourceId: card.id,
+  });
+
   if (options.bulk) {
     queueClassEventNotifications(
       cards.map((card) => ({
@@ -291,19 +349,12 @@ function queueIssuedCardSyncs(
         note,
       })),
     );
+    if (options.autoSyncWebUntis && cards.length > 0) {
+      queueWebUntisClassregEvents(cards.map(buildWebUntisPayload));
+    }
     const disciplinary =
       cardType === 'yellow' || cardType === 'red' ? cards : [];
     if (disciplinary.length > 0 && (cardType === 'yellow' || cardType === 'red')) {
-      queueWebUntisClassregEvents(
-        disciplinary.map((card) => ({
-          pupilId: card.pupilId,
-          classId: card.classId,
-          type: cardType,
-          note,
-          teacherUserId,
-          sourceId: card.id,
-        })),
-      );
       queueRedCardRankChanges(
         disciplinary.map((card) => ({
           pupilId: card.pupilId,
@@ -329,15 +380,11 @@ function queueIssuedCardSyncs(
       note,
     });
 
+    if (options.autoSyncWebUntis) {
+      queueWebUntisClassregEvent(buildWebUntisPayload(card));
+    }
+
     if (cardType === 'yellow' || cardType === 'red') {
-      queueWebUntisClassregEvent({
-        pupilId: card.pupilId,
-        classId: card.classId,
-        type: cardType,
-        note,
-        teacherUserId,
-        sourceId: card.id,
-      });
       queueRedCardRankChange({
         pupilId: card.pupilId,
         classId: card.classId,
@@ -440,28 +487,46 @@ async function revokeCardsWithAudits(
   }
 }
 
-function queueRevokedCardSyncs(
+async function queueRevokedCardSyncs(
   cards: RevocableCard[],
   user: AuthUser,
   options: { bulk?: boolean } = {},
 ) {
-  if (options.bulk) {
-    const disciplinaryRevoked = cards.filter(
-      (row): row is RevocableCard & { cardType: 'yellow' | 'red' } =>
-        row.cardType === 'yellow' || row.cardType === 'red',
-    );
-    if (disciplinaryRevoked.length > 0) {
-      queueWebUntisClassregCorrections(
-        disciplinaryRevoked.map((row) => ({
+  const cardSyncable = cards.filter(
+    (row): row is RevocableCard & { cardType: 'green' | 'yellow' | 'red' } =>
+      row.cardType === 'green' || row.cardType === 'yellow' || row.cardType === 'red',
+  );
+  const teacherShort =
+    user.teacherId != null
+      ? (await loadWebUntisActorSyncConfig(user.id, user.teacherId)).teacherShort
+      : null;
+
+  await Promise.all(
+    cardSyncable.map((row) =>
+      reconcileWebUntisClassregDeletion(
+        {
           pupilId: row.pupilId,
           classId: row.classId,
           type: row.cardType,
           note: row.note,
           occurredAt: row.createdAt,
           teacherUserId: user.id,
+          teacherId: user.teacherId ?? null,
+          teacherShort,
+          allowServiceAccountFallback: true,
           sourceId: row.id,
-        })),
-      );
+        },
+        { onlyIfUpsertExists: true },
+      ),
+    ),
+  );
+
+  if (options.bulk) {
+    const disciplinaryRevoked = cards.filter(
+      (row): row is RevocableCard & { cardType: 'yellow' | 'red' } =>
+        row.cardType === 'yellow' || row.cardType === 'red',
+    );
+    if (disciplinaryRevoked.length > 0) {
       queueRedCardRankChanges(
         disciplinaryRevoked.map((row) => ({
           pupilId: row.pupilId,
@@ -481,17 +546,6 @@ function queueRevokedCardSyncs(
 
   for (const row of cards) {
     if (row.cardType === 'yellow' || row.cardType === 'red') {
-      // WebUntis has no verified delete endpoint for class-register entries; write
-      // a compensating "[Korrektur]" entry so the withdrawal is reflected there.
-      queueWebUntisClassregCorrection({
-        pupilId: row.pupilId,
-        classId: row.classId,
-        type: row.cardType,
-        note: row.note,
-        occurredAt: row.createdAt,
-        teacherUserId: user.id,
-        sourceId: row.id,
-      });
       queueRedCardRankChange({
         pupilId: row.pupilId,
         classId: row.classId,
@@ -530,6 +584,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             cardType: { enum: ['green', 'yellow', 'red'] },
             note: { type: 'string', nullable: true, maxLength: 2000 },
             tagId: { type: 'string', nullable: true, maxLength: 64 },
+            retroactive: { type: 'boolean' },
+            retroactiveDate: { type: 'string', maxLength: 10 },
+            retroactivePeriod: { type: 'integer', minimum: 1, maximum: 10 },
           },
         },
       },
@@ -538,20 +595,15 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const user = requireAuth(request);
     if (!assertPasswordCurrent(user, reply)) return;
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
-    const { pupilId, classId, cardType, note, tagId } = (request.body ?? {}) as {
+    const { pupilId, classId, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } = (request.body ?? {}) as {
       pupilId?: number;
       classId?: number;
       cardType?: string;
       note?: string;
       tagId?: string | null;
+      retroactive?: boolean;
+      retroactiveDate?: string;
+      retroactivePeriod?: number;
     };
 
     if (!pupilId || !classId || !cardType) {
@@ -565,6 +617,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const noteResult = normalizeCardNote(note, reply);
     if (!noteResult) return;
     const cleanNote = noteResult.note;
+    if (!cleanNote) {
+      return badRequest(
+        reply,
+        'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
+      );
+    }
 
     let selectedTag: { id: string; label: string } | null = null;
     if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
@@ -575,13 +633,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       selectedTag = { id: validation.tag.id, label: validation.tag.label };
     }
 
-    // A red card costs the pupil a rank, so it must be justified by a preset tag or note.
-    if (typedCard === 'red' && !cleanNote && !selectedTag) {
-      return badRequest(
-        reply,
-        'Für eine Rote Karte (Rangverlust) ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
-      );
-    }
+    const occurrence = resolveCardOccurrence(retroactive, retroactiveDate, retroactivePeriod, reply);
+    if (!occurrence.ok) return;
 
     const targets = await validateIssuanceTargets(user, [{ pupilId, classId }], reply);
     if (!targets) return;
@@ -590,6 +643,24 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
     const actorId = requirePersistedTeacherActor(user, reply);
     if (actorId === null) return;
+
+    const idempotencyKey = extractIdempotencyKey(request);
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
+    }
 
     const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
 
@@ -601,12 +672,15 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       note: cleanNote,
       includeTagFields: true,
       tag: selectedTag,
+      occurredAt: occurrence.occurredAt,
+      retroactiveMeta: occurrence.meta,
     });
     if (!card) return reply.status(500).send({ error: 'Karte konnte nicht erstellt werden.' });
 
     const cardWithTag = { ...card, tagLabel: selectedTag?.label ?? null };
     const alertTriggered =
       typedCard === 'yellow' ? (await findYellowAlertPupilIds([pupilId])).length > 0 : false;
+    const actorSync = await loadWebUntisActorSyncConfig(user.id, actorId);
 
     broadcastToClass(classId, { type: 'CARD_ISSUED', card: cardWithTag, alertTriggered });
     queueIssuedCardSyncs(
@@ -616,15 +690,21 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       actorId,
       user.id,
       combinedNote,
+      {
+        autoSyncWebUntis: actorSync.autoSyncCards,
+        teacherShort: actorSync.teacherShort,
+        occurredAt: occurrence.occurredAt,
+      },
     );
 
     const responseBody = { card: cardWithTag, alertTriggered };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 201,
         body: responseBody,
       });
@@ -668,6 +748,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
             cardType: { enum: ['green', 'yellow'] },
             note: { type: 'string', nullable: true, maxLength: 2000 },
             tagId: { type: 'string', nullable: true, maxLength: 64 },
+            retroactive: { type: 'boolean' },
+            retroactiveDate: { type: 'string', maxLength: 10 },
+            retroactivePeriod: { type: 'integer', minimum: 1, maximum: 10 },
           },
         },
       },
@@ -676,19 +759,14 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const user = requireAuth(request);
       if (!assertPasswordCurrent(user, reply)) return;
 
-      const idempotencyKey = extractIdempotencyKey(request);
-      if (idempotencyKey) {
-        const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-        if (cached) {
-          return reply.status(cached.statusCode).send(cached.body);
-        }
-      }
-
-      const { items, cardType, note, tagId } = (request.body ?? {}) as {
+      const { items, cardType, note, tagId, retroactive, retroactiveDate, retroactivePeriod } = (request.body ?? {}) as {
         items?: Array<{ pupilId: number; classId: number }>;
         cardType?: string;
         note?: string | null;
         tagId?: string | null;
+        retroactive?: boolean;
+        retroactiveDate?: string;
+        retroactivePeriod?: number;
       };
 
       if (!Array.isArray(items) || items.length === 0 || items.length > MAX_BULK_CARD_BATCH) {
@@ -710,6 +788,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const noteResult = normalizeCardNote(note, reply);
       if (!noteResult) return;
       const cleanNote = noteResult.note;
+      if (!cleanNote) {
+        return badRequest(
+          reply,
+          'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
+        );
+      }
 
       let selectedTag: { id: string; label: string } | null = null;
       if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
@@ -720,6 +804,9 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         selectedTag = { id: validation.tag.id, label: validation.tag.label };
       }
 
+      const occurrence = resolveCardOccurrence(retroactive, retroactiveDate, retroactivePeriod, reply);
+      if (!occurrence.ok) return;
+
       const combinedNote = combineTagAndNote(selectedTag?.label, cleanNote);
 
       const actorId = requirePersistedTeacherActor(user, reply);
@@ -727,6 +814,24 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
 
       const validatedTargets = await validateIssuanceTargets(user, items, reply, { bulk: true });
       if (!validatedTargets) return;
+
+      const idempotencyKey = extractIdempotencyKey(request);
+      const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+      if (idempotencyKey && requestHash) {
+        const lookup = await lookupIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+        });
+        if (lookup.status === 'conflict') {
+          return sendIdempotencyConflict(reply);
+        }
+        if (lookup.status === 'hit') {
+          return reply.status(lookup.response.statusCode).send(lookup.response.body);
+        }
+      }
 
       const createdCards = await insertIssuedCardsWithAudits({
         targets: validatedTargets,
@@ -737,6 +842,8 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         bulk: true,
         includeTagFields: true,
         tag: selectedTag,
+        occurredAt: occurrence.occurredAt,
+        retroactiveMeta: occurrence.meta,
       });
 
       const createdCardsWithTag = createdCards.map((card) => ({
@@ -749,6 +856,7 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           ? await findYellowAlertPupilIds(validatedTargets.map((target) => target.pupilId))
           : [];
       const alertPupilSet = new Set(alertPupilIds);
+      const actorSync = await loadWebUntisActorSyncConfig(user.id, actorId);
 
       for (const [cid, classCards] of groupByClass(createdCardsWithTag)) {
         const classAlertPupilIds = classCards
@@ -771,7 +879,12 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         actorId,
         user.id,
         combinedNote,
-        { bulk: true },
+        {
+          bulk: true,
+          autoSyncWebUntis: actorSync.autoSyncCards,
+          teacherShort: actorSync.teacherShort,
+          occurredAt: occurrence.occurredAt,
+        },
       );
 
       const responseBody = {
@@ -779,12 +892,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         alertTriggered: alertPupilIds.length > 0,
         alertPupilIds,
       };
-      if (idempotencyKey) {
+      if (idempotencyKey && requestHash) {
         await storeIdempotentResponse({
           userId: user.id,
           idempotencyKey,
           method: request.method,
           path: request.url,
+          requestHash,
           statusCode: 201,
           body: responseBody,
         });
@@ -848,9 +962,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       if (existingCards.length !== cardIds.length) {
         return reply.status(404).send({ error: 'Eine oder mehrere Karten wurden nicht gefunden.' });
       }
-      if (existingCards.some((card) => Boolean(card.revokedAt))) {
-        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
-      }
 
       const isIssuerByCardId = await authorizeCardRevocation(
         user,
@@ -860,6 +971,46 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         { bulk: true },
       );
       if (!isIssuerByCardId) return;
+
+      const idempotencyKey = extractIdempotencyKey(request);
+      const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+      if (idempotencyKey && requestHash) {
+        const lookup = await lookupIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+        });
+        if (lookup.status === 'conflict') {
+          return sendIdempotencyConflict(reply);
+        }
+        if (lookup.status === 'hit') {
+          return reply.status(lookup.response.statusCode).send(lookup.response.body);
+        }
+      }
+
+      if (existingCards.some((card) => Boolean(card.revokedAt))) {
+        if (idempotencyKey && requestHash && existingCards.every((card) => Boolean(card.revokedAt))) {
+          const replayBody = {
+            success: true,
+            cards: existingCards,
+            revokedCount: existingCards.length,
+            idempotentReplay: true,
+          };
+          await storeIdempotentResponse({
+            userId: user.id,
+            idempotencyKey,
+            method: request.method,
+            path: request.url,
+            requestHash,
+            statusCode: 200,
+            body: replayBody,
+          });
+          return reply.send(replayBody);
+        }
+        return badRequest(reply, 'Mindestens eine Karte wurde bereits zurückgezogen.');
+      }
 
       const revokedRows = await revokeCardsWithAudits(
         cardIds,
@@ -882,9 +1033,22 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         });
       }
 
-      queueRevokedCardSyncs(revokedRows, user, { bulk: true });
+      await queueRevokedCardSyncs(revokedRows, user, { bulk: true });
 
-      return reply.send({ success: true, cards: revokedRows, revokedCount: revokedRows.length });
+      const responseBody = { success: true, cards: revokedRows, revokedCount: revokedRows.length };
+      if (idempotencyKey && requestHash) {
+        await storeIdempotentResponse({
+          userId: user.id,
+          idempotencyKey,
+          method: request.method,
+          path: request.url,
+          requestHash,
+          statusCode: 200,
+          body: responseBody,
+        });
+      }
+
+      return reply.send(responseBody);
     },
   );
 
@@ -981,10 +1145,10 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
-      if (existing.cardType === 'red' && !cleanNote && !nextTagId) {
+      if (existing.cardType !== 'cooldown' && !cleanNote) {
         return badRequest(
           reply,
-          'Für eine Rote Karte (Rangverlust) ist ein Verhaltenstag oder eine Begründung / Vorfallsbeschreibung zwingend erforderlich',
+          'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
         );
       }
 
@@ -1050,14 +1214,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       return badRequest(reply, 'Ungültige Karten-ID.');
     }
 
-    const idempotencyKey = extractIdempotencyKey(request);
-    if (idempotencyKey) {
-      const cached = await lookupIdempotentResponse(user.id, idempotencyKey);
-      if (cached) {
-        return reply.status(cached.statusCode).send(cached.body);
-      }
-    }
-
     const [existing] = await db.select().from(behaviorCards).where(eq(behaviorCards.id, id)).limit(1);
     if (!existing) return reply.status(404).send({ error: 'Karte nicht gefunden' });
 
@@ -1069,14 +1225,33 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     );
     if (!isIssuerByCardId) return;
 
+    const idempotencyKey = extractIdempotencyKey(request);
+    const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
+    if (idempotencyKey && requestHash) {
+      const lookup = await lookupIdempotentResponse({
+        userId: user.id,
+        idempotencyKey,
+        method: request.method,
+        path: request.url,
+        requestHash,
+      });
+      if (lookup.status === 'conflict') {
+        return sendIdempotencyConflict(reply);
+      }
+      if (lookup.status === 'hit') {
+        return reply.status(lookup.response.statusCode).send(lookup.response.body);
+      }
+    }
+
     if (existing.revokedAt) {
-      if (idempotencyKey) {
+      if (idempotencyKey && requestHash) {
         const replayBody = { success: true, card: existing, idempotentReplay: true };
         await storeIdempotentResponse({
           userId: user.id,
           idempotencyKey,
           method: request.method,
           path: request.url,
+          requestHash,
           statusCode: 200,
           body: replayBody,
         });
@@ -1102,15 +1277,16 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       pupilId: existing.pupilId,
     });
 
-    queueRevokedCardSyncs([revoked], user);
+    await queueRevokedCardSyncs([revoked], user);
 
     const responseBody = { success: true, card: revoked };
-    if (idempotencyKey) {
+    if (idempotencyKey && requestHash) {
       await storeIdempotentResponse({
         userId: user.id,
         idempotencyKey,
         method: request.method,
         path: request.url,
+        requestHash,
         statusCode: 200,
         body: responseBody,
       });
