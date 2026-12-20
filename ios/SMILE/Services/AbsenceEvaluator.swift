@@ -4,30 +4,49 @@ import Foundation
 /// WebUntis absences, matching `client/src/hooks/useClassAbsences.ts`.
 enum AbsenceEvaluator {
 
+    private static func formatDateKey(year: Int, month: Int, day: Int) -> String {
+        String(format: "%04d-%02d-%02d", year, month, day)
+    }
+
+    @inline(__always)
+    private static func isAsciiDigit(_ byte: UInt8) -> Bool {
+        byte >= 48 && byte <= 57
+    }
+
     static func localDateKey(from date: Date = Date(), calendar: Calendar = .current) -> String {
         let comps = calendar.dateComponents([.year, .month, .day], from: date)
-        let year = comps.year ?? 1970
-        let month = comps.month ?? 1
-        let day = comps.day ?? 1
-        return String(format: "%04d-%02d-%02d", year, month, day)
+        return formatDateKey(
+            year: comps.year ?? 1970,
+            month: comps.month ?? 1,
+            day: comps.day ?? 1
+        )
     }
 
     private static func normalizeDateKey(_ value: String?) -> String? {
         guard let raw = value?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
-        if raw.count == 10,
-           raw.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil {
-            return raw
+        let bytes = Array(raw.utf8)
+        if bytes.count == 10 {
+            if isAsciiDigit(bytes[0]), isAsciiDigit(bytes[1]), isAsciiDigit(bytes[2]), isAsciiDigit(bytes[3]),
+               bytes[4] == 45,
+               isAsciiDigit(bytes[5]), isAsciiDigit(bytes[6]),
+               bytes[7] == 45,
+               isAsciiDigit(bytes[8]), isAsciiDigit(bytes[9]) {
+                return raw
+            }
+            return nil
         }
-        if raw.count == 8,
-           raw.range(of: #"^\d{8}$"#, options: .regularExpression) != nil {
-            let y = raw.prefix(4)
-            let mStart = raw.index(raw.startIndex, offsetBy: 4)
-            let mEnd = raw.index(mStart, offsetBy: 2)
-            let m = raw[mStart..<mEnd]
-            let d = raw.suffix(2)
-            return "\(y)-\(m)-\(d)"
+        if bytes.count == 8 {
+            if bytes.allSatisfy(isAsciiDigit) {
+                let y = raw.prefix(4)
+                let mStart = raw.index(raw.startIndex, offsetBy: 4)
+                let mEnd = raw.index(mStart, offsetBy: 2)
+                let m = raw[mStart..<mEnd]
+                let d = raw.suffix(2)
+                return "\(y)-\(m)-\(d)"
+            }
+            return nil
         }
         return nil
     }
@@ -40,33 +59,54 @@ enum AbsenceEvaluator {
             return nil
         }
 
-        let timePart: String
+        let timePart: Substring
         if let tIndex = raw.firstIndex(of: "T") {
-            timePart = String(raw[raw.index(after: tIndex)...])
+            timePart = raw[raw.index(after: tIndex)...]
         } else {
-            timePart = raw
+            timePart = raw[...]
         }
 
-        if let colonRange = timePart.range(of: #"^\d{1,2}:\d{2}(?::\d{2})?"#, options: .regularExpression) {
-            let matched = String(timePart[colonRange])
-            let parts = matched.split(separator: ":")
-            guard parts.count >= 2,
-                  let hours = Int(parts[0]),
-                  let minutes = Int(parts[1]) else {
+        let bytes = Array(timePart.utf8)
+        let count = bytes.count
+        guard count >= 3 else { return nil }
+
+        // Colon format: ^\d{1,2}:\d{2}(?::\d{2})?
+        if isAsciiDigit(bytes[0]) {
+            let colonIndex: Int?
+            if bytes[1] == 58 { // ':'
+                colonIndex = 1
+            } else if isAsciiDigit(bytes[1]) && bytes[2] == 58 {
+                colonIndex = 2
+            } else {
+                colonIndex = nil
+            }
+
+            if let colonIdx = colonIndex,
+               colonIdx + 2 < count,
+               isAsciiDigit(bytes[colonIdx + 1]),
+               isAsciiDigit(bytes[colonIdx + 2]) {
+                let hours = colonIdx == 1
+                    ? Int(bytes[0] - 48)
+                    : Int(bytes[0] - 48) * 10 + Int(bytes[1] - 48)
+                let minutes = Int(bytes[colonIdx + 1] - 48) * 10 + Int(bytes[colonIdx + 2] - 48)
+                if hours == 24 && minutes == 0 { return 1440 }
+                if (0...23).contains(hours) && (0...59).contains(minutes) {
+                    return hours * 60 + minutes
+                }
                 return nil
             }
-            if hours == 24 && minutes == 0 { return 1440 }
-            if (0...23).contains(hours) && (0...59).contains(minutes) {
-                return hours * 60 + minutes
-            }
-            return nil
         }
 
-        if timePart.range(of: #"^\d{3,4}$"#, options: .regularExpression) != nil {
-            let padded = timePart.count == 3 ? "0\(timePart)" : timePart
-            guard let hours = Int(padded.prefix(2)),
-                  let minutes = Int(padded.suffix(2)) else {
-                return nil
+        // Compact numeric format: ^\d{3,4}$
+        if (count == 3 || count == 4) && bytes.allSatisfy(isAsciiDigit) {
+            let hours: Int
+            let minutes: Int
+            if count == 3 {
+                hours = Int(bytes[0] - 48)
+                minutes = Int(bytes[1] - 48) * 10 + Int(bytes[2] - 48)
+            } else {
+                hours = Int(bytes[0] - 48) * 10 + Int(bytes[1] - 48)
+                minutes = Int(bytes[2] - 48) * 10 + Int(bytes[3] - 48)
             }
             if hours == 24 && minutes == 0 { return 1440 }
             if (0...23).contains(hours) && (0...59).contains(minutes) {
@@ -83,41 +123,66 @@ enum AbsenceEvaluator {
         return String(format: "%02d:%02d", clamped / 60, clamped % 60)
     }
 
-    /// Evaluates whether a WebUntis absence record covers the given local date/time.
-    static func isAbsenceActive(
+    private struct ActiveWindowBounds {
+        let effectiveStart: Int?
+        let effectiveEnd: Int?
+    }
+
+    /// Evaluates active status and parsed minute bounds in a single pass so
+    /// callers never parse `startTime` / `endTime` or query `Calendar` twice.
+    private static func evaluateActiveWindow(
         _ absence: WebUntisAbsenceItem,
-        at now: Date = Date(),
-        calendar: Calendar = .current
-    ) -> Bool {
-        let todayKey = localDateKey(from: now, calendar: calendar)
+        todayKey: String,
+        nowMinutes: Int
+    ) -> ActiveWindowBounds? {
         if let startDate = normalizeDateKey(absence.startDate), todayKey < startDate {
-            return false
+            return nil
         }
         if let endDate = normalizeDateKey(absence.endDate), todayKey > endDate {
-            return false
+            return nil
         }
 
         let startMin = parseAbsenceTimeToMinutes(absence.startTime)
         let endMin = parseAbsenceTimeToMinutes(absence.endTime)
 
         // Missing/unparseable timestamps or 00:00-00:00 represent an all-day absence.
-        if startMin == nil && endMin == nil { return true }
-        if startMin == 0 && endMin == 0 { return true }
-
-        let comps = calendar.dateComponents([.hour, .minute], from: now)
-        let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        if startMin == nil && endMin == nil {
+            return ActiveWindowBounds(effectiveStart: nil, effectiveEnd: nil)
+        }
+        if startMin == 0 && endMin == 0 {
+            return ActiveWindowBounds(effectiveStart: nil, effectiveEnd: nil)
+        }
 
         if let startMin, let endMin {
-            if endMin < startMin { return false }
-            return nowMinutes >= startMin && nowMinutes <= endMin
+            if endMin < startMin { return nil }
+            guard nowMinutes >= startMin && nowMinutes <= endMin else { return nil }
+            return ActiveWindowBounds(effectiveStart: startMin, effectiveEnd: endMin)
         }
         if let startMin {
-            return nowMinutes >= startMin
+            guard nowMinutes >= startMin else { return nil }
+            return ActiveWindowBounds(effectiveStart: startMin, effectiveEnd: nil)
         }
         if let endMin {
-            return nowMinutes <= endMin
+            guard nowMinutes <= endMin else { return nil }
+            return ActiveWindowBounds(effectiveStart: nil, effectiveEnd: endMin)
         }
-        return false
+        return nil
+    }
+
+    /// Evaluates whether a WebUntis absence record covers the given local date/time.
+    static func isAbsenceActive(
+        _ absence: WebUntisAbsenceItem,
+        at now: Date = Date(),
+        calendar: Calendar = .current
+    ) -> Bool {
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: now)
+        let todayKey = formatDateKey(
+            year: comps.year ?? 1970,
+            month: comps.month ?? 1,
+            day: comps.day ?? 1
+        )
+        let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+        return evaluateActiveWindow(absence, todayKey: todayKey, nowMinutes: nowMinutes) != nil
     }
 
     /// Indexes currently active absences by `studentId` (which equals `pupil.id`).
@@ -128,6 +193,8 @@ enum AbsenceEvaluator {
         at now: Date = Date(),
         calendar: Calendar = .current
     ) -> [Int: ActivePupilAbsence] {
+        guard !absences.isEmpty else { return [:] }
+
         struct Accumulator {
             let absence: WebUntisAbsenceItem
             var startMin: Int?
@@ -136,16 +203,23 @@ enum AbsenceEvaluator {
             var reason: String?
         }
 
+        let comps = calendar.dateComponents([.year, .month, .day, .hour, .minute], from: now)
+        let todayKey = formatDateKey(
+            year: comps.year ?? 1970,
+            month: comps.month ?? 1,
+            day: comps.day ?? 1
+        )
+        let nowMinutes = (comps.hour ?? 0) * 60 + (comps.minute ?? 0)
+
         var byStudent: [Int: Accumulator] = [:]
 
         for item in absences {
-            guard isAbsenceActive(item, at: now, calendar: calendar) else { continue }
+            guard let bounds = evaluateActiveWindow(item, todayKey: todayKey, nowMinutes: nowMinutes) else {
+                continue
+            }
 
-            let startMin = parseAbsenceTimeToMinutes(item.startTime)
-            let endMin = parseAbsenceTimeToMinutes(item.endTime)
-            let isZeroAllDay = startMin == 0 && endMin == 0
-            let effectiveStart = isZeroAllDay ? nil : startMin
-            let effectiveEnd = isZeroAllDay ? nil : endMin
+            let effectiveStart = bounds.effectiveStart
+            let effectiveEnd = bounds.effectiveEnd
             let trimmedReason = item.reason?.trimmingCharacters(in: .whitespacesAndNewlines)
             let nonEmptyReason = (trimmedReason?.isEmpty == false) ? trimmedReason : nil
 
@@ -243,5 +317,44 @@ enum AbsenceEvaluator {
             next.insert(id)
         }
         return next
+    }
+}
+
+/// Testable value-type cache for active absence lookups keyed on `(absences, clockTick)`.
+/// Mirrors `SchulalltagView`'s `@State` caching lifecycle so unit tests can assert zero
+/// evaluator invocations across repeated render/read passes with unchanged inputs.
+struct ActiveAbsenceMapCache: Equatable, Sendable {
+    typealias Evaluator = ([WebUntisAbsenceItem], Date, Calendar) -> [Int: ActivePupilAbsence]
+
+    private var lastAbsences: [WebUntisAbsenceItem] = []
+    private var lastClockTick: Date?
+    private(set) var activeAbsenceByPupilId: [Int: ActivePupilAbsence] = [:]
+
+    @discardableResult
+    mutating func refresh(
+        absences: [WebUntisAbsenceItem],
+        at clockTick: Date,
+        calendar: Calendar = .current,
+        evaluator: Evaluator = { AbsenceEvaluator.buildActiveAbsenceMap(from: $0, at: $1, calendar: $2) }
+    ) -> [Int: ActivePupilAbsence] {
+        if absences.isEmpty {
+            lastAbsences = []
+            lastClockTick = clockTick
+            activeAbsenceByPupilId = [:]
+            return activeAbsenceByPupilId
+        }
+        if lastClockTick == clockTick && lastAbsences == absences {
+            return activeAbsenceByPupilId
+        }
+        lastAbsences = absences
+        lastClockTick = clockTick
+        activeAbsenceByPupilId = evaluator(absences, clockTick, calendar)
+        return activeAbsenceByPupilId
+    }
+
+    mutating func clear() {
+        lastAbsences = []
+        lastClockTick = nil
+        activeAbsenceByPupilId = [:]
     }
 }

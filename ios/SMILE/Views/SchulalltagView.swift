@@ -63,6 +63,7 @@ struct SchulalltagView: View {
     @State private var classTimeouts: [TimeoutIncident] = []
     @State private var classAbsences: [WebUntisAbsenceItem] = []
     @State private var absencesStatus: ClassAbsencesStatus = .idle
+    @State private var activeAbsenceByPupilId: [Int: ActivePupilAbsence] = [:]
     @State private var rowSummaries: [Int: PupilRowSummary] = [:]
     @State private var behaviorTags: [BehaviorTag] = []
     @State private var timetable: TimetableResponse?
@@ -200,10 +201,6 @@ struct SchulalltagView: View {
             return lesson.subjectCode
         }
         return nil
-    }
-
-    private var activeAbsenceByPupilId: [Int: ActivePupilAbsence] {
-        AbsenceEvaluator.buildActiveAbsenceMap(from: classAbsences, at: absenceClockTick)
     }
 
     private var baseFilteredPupils: [PupilWithData] {
@@ -480,6 +477,7 @@ struct SchulalltagView: View {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 guard !Task.isCancelled else { break }
                 absenceClockTick = Date()
+                refreshActiveAbsenceMap()
             }
         }
         .onChange(of: selectedClassId) { _, newId in
@@ -490,6 +488,7 @@ struct SchulalltagView: View {
             hideAbsent = false
             classAbsences = []
             absencesStatus = newId != nil ? .loading : .idle
+            refreshActiveAbsenceMap()
             if let suppressedId = suppressedClassChangeId, suppressedId == newId {
                 suppressedClassChangeId = nil
                 return
@@ -1220,6 +1219,7 @@ struct SchulalltagView: View {
                 self.classAbsences = details.absences
                 self.absencesStatus = details.absencesStatus
                 self.absenceClockTick = Date()
+                self.refreshActiveAbsenceMap()
             }
             if let active = details.activeTimeouts {
                 onActiveCountChanged(active.count)
@@ -1227,6 +1227,12 @@ struct SchulalltagView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    private func refreshActiveAbsenceMap() {
+        activeAbsenceByPupilId = classAbsences.isEmpty
+            ? [:]
+            : AbsenceEvaluator.buildActiveAbsenceMap(from: classAbsences, at: absenceClockTick)
     }
 
     /// Executes a single periodic refresh wave for Schulalltag without duplicating
