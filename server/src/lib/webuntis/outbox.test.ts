@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   rows: [] as Array<Record<string, any>>,
   insertedBatches: [] as Array<unknown>,
   dbCalls: 0,
+  failureUpdateCalls: 0,
   createEntry: vi.fn(async (_params: unknown) => ({ success: true })),
   getDailyTimetable: vi.fn(async () => [] as Array<Record<string, unknown>>),
   resolve: vi.fn(),
@@ -36,6 +37,26 @@ function extractTargetRowIds(expr: unknown, knownIds: Set<string>): Set<string> 
   };
   visit(expr);
   return matched;
+}
+
+function collectSqlParams(node: unknown): unknown[] {
+  if (node === null || node === undefined) return [];
+  if (typeof node === 'string' || typeof node === 'number' || typeof node === 'boolean' || node instanceof Date) {
+    return [node];
+  }
+  if (Array.isArray(node)) {
+    return node.flatMap(collectSqlParams);
+  }
+  if (typeof node === 'object') {
+    const obj = node as Record<string, unknown>;
+    if (Array.isArray(obj.queryChunks)) {
+      return collectSqlParams(obj.queryChunks);
+    }
+    if ('encoder' in obj && 'value' in obj) {
+      return [obj.value];
+    }
+  }
+  return [];
 }
 
 vi.mock('../../db/index.js', () => {
@@ -71,6 +92,9 @@ vi.mock('../../db/index.js', () => {
           }
         } else {
           // Done, retry-pending, or failed status update
+          if (values.status !== 'done') {
+            mocks.failureUpdateCalls += 1;
+          }
           affected =
             targetIds.size > 0
               ? mocks.rows.filter((row) => targetIds.has(String(row.id)))
@@ -86,6 +110,30 @@ vi.mock('../../db/index.js', () => {
       },
     };
     return chain;
+  };
+
+  const execute = async (query: unknown) => {
+    mocks.dbCalls += 1;
+    mocks.failureUpdateCalls += 1;
+    const params = collectSqlParams(query);
+    const updatedAtIso = params[0];
+    const updatedAt = typeof updatedAtIso === 'string' ? new Date(updatedAtIso) : updatedAtIso;
+    const rowsById = new Map(mocks.rows.map((r) => [String(r.id), r]));
+    for (let i = 1; i + 3 < params.length; i += 4) {
+      const id = String(params[i]);
+      const status = params[i + 1];
+      const lastError = params[i + 2];
+      const nextAttemptAtRaw = params[i + 3];
+      const row = rowsById.get(id);
+      if (row) {
+        row.status = status;
+        row.lastError = lastError;
+        row.nextAttemptAt =
+          typeof nextAttemptAtRaw === 'string' ? new Date(nextAttemptAtRaw) : nextAttemptAtRaw;
+        row.updatedAt = updatedAt;
+      }
+    }
+    return { rows: [] };
   };
 
   return {
@@ -111,6 +159,7 @@ vi.mock('../../db/index.js', () => {
         },
       }),
       update,
+      execute,
     },
   };
 });
@@ -147,6 +196,7 @@ describe('WebUntis outbox worker', () => {
     mocks.rows.length = 0;
     mocks.insertedBatches.length = 0;
     mocks.dbCalls = 0;
+    mocks.failureUpdateCalls = 0;
     mocks.createEntry.mockReset();
     mocks.createEntry.mockResolvedValue({ success: true });
     mocks.getDailyTimetable.mockReset();
@@ -508,5 +558,59 @@ describe('WebUntis outbox worker', () => {
     expect((retryRow.nextAttemptAt as Date).getTime()).toBeGreaterThan(now.getTime());
     expect(failRow.status).toBe('failed');
     expect(failRow.lastError).toContain('Forbidden');
+  });
+
+  it('persists a multi-row failure batch in a single database update call', async () => {
+    const longError = `Upstream error '; DROP TABLE webuntis_sync_outbox; -- ${'x'.repeat(1200)}`;
+    const sharedClient = {
+      createKlassenbuchEntry: vi.fn(async (params: { studentId: number }) => {
+        if (params.studentId % 2 === 0) {
+          throw new WebUntisError('WEBUNTIS_UNAVAILABLE', `Retryable #${params.studentId}: ${longError}`, {
+            retryable: true,
+          });
+        }
+        throw new WebUntisError(
+          'WEBUNTIS_PERMISSION_DENIED',
+          `Permanent #${params.studentId}: O'Brien "denied"`,
+        );
+      }),
+    };
+    mocks.resolve.mockResolvedValue({ client: sharedClient, account: 'personal' });
+
+    for (let i = 0; i < 50; i++) {
+      mocks.rows.push(
+        pendingRow({
+          id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+          payload: { ...pendingRow().payload, pupilId: 600 + i },
+        }),
+      );
+    }
+
+    const now = new Date(2026, 10, 5, 9, 40);
+    const result = await processWebUntisOutbox({ limit: 50, now, concurrency: 5 });
+
+    expect(result).toEqual({ processed: 50, succeeded: 0, retried: 25, failed: 25 });
+    // 1 reclaim + 1 select + 1 batched claim + 1 batched failure update = 4 DB round-trips
+    expect(mocks.failureUpdateCalls).toBe(1);
+    expect(mocks.dbCalls).toBe(4);
+
+    const sharedUpdatedAt = mocks.rows[0]!.updatedAt as Date;
+    expect(sharedUpdatedAt).toBeInstanceOf(Date);
+
+    for (let i = 0; i < 50; i++) {
+      const row = mocks.rows[i]!;
+      expect(row.attempts).toBe(1);
+      expect((row.updatedAt as Date).getTime()).toBe(sharedUpdatedAt.getTime());
+      if ((600 + i) % 2 === 0) {
+        expect(row.status).toBe('pending');
+        expect(row.lastError).toHaveLength(1000);
+        expect(row.lastError).toContain(`Retryable #${600 + i}:`);
+        expect((row.nextAttemptAt as Date).getTime()).toBeGreaterThan(now.getTime());
+      } else {
+        expect(row.status).toBe('failed');
+        expect(row.lastError).toBe(`Permanent #${600 + i}: O'Brien "denied"`);
+        expect((row.nextAttemptAt as Date).getTime()).toBe(now.getTime());
+      }
+    }
   });
 });

@@ -522,6 +522,11 @@ export const webuntisSyncOutbox = pgTable('webuntis_sync_outbox', {
   index('webuntis_sync_outbox_pending_idx').on(t.status, t.nextAttemptAt),
   index('webuntis_sync_outbox_status_updated_idx').on(t.status, t.updatedAt),
   index('webuntis_sync_outbox_user_idx').on(t.userId),
+  // Accelerates per-teacher active outbox polls, manual retries, and failed clears
+  // without scanning historical done rows.
+  index('webuntis_sync_outbox_active_user_created_idx')
+    .on(t.userId, t.createdAt.desc())
+    .where(sql`status IN ('pending', 'processing', 'failed')`),
 ]);
 
 /**
