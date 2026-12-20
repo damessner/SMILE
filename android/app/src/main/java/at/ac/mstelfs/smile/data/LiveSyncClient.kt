@@ -138,6 +138,7 @@ object LiveSyncEventParser {
         "TIMEOUT_NO_SHOW",
         "TIMEOUT_OVERDUE",
         "TIMEOUT_DELETED",
+        "TIMEOUT_UPDATED",
         "TIMEOUT_ESCALATION_UPDATED",
     )
 

@@ -786,6 +786,34 @@ export const sendToCooldown = stub('sendToCooldown');
 export const getActiveTimeouts = stub('getActiveTimeouts');
 export const resolveTimeout = stub('resolveTimeout');
 export const deleteTimeout = stub('deleteTimeout');
+export async function updateTimeout(
+  id: string,
+  payload: {
+    taskAssignment?: string | null;
+    tagId?: string | null;
+    resolutionNote?: string | null;
+  },
+) {
+  const list: Array<Record<string, any>> = [...ACTIVE_TIMEOUTS, ...TIMEOUT_HISTORY];
+  const target = list.find((item) => item.id === id);
+  if (target) {
+    if (payload.taskAssignment !== undefined && payload.taskAssignment !== null) {
+      target.task_assignment = payload.taskAssignment.trim() || target.task_assignment;
+    }
+    if (payload.tagId !== undefined) {
+      target.tag_id = payload.tagId;
+      const tags = Array.isArray(FIXTURES.getBehaviorTags)
+        ? (FIXTURES.getBehaviorTags as Array<{ id: string; label: string }>)
+        : [];
+      const foundTag = tags.find((t) => t.id === payload.tagId);
+      target.tag_label = foundTag?.label ?? null;
+    }
+    if (payload.resolutionNote !== undefined) {
+      target.resolution_note = payload.resolutionNote?.trim() || undefined;
+    }
+  }
+  return { success: true, incident: target ?? { id } };
+}
 export const checkInTimeout = stub('checkInTimeout');
 export const noShowTimeout = stub('noShowTimeout');
 export const getTimeoutHistory = stub('getTimeoutHistory');

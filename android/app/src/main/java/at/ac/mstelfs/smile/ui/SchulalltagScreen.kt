@@ -1288,7 +1288,7 @@ private fun ActionButton(
 // MARK: - School-Wide Behavior Tag Grid & History Chip
 
 @Composable
-private fun BehaviorTagGrid(
+internal fun BehaviorTagGrid(
     targetType: String,
     tags: List<BehaviorTag>,
     selectedTagId: String?,
@@ -1364,7 +1364,7 @@ private fun BehaviorTagGrid(
 }
 
 @Composable
-private fun BehaviorTagChip(label: String, color: Color) {
+internal fun BehaviorTagChip(label: String, color: Color) {
     Row(
         modifier = Modifier
             .background(color.copy(alpha = 0.18f), CircleShape)
@@ -1422,6 +1422,20 @@ private fun currentLessonStatus(now: java.time.LocalDateTime = java.time.LocalDa
         else -> 1L
     }
     return AndroidLessonStatus(false, today.minusDays(delta), 6)
+}
+
+internal val TIMEOUT_ASSIGNMENT_PRESETS = listOf(
+    "Arbeitsblatt fertigstellen",
+    "Buchseiten bearbeiten",
+    "Übungsaufgaben im Heft",
+    "Reflexionsbogen ausfüllen",
+)
+
+internal fun appendAssignmentPreset(current: String, preset: String): String {
+    val trimmed = current.trim()
+    if (trimmed.isEmpty()) return preset
+    if (trimmed.lowercase().contains(preset.lowercase())) return trimmed
+    return "$trimmed, $preset"
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -1534,6 +1548,43 @@ private fun ActionConfirmContent(
             accentColor = action.kind.accent,
             onSelectTag = { selectedTagId = it },
         )
+
+        if (isTimeout) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "SCHNELLVORLAGEN ARBEITSAUFTRAG",
+                    color = Color.White.copy(alpha = 0.65f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TIMEOUT_ASSIGNMENT_PRESETS.forEach { preset ->
+                        Row(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(Orange.copy(alpha = 0.16f))
+                                .border(1.dp, Orange.copy(alpha = 0.35f), CircleShape)
+                                .clickable {
+                                    Haptics.run { view.impact() }
+                                    note = appendAssignmentPreset(note, preset)
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "+ $preset",
+                                color = Orange,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                }
+            }
+        }
 
         OutlinedTextField(
             value = note,

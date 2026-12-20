@@ -881,6 +881,21 @@ export async function deleteTimeout(id: string) {
   return unwrap(res);
 }
 
+export async function updateTimeout(
+  id: string,
+  payload: {
+    taskAssignment?: string | null;
+    tagId?: string | null;
+    resolutionNote?: string | null;
+  },
+) {
+  const res = await apiFetch(`/timeouts/${id}`, {
+    method: 'PATCH',
+    body: JSON.stringify(payload),
+  });
+  return unwrap(res);
+}
+
 export interface TimeoutHistoryParams {
   q?: string;
   classId?: number;

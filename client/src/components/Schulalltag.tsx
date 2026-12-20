@@ -88,6 +88,7 @@ import type { AllClassesAction } from './AllClassesBehaviorPanel';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
 import { ModalLoadingFallback } from './ModalLoadingFallback';
 import { lazyWithRetry } from '../lib/lazyWithRetry';
+import { canEditTimeout as canEditTimeoutItem } from './schulalltag/timeoutPresets';
 
 const PupilProfileModal = lazyWithRetry(() =>
   import('./PupilProfileModal').then((m) => ({ default: m.PupilProfileModal })),
@@ -454,6 +455,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         void loadAllClasses({ rerunIfInFlight: true });
       }
     };
+    const handleTimeoutsBroadcast = () => {
+      handleOverviewUpdated();
+      setHistoryRefreshKey((k) => k + 1);
+    };
     const handleOutboxReplayed = (event: Event) => {
       const detail = (event as CustomEvent<OutboxReplayedEventDetail>).detail;
       if (!detail) return;
@@ -488,11 +493,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         ]);
       }
     };
-    window.addEventListener('smile:timeouts-updated', handleOverviewUpdated);
+    window.addEventListener('smile:timeouts-updated', handleTimeoutsBroadcast);
     window.addEventListener('smile:cards-updated', handleOverviewUpdated);
     window.addEventListener(OUTBOX_REPLAYED_EVENT, handleOutboxReplayed);
     return () => {
-      window.removeEventListener('smile:timeouts-updated', handleOverviewUpdated);
+      window.removeEventListener('smile:timeouts-updated', handleTimeoutsBroadcast);
       window.removeEventListener('smile:cards-updated', handleOverviewUpdated);
       window.removeEventListener(OUTBOX_REPLAYED_EVENT, handleOutboxReplayed);
     };
@@ -1451,6 +1456,24 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     !!currentUser &&
     (item.sent_by_teacher_id === currentUser.teacherId ||
       isSchoolLeadershipUser(currentUser));
+
+  /** Matches PATCH /api/timeouts/:id: issuer, homeroom head (KV) of that class, leadership, or admin. */
+  const canEditTimeout = (item: Pick<TimeoutItem, 'sent_by_teacher_id' | 'class_id'>) => {
+    const isClassKv = classes.some((c) => c.id === item.class_id && c.isKv === true);
+    return canEditTimeoutItem(item, currentUser, isClassKv);
+  };
+
+  const handleTimeoutUpdated = async () => {
+    const tasks: Array<Promise<unknown>> = [
+      loadTimeoutsData({ rerunIfInFlight: true }),
+      Promise.resolve(onRefreshClassData()),
+    ];
+    if (currentClass) {
+      tasks.push(loadClassTimeouts(currentClass.id, { rerunIfInFlight: true }));
+    }
+    await Promise.all(tasks);
+    setHistoryRefreshKey((k) => k + 1);
+  };
 
   // Delete a mistaken entry (e.g. Time-Out recorded twice): the row is removed, the
   // audit log keeps the snapshot, and counters/stages stop counting it.
@@ -2785,6 +2808,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               onNoShowTimeout={(id, pupilName) => void handleNoShowTimeout(id, pupilName)}
               canDeleteTimeout={canDeleteTimeout}
               onDeleteTimeout={(id, pupilName) => void handleDeleteTimeout(id, pupilName)}
+              behaviorTags={behaviorTags}
+              canEditTimeout={canEditTimeout}
+              onTimeoutUpdated={handleTimeoutUpdated}
             />
           </Suspense>
 
@@ -2808,6 +2834,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 refreshKey={historyRefreshKey}
                 canDeleteTimeout={canDeleteTimeout}
                 onDeleteTimeout={handleDeleteTimeout}
+                behaviorTags={behaviorTags}
+                canEditTimeout={canEditTimeout}
+                onTimeoutUpdated={handleTimeoutUpdated}
               />
             </Suspense>
           </ChunkErrorBoundary>

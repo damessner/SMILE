@@ -34,6 +34,7 @@ export type TimeoutLiveSyncEventType =
   | 'TIMEOUT_RESOLVED'
   | 'TIMEOUT_NO_SHOW'
   | 'TIMEOUT_OVERDUE'
+  | 'TIMEOUT_UPDATED'
   | 'TIMEOUT_DELETED'
   | 'TIMEOUT_ESCALATION_UPDATED';
 
@@ -168,6 +169,7 @@ export function useAppLiveSync({
       data.type === 'TIMEOUT_RESOLVED' ||
       data.type === 'TIMEOUT_NO_SHOW' ||
       data.type === 'TIMEOUT_OVERDUE' ||
+      data.type === 'TIMEOUT_UPDATED' ||
       data.type === 'TIMEOUT_DELETED' ||
       data.type === 'TIMEOUT_ESCALATION_UPDATED' ||
       data.type === 'FINAL_RANK_CONFIRMED' ||
@@ -283,6 +285,7 @@ export function useAppLiveSync({
         data.type === 'TIMEOUT_RESOLVED' ||
         data.type === 'TIMEOUT_NO_SHOW' ||
         data.type === 'TIMEOUT_OVERDUE' ||
+        data.type === 'TIMEOUT_UPDATED' ||
         data.type === 'TIMEOUT_DELETED' ||
         data.type === 'TIMEOUT_ESCALATION_UPDATED'
       ) {

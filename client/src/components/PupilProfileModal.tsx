@@ -21,6 +21,8 @@ import { BehaviorPyramid } from './BehaviorPyramid';
 import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
+import { TimeoutNoteEditor } from './schulalltag/TimeoutNoteEditor';
+import { canEditTimeout } from './schulalltag/timeoutPresets';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import {
   describePupilHistoryFilter,
@@ -105,6 +107,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [activeTab, setActiveTab] = useState<'pyramid' | 'actions' | 'history'>(initialTab);
   const [selectedStage, setSelectedStage] = useState<BehaviorStage | null>(null);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [editingTimeoutId, setEditingTimeoutId] = useState<string | null>(null);
   const [showPrintModal, setShowPrintModal] = useState(false);
 
   // Tab 3 (Karten- & Vorfallshistorie) filter state
@@ -1043,12 +1046,29 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           <strong className="text-on-surface-variant">
                             {ti.kind === 'cooldown' ? 'Notiz:' : 'Arbeitsauftrag:'}
                           </strong>
-                          <p className="text-on-surface mt-0.5 italic">
-                            &bdquo;{ti.task_assignment}&ldquo;
-                          </p>
+                          <TimeoutNoteEditor
+                            timeoutId={ti.id}
+                            kind={ti.kind}
+                            status={ti.status}
+                            taskAssignment={ti.task_assignment}
+                            tagId={ti.tag_id}
+                            resolutionNote={ti.resolution_note}
+                            behaviorTags={behaviorTags}
+                            canEdit={canEditTimeout(ti, currentUser, isKv)}
+                            isEditing={editingTimeoutId === ti.id}
+                            onStartEdit={() => setEditingTimeoutId(ti.id)}
+                            onCancelEdit={() => setEditingTimeoutId(null)}
+                            onSaved={async () => {
+                              setEditingTimeoutId(null);
+                              await loadProfile();
+                              onRefreshParent?.();
+                            }}
+                          />
                         </div>
 
-                        {ti.status === 'resolved' && (ti.resolution_note || ti.resolved_by_short) && (
+                        {editingTimeoutId !== ti.id &&
+                          ti.status === 'resolved' &&
+                          (ti.resolution_note || ti.resolved_by_short) && (
                           <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
                             <strong className="text-positive text-2xs uppercase tracking-wider">
                               Rückmeldung{ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
