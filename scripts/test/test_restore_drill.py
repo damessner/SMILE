@@ -24,10 +24,10 @@ class TestRestoreDrill(unittest.TestCase):
         with (
             patch.dict(os.environ, {"DB_NAME": "smile_db", "DRILL_DB": "smile_db"}),
             patch("restore_drill.load_env", return_value={}),
-            self.assertRaises(SystemExit) as cm,
         ):
-            restore_drill.main()
-        self.assertEqual(cm.exception.code, 1)
+            with self.assertRaises(SystemExit) as cm:
+                restore_drill.main()
+            self.assertEqual(cm.exception.code, 1)
 
     def test_missing_backup_directory_fails_cleanly(self):
         with (
@@ -38,18 +38,22 @@ class TestRestoreDrill(unittest.TestCase):
                 "DRILL_DB": "smile_restore_drill",
             }),
             patch("restore_drill.load_env", return_value={}),
-            self.assertRaises(SystemExit) as cm,
         ):
-            restore_drill.main()
-        self.assertEqual(cm.exception.code, 1)
+            with self.assertRaises(SystemExit) as cm:
+                restore_drill.main()
+            self.assertEqual(cm.exception.code, 1)
 
     def test_backup_independent_fails_if_cert_missing(self):
         # Isolate the destination directory: the CI runner cannot write to the
         # default /var/backups path, and the test must never touch it.
-        with tempfile.TemporaryDirectory() as dest_dir, patch.dict(os.environ, {
-            "INDEPENDENT_BACKUP_CERT": "/non/existent/path/cert.pem",
-            "INDEPENDENT_BACKUP_DIR": dest_dir,
-        }), patch("backup_independent.load_env", return_value={}):
+        with (
+            tempfile.TemporaryDirectory() as dest_dir,
+            patch.dict(os.environ, {
+                "INDEPENDENT_BACKUP_CERT": "/non/existent/path/cert.pem",
+                "INDEPENDENT_BACKUP_DIR": dest_dir,
+            }),
+            patch("backup_independent.load_env", return_value={}),
+        ):
             with self.assertRaises(SystemExit) as cm:
                 backup_independent.main()
             self.assertEqual(cm.exception.code, 1)
@@ -325,7 +329,6 @@ class TestBackupM365Hardening(unittest.TestCase):
                 )
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
 
-        logged = []
         with (
             tempfile.TemporaryDirectory() as tmpdir,
             patch.dict(os.environ, {
@@ -338,11 +341,12 @@ class TestBackupM365Hardening(unittest.TestCase):
             patch("backup_m365.load_env", return_value={}),
             patch("backup_m365.preflight", return_value=[]),
             patch("backup_m365.subprocess.run", side_effect=fake_run),
-            patch("backup_m365.log", side_effect=logged.append),
-            self.assertRaises(SystemExit) as cm,
         ):
-            backup_m365.main()
-        self.assertEqual(cm.exception.code, 1)
+            logged = []
+            with patch("backup_m365.log", side_effect=logged.append):
+                with self.assertRaises(SystemExit) as cm:
+                    backup_m365.main()
+                self.assertEqual(cm.exception.code, 1)
 
         self.assertEqual(len(recorded_pg_dump), 1)
         argv, env = recorded_pg_dump[0]

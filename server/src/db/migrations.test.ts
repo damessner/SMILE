@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 /**
  * Schema must be owned by the committed migrations, and only by them.
@@ -22,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 
 // Same anchor db/index.ts uses to locate the migration folder, so the test cannot
 // drift away from where the application actually looks.
-const here = path.dirname(fileURLToPath(import.meta.url));
+const here = import.meta.dirname;
 const drizzleDir = path.resolve(here, '../../drizzle');
 const serverRoot = path.resolve(here, '../..');
 const schemaPath = path.join(serverRoot, 'src', 'db', 'schema.ts');
@@ -169,5 +168,28 @@ describe('schema is owned by the committed migrations', () => {
     );
     expect(schemaSource).toContain("arrivedAt: timestamp('arrived_at')");
     expect(schemaSource).toContain("checkedInBy: integer('checked_in_by')");
+  });
+
+  it('migration history adds webuntis_auto_sync_cards to users', () => {
+    expect(migrationSql).toMatch(
+      /ALTER\s+TABLE\s+"?users"?\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?"?webuntis_auto_sync_cards"?\s+BOOLEAN/i,
+    );
+    expect(schemaSource).toContain("webuntisAutoSyncCards: boolean('webuntis_auto_sync_cards')");
+  });
+
+  it('migration history and schema.ts both declare timeout_incidents_red_card_id_idx', () => {
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?timeout_incidents_red_card_id_idx"?\s+ON\s+"?timeout_incidents"?\s*\(\s*"?red_card_id"?\s*\)\s+WHERE\s+red_card_id\s+IS\s+NOT\s+NULL/i,
+    );
+    expect(schemaSource).toMatch(
+      /index\('timeout_incidents_red_card_id_idx'\)\s*\.on\(\s*t\.redCardId,?\s*\)\s*\.where\(sql`red_card_id IS NOT NULL`\)/,
+    );
+  });
+
+  it('migration history adds request_hash to idempotency_keys', () => {
+    expect(migrationSql).toMatch(
+      /ALTER\s+TABLE\s+"?idempotency_keys"?\s+ADD\s+COLUMN\s+(IF\s+NOT\s+EXISTS\s+)?"?request_hash"?\s+TEXT/i,
+    );
+    expect(schemaSource).toContain("requestHash: text('request_hash')");
   });
 });

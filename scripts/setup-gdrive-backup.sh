@@ -20,6 +20,7 @@
 #         default remote name is "gdrive"
 
 set -euo pipefail
+umask 077
 
 DRIVE_REMOTE="${1:-gdrive}"
 CRYPT_REMOTE="${DRIVE_REMOTE}-crypt"
@@ -97,7 +98,13 @@ OBSCURED_SALT="$(printf '%s' "$SALT"      | rclone obscure -)"
 say "4/5  Writing rclone.conf"
 
 mkdir -p "$(dirname "$CONFIG")"
-touch "$CONFIG"; chmod "$MODE" "$CONFIG"
+if [ -L "$CONFIG" ]; then
+  die "Refusing to write to symlink: $CONFIG"
+fi
+if [ ! -e "$CONFIG" ]; then
+  install -m "$MODE" /dev/null "$CONFIG"
+fi
+chmod "$MODE" "$CONFIG"
 
 if grep -q "^\[${CRYPT_REMOTE}\]" "$CONFIG" 2>/dev/null; then
   die "Remote '$CRYPT_REMOTE' already exists in $CONFIG.

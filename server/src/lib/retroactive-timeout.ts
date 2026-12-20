@@ -22,7 +22,9 @@ export function resolveRetroactiveOccurrence(
   period: number,
   now: Date,
   maxDays: number,
+  options?: { allowCurrentPeriod?: boolean; entityLabel?: string },
 ): RetroactiveResolution {
+  const entityLabel = options?.entityLabel ?? 'Time-Outs';
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return { ok: false, error: 'Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.' };
   }
@@ -66,18 +68,24 @@ export function resolveRetroactiveOccurrence(
 
   const weekday = occurredAt.getDay();
   if (weekday === 0 || weekday === 6) {
-    return { ok: false, error: 'Time-Outs können nur für Schultage nachgetragen werden.' };
+    return { ok: false, error: `${entityLabel} können nur für Schultage nachgetragen werden.` };
   }
 
-  if (periodEnd > now) {
-    return { ok: false, error: 'Diese Stunde liegt noch in der Zukunft. Bitte eine vergangene Stunde wählen.' };
+  const isFuture = options?.allowCurrentPeriod ? occurredAt > now : periodEnd > now;
+  if (isFuture) {
+    return {
+      ok: false,
+      error: options?.allowCurrentPeriod
+        ? 'Diese Stunde hat noch nicht begonnen. Bitte eine laufende oder vergangene Stunde wählen.'
+        : 'Diese Stunde liegt noch in der Zukunft. Bitte eine vergangene Stunde wählen.',
+    };
   }
 
   const earliest = new Date(now.getTime() - maxDays * 24 * 60 * 60 * 1000);
   if (occurredAt < earliest) {
     return {
       ok: false,
-      error: `Time-Outs können nur für die letzten ${maxDays} Tage nachgetragen werden.`,
+      error: `${entityLabel} können nur für die letzten ${maxDays} Tage nachgetragen werden.`,
     };
   }
 

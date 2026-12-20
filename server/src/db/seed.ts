@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { parse } from 'csv-parse/sync';
 import bcrypt from 'bcryptjs';
 import { eq, sql } from 'drizzle-orm';
@@ -20,9 +19,7 @@ import { adminBootstrapPassword, config, initialBootstrapPassword } from '../con
 import { safeErrorLogFields } from '../lib/log-safety.js';
 import { invalidateTeacherCache, kvFieldMatches } from '../lib/guards.js';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-const exportDir = path.resolve(__dirname, '../../../export');
+const exportDir = path.resolve(import.meta.dirname, '../../../export');
 
 const BCRYPT_ROUNDS = 12;
 
@@ -388,7 +385,7 @@ async function seed() {
   );
 
   // 7. Pupil group mappings (if available) ----------------------------------
-  const pupilGroupsFile = path.resolve(__dirname, '../../../pupil_group_mappings.json');
+  const pupilGroupsFile = path.resolve(import.meta.dirname, '../../../pupil_group_mappings.json');
   if (fs.existsSync(pupilGroupsFile)) {
     console.log('Seeding pupil group mappings...');
     const { importPupilGroups } = await import('./import-pupil-groups.js');
