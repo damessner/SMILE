@@ -456,3 +456,36 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     expect(faultBtn).toHaveTextContent('Störung · 2 offen');
   });
 });
+
+describe('AppHeader account role labels', () => {
+  it.each([
+    { role: 'teacher' as const, isSchoolLeadership: false, expected: 'Lehrkraft' },
+    { role: 'head_teacher' as const, isSchoolLeadership: false, expected: 'Klassenvorstand' },
+    { role: 'admin' as const, isSchoolLeadership: false, expected: 'Administration' },
+    { role: 'pupil' as const, isSchoolLeadership: false, expected: 'Schüler/in' },
+    { role: 'head_teacher' as const, isSchoolLeadership: true, expected: 'Schulleitung' },
+  ])(
+    'displays "$expected" in the account menu for role=$role (leadership=$isSchoolLeadership)',
+    ({ role, isSchoolLeadership, expected }) => {
+      const { unmount } = renderMobileHeader({
+        isSchoolLeadership,
+        currentUser: {
+          id: `u-${role}`,
+          username: `user_${role}`,
+          role,
+          mustChangePassword: false,
+          teacher: role === 'pupil' ? null : { id: 1, shortName: 'TST', fullName: 'Test Person' },
+        },
+      });
+
+      fireEvent.click(screen.getByRole('button', { name: /^Konto und Werkzeuge/ }));
+
+      const expectedSubtitle = role === 'pupil' ? expected : `TST · ${expected}`;
+      expect(screen.getByText(expectedSubtitle)).toBeInTheDocument();
+      expect(screen.queryByText(new RegExp(`\\b${role}\\b`))).toBeNull();
+
+      unmount();
+    },
+  );
+});
+

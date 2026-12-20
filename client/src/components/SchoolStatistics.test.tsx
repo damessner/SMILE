@@ -1725,12 +1725,12 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(lastActionBtn).not.toHaveAttribute('title');
     await user.click(lastActionBtn);
     expect(
-      screen.getByText(/Gespräch in der Direktion \(pending\).*Elterngespräch vereinbart/),
+      screen.getByText(/Gespräch in der Direktion \(Offen\).*Elterngespräch vereinbart/),
     ).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
     expect(
-      screen.queryByText(/Gespräch in der Direktion \(pending\).*Elterngespräch vereinbart/),
+      screen.queryByText(/Gespräch in der Direktion \(Offen\).*Elterngespräch vereinbart/),
     ).toBeNull();
     expect(document.activeElement).toBe(lastActionBtn);
   });
