@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CalendarX,
@@ -194,6 +194,7 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
   selectionResetKey = 0,
 }) => {
   const toast = useOptionalToast();
+  const classHeadingIdPrefix = useId();
   const [query, setQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<SummaryCategoryFilter | null>(null);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
@@ -640,28 +641,37 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
 
       {groupedWithRecordable.map((group) => {
         const { recordableInGroup } = group;
+        const headingId = `${classHeadingIdPrefix}-class-${group.id}`;
         return (
-          <section key={group.id} className="surface-1 rounded-2xl shadow-lg overflow-hidden">
+          <section
+            key={group.id}
+            aria-labelledby={headingId}
+            className="surface-1 rounded-2xl shadow-lg overflow-hidden"
+          >
             <div className="flex items-center justify-between gap-2 px-4 py-1.5 bg-surface-0/60 border-b border-hairline">
               {onSelectClass ? (
-                <button
-                  type="button"
-                  onClick={() => onSelectClass(group.id)}
-                  title={`Zu Klasse ${group.name} wechseln`}
-                  className="group pressable focus-ring min-h-[44px] flex items-center gap-2 px-2.5 -ml-2.5 rounded-xl hover:bg-surface-2/80 transition-colors min-w-0"
-                >
-                  <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
-                  <span className="text-2xs font-bold text-on-surface-muted">
-                    {group.pupils.length} {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
-                  </span>
-                  <ChevronRight
-                    className="w-4 h-4 text-on-surface-muted group-hover:text-on-surface group-hover:translate-x-0.5 transition-all shrink-0"
-                    aria-hidden="true"
-                  />
-                </button>
+                <h2 id={headingId} className="min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => onSelectClass(group.id)}
+                    title={`Zu Klasse ${group.name} wechseln`}
+                    className="group pressable focus-ring min-h-[44px] flex items-center gap-2 px-2.5 -ml-2.5 rounded-xl hover:bg-surface-2/80 transition-colors min-w-0"
+                  >
+                    <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
+                    <span className="text-2xs font-bold text-on-surface-muted">
+                      {group.pupils.length} {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
+                    </span>
+                    <ChevronRight
+                      className="w-4 h-4 text-on-surface-muted group-hover:text-on-surface group-hover:translate-x-0.5 transition-all shrink-0"
+                      aria-hidden="true"
+                    />
+                  </button>
+                </h2>
               ) : (
                 <div className="flex items-center gap-2 min-w-0 py-1">
-                  <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
+                  <h2 id={headingId} className="text-sm font-extrabold text-on-surface">
+                    Klasse {group.name}
+                  </h2>
                   <span className="text-2xs font-bold text-on-surface-muted">
                     {group.pupils.length} {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
                   </span>
@@ -697,16 +707,17 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                       .filter(Boolean)
                       .join(' · ')
                   : '';
-                const absenceTooltip = activeAbsence
+                const absenceReason = activeAbsence?.reason?.trim() || '';
+                const absenceDetailsText = activeAbsence
                   ? [
                       'WebUntis Abwesenheit',
                       activeAbsence.timeRangeLabel,
                       activeAbsence.excused ? 'Entschuldigt' : 'Unentschuldigt',
-                      activeAbsence.reason,
+                      absenceReason,
                     ]
                       .filter(Boolean)
                       .join(' · ')
-                  : undefined;
+                  : '';
 
                 const canInteractWithNamePill =
                   (multiSelectMode && pupil.canRecord) || (!multiSelectMode && Boolean(onOpenProfile));
@@ -783,18 +794,35 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                               {namePillContent}
                             </div>
                           )}
-                          {activeAbsence && (
-                            <span
-                              data-testid="pupil-absent-badge"
-                              title={absenceTooltip}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
-                            >
-                              <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
-                              <span>
-                                Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                          {activeAbsence &&
+                            (absenceReason ? (
+                              <InfoPopover
+                                data-testid="pupil-absent-badge"
+                                stopPropagation
+                                label={`Abwesend${absencePillDetails ? ` · ${absencePillDetails}` : ''} – Abwesenheitsgrund anzeigen`}
+                                triggerClassName="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight hover:border-hairline-strong"
+                                trigger={
+                                  <>
+                                    <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                    <span>
+                                      Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                    </span>
+                                  </>
+                                }
+                              >
+                                {absenceDetailsText}
+                              </InfoPopover>
+                            ) : (
+                              <span
+                                data-testid="pupil-absent-badge"
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight"
+                              >
+                                <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                <span>
+                                  Abwesend{absencePillDetails ? ` · ${absencePillDetails}` : ''}
+                                </span>
                               </span>
-                            </span>
-                          )}
+                            ))}
                           {pupil.stage && (
                             <InfoPopover
                               stopPropagation
