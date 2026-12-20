@@ -123,7 +123,7 @@ describe('AppHeader user menu accessibility', () => {
     // Konferenz-Modus and Mahnstufen & Elterngespräche are sm:hidden on desktop;
     // initial focus must land on the first visible desktop item.
     const pupilMgmt = screen.getByRole('menuitem', { name: 'Schülerverwaltung (1A)' });
-    const notifications = screen.getByRole('menuitem', { name: 'E-Mail-Benachrichtigungen' });
+    const notifications = screen.getByRole('menuitem', { name: /E-Mail & Passwort-Reset/ });
     const webUntisAccount = screen.getByRole('menuitem', { name: /WebUntis-Konto/ });
     const onboardingTour = screen.getByRole('menuitem', { name: 'Einführungstour starten' });
     const pdfExport = screen.getByRole('menuitem', { name: 'Gesamtexport aller Klassen (PDF)' });
@@ -454,5 +454,90 @@ describe('AppHeader mobile theme switch and 44px targets', () => {
     );
     const faultBtn = screen.getByRole('button', { name: /^Störung · 2 offen/ });
     expect(faultBtn).toHaveTextContent('Störung · 2 offen');
+  });
+
+  it('labels the email menu item E-Mail & Passwort-Reset and shows a missing-address badge only for non-admin accounts without a recovery email', () => {
+    const modals = createMobileModals();
+    const { rerender } = renderMobileHeader({
+      modals,
+      currentUser: {
+        id: 'u1',
+        username: 'anna',
+        email: null,
+        hasRecoveryEmail: false,
+        role: 'teacher',
+        mustChangePassword: false,
+      },
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /^Konto und Werkzeuge/ }));
+    const missingItem = screen.getByRole('menuitem', { name: /E-Mail & Passwort-Reset/ });
+    expect(missingItem).toHaveTextContent('Fehlt');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={{
+            id: 'u1',
+            username: 'anna',
+            email: 'anna@schule.at',
+            hasRecoveryEmail: true,
+            role: 'teacher',
+            mustChangePassword: false,
+          }}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isConnected={true}
+          connectionError={null}
+          canAccessConference={false}
+          isSchoolLeadership={false}
+          isAccountAdministrator={false}
+          isSystemAdministrator={false}
+          pendingTimeoutCount={0}
+          modals={modals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const readyItem = screen.getByRole('menuitem', { name: /E-Mail & Passwort-Reset/ });
+    expect(readyItem).not.toHaveTextContent('Fehlt');
+
+    rerender(
+      <ThemeProvider>
+        <AppHeader
+          currentUser={{
+            id: 'u0',
+            username: 'admin',
+            email: null,
+            hasRecoveryEmail: false,
+            role: 'admin',
+            mustChangePassword: false,
+          }}
+          currentClass={sampleClass}
+          activeTab="schulalltag"
+          setActiveTab={vi.fn()}
+          showAllModules={false}
+          toggleAllModules={vi.fn()}
+          isConnected={true}
+          connectionError={null}
+          canAccessConference={true}
+          isSchoolLeadership={true}
+          isAccountAdministrator={true}
+          isSystemAdministrator={true}
+          pendingTimeoutCount={0}
+          modals={modals}
+          onDownloadBackup={vi.fn()}
+          onLogout={vi.fn()}
+        />
+      </ThemeProvider>,
+    );
+
+    const adminItem = screen.getByRole('menuitem', { name: /E-Mail & Passwort-Reset/ });
+    expect(adminItem).not.toHaveTextContent('Fehlt');
   });
 });

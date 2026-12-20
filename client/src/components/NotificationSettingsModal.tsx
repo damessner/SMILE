@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, Bell, CalendarDays, Copy, Mail, RefreshCw, Save, X } from 'lucide-react';
+import { AlertCircle, CalendarDays, Copy, Mail, RefreshCw, Save, X } from 'lucide-react';
 import type { NotificationClassSubscription, User } from '../types';
 import {
   getNotificationPreferences,
@@ -7,7 +7,7 @@ import {
   updateMyRecoveryEmail,
 } from '../services/api';
 import { useToast } from './Toast';
-import { Button, Chip, Dialog, FormField, useStickyScrollPadding } from './ui';
+import { Button, Chip, Dialog, FormField, StatusBanner, useStickyScrollPadding } from './ui';
 
 interface NotificationSettingsModalProps {
   onClose: () => void;
@@ -43,11 +43,13 @@ export function NotificationSettingsModal({
     currentUser?.email ?? null,
   );
   const [recoveryEmailError, setRecoveryEmailError] = useState<string | null>(null);
-  const [savingRecoveryEmail, setSavingRecoveryEmail] = useState(false);
 
   const [email, setEmail] = useState('');
+  const [savedNotificationEmail, setSavedNotificationEmail] = useState('');
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [notificationSaveError, setNotificationSaveError] = useState<string | null>(null);
   const [classes, setClasses] = useState<NotificationClassSubscription[]>([]);
+  const [savedClasses, setSavedClasses] = useState<NotificationClassSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -65,54 +67,28 @@ export function NotificationSettingsModal({
     setSavedRecoveryEmail(currentUser?.email ?? null);
   }, [currentUser?.email]);
 
-  const handleSaveRecoveryEmail = async () => {
-    if (isViewAs) return;
-    const trimmed = recoveryEmail.trim();
-    if (trimmed && !EMAIL_RE.test(trimmed)) {
-      setRecoveryEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
-      return;
-    }
-    setRecoveryEmailError(null);
-    setSavingRecoveryEmail(true);
-    try {
-      const result = await updateMyRecoveryEmail(trimmed || null);
-      const persisted = result.user?.email ?? (trimmed || null);
-      setRecoveryEmail(persisted ?? '');
-      setSavedRecoveryEmail(persisted);
-      onRecoveryEmailChanged?.(persisted);
-      toast.success(
-        persisted
-          ? 'Wiederherstellungs-E-Mail gespeichert.'
-          : 'Wiederherstellungs-E-Mail entfernt.',
-      );
-    } catch (e: unknown) {
-      const message =
-        e instanceof Error && e.message
-          ? e.message
-          : 'Wiederherstellungs-E-Mail konnte nicht gespeichert werden.';
-      setRecoveryEmailError(message);
-      toast.error(message);
-    } finally {
-      setSavingRecoveryEmail(false);
-    }
-  };
-
   const handleCopyRecoveryToNotification = () => {
     const trimmed = recoveryEmail.trim();
     if (!trimmed) return;
     setEmail(trimmed);
     if (emailError) setEmailError(null);
+    if (notificationSaveError) setNotificationSaveError(null);
   };
 
   const loadPreferences = useCallback(() => {
     const reqId = ++loadReqRef.current;
     setLoading(true);
     setLoadError(null);
+    setNotificationSaveError(null);
     getNotificationPreferences()
       .then((data) => {
         if (!mountedRef.current || reqId !== loadReqRef.current) return;
-        setEmail(data.email ?? '');
-        setClasses(data.classes ?? []);
+        const loadedEmail = data.email ?? '';
+        const loadedClasses = data.classes ?? [];
+        setEmail(loadedEmail);
+        setSavedNotificationEmail(loadedEmail.trim());
+        setClasses(loadedClasses);
+        setSavedClasses(loadedClasses.map((row) => ({ ...row })));
       })
       .catch((e: unknown) => {
         if (!mountedRef.current || reqId !== loadReqRef.current) return;
@@ -139,6 +115,28 @@ export function NotificationSettingsModal({
   const loadFailed = loadError !== null;
   const selectedCount = useMemo(() => classes.filter(hasAnyFlag).length, [classes]);
 
+  const isRecoveryDirty = useMemo(() => {
+    if (isViewAs) return false;
+    const draft = recoveryEmail.trim() || null;
+    const saved = savedRecoveryEmail?.trim() || null;
+    return draft !== saved;
+  }, [isViewAs, recoveryEmail, savedRecoveryEmail]);
+
+  const isNotificationsDirty = useMemo(() => {
+    if (loading || loadFailed) return false;
+    if (email.trim() !== savedNotificationEmail) return true;
+    if (classes.length !== savedClasses.length) return true;
+    for (let i = 0; i < classes.length; i += 1) {
+      const current = classes[i];
+      const baseline = savedClasses[i];
+      if (!baseline || current.classId !== baseline.classId) return true;
+      for (const flag of FLAGS) {
+        if (current[flag.key] !== baseline[flag.key]) return true;
+      }
+    }
+    return false;
+  }, [loading, loadFailed, email, savedNotificationEmail, classes, savedClasses]);
+
   useStickyScrollPadding(bodyScrollRef, tableHeadRef, {
     enabled: !loading && !loadFailed,
   });
@@ -153,45 +151,132 @@ export function NotificationSettingsModal({
     setClasses((prev) =>
       prev.map((row) => (row.classId === classId ? { ...row, [key]: value } : row)),
     );
+    if (notificationSaveError) setNotificationSaveError(null);
   };
 
   const toggleAll = (key: FlagKey) => {
     const allOn = classes.every((row) => row[key]);
     setClasses((prev) => prev.map((row) => ({ ...row, [key]: !allOn })));
+    if (notificationSaveError) setNotificationSaveError(null);
   };
 
   const handleSave = async () => {
-    if (loading || loadFailed) return;
+    const shouldSaveRecovery = isRecoveryDirty;
+    const shouldSaveNotifications = !loading && !loadFailed && isNotificationsDirty;
 
-    const active = classes.filter(hasAnyFlag);
-    if (active.length > 0 && !EMAIL_RE.test(email.trim())) {
-      setEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
+    if (!shouldSaveRecovery && !shouldSaveNotifications) {
+      if (!loading && !loadFailed) {
+        onClose();
+      }
       return;
     }
-    setEmailError(null);
 
+    const trimmedRecovery = recoveryEmail.trim();
+    const trimmedNotificationEmail = email.trim();
+    const active = classes.filter(hasAnyFlag);
+
+    let hasValidationError = false;
+    if (shouldSaveRecovery && trimmedRecovery && !EMAIL_RE.test(trimmedRecovery)) {
+      setRecoveryEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
+      hasValidationError = true;
+    } else {
+      setRecoveryEmailError(null);
+    }
+
+    if (shouldSaveNotifications && active.length > 0 && !EMAIL_RE.test(trimmedNotificationEmail)) {
+      setEmailError('Bitte eine gültige E-Mail-Adresse eingeben.');
+      hasValidationError = true;
+    } else {
+      setEmailError(null);
+    }
+
+    if (hasValidationError) return;
+
+    setNotificationSaveError(null);
     setSaving(true);
+
+    let recoverySaved = false;
+    let persistedRecovery: string | null = savedRecoveryEmail;
+    let recoveryFailed = false;
+    let notificationsSaved = false;
+    let notificationsFailed = false;
+
     try {
-      await saveNotificationPreferences({
-        email: email.trim(),
-        subscriptions: active.map((row) => ({
-          classId: row.classId,
-          green: row.green,
-          yellow: row.yellow,
-          red: row.red,
-          timeout: row.timeout,
-          cooldown: row.cooldown,
-          weeklyDigest: row.weeklyDigest,
-        })),
-      });
-      toast.success(
-        active.length > 0
-          ? `Benachrichtigungen für ${active.length} Klasse(n) gespeichert.`
-          : 'Benachrichtigungen entfernt.',
-      );
+      if (shouldSaveRecovery) {
+        try {
+          const result = await updateMyRecoveryEmail(trimmedRecovery || null);
+          persistedRecovery = result.user?.email ?? (trimmedRecovery || null);
+          setRecoveryEmail(persistedRecovery ?? '');
+          setSavedRecoveryEmail(persistedRecovery);
+          setRecoveryEmailError(null);
+          onRecoveryEmailChanged?.(persistedRecovery);
+          recoverySaved = true;
+        } catch (e: unknown) {
+          recoveryFailed = true;
+          const message =
+            e instanceof Error && e.message
+              ? e.message
+              : 'Wiederherstellungs-E-Mail konnte nicht gespeichert werden.';
+          setRecoveryEmailError(message);
+        }
+      }
+
+      if (shouldSaveNotifications) {
+        try {
+          await saveNotificationPreferences({
+            email: trimmedNotificationEmail,
+            subscriptions: active.map((row) => ({
+              classId: row.classId,
+              green: row.green,
+              yellow: row.yellow,
+              red: row.red,
+              timeout: row.timeout,
+              cooldown: row.cooldown,
+              weeklyDigest: row.weeklyDigest,
+            })),
+          });
+          setEmail(trimmedNotificationEmail);
+          setSavedNotificationEmail(trimmedNotificationEmail);
+          setSavedClasses(classes.map((row) => ({ ...row })));
+          setNotificationSaveError(null);
+          notificationsSaved = true;
+        } catch (e: unknown) {
+          notificationsFailed = true;
+          const message =
+            e instanceof Error && e.message
+              ? e.message
+              : 'Benachrichtigungen konnten nicht gespeichert werden.';
+          setNotificationSaveError(message);
+        }
+      }
+
+      if (recoveryFailed || notificationsFailed) {
+        if (recoveryFailed && notificationsFailed) {
+          toast.error('Einstellungen konnten nicht gespeichert werden.');
+        } else if (recoveryFailed) {
+          toast.error('Wiederherstellungs-E-Mail konnte nicht gespeichert werden.');
+        } else {
+          toast.error('Benachrichtigungen konnten nicht gespeichert werden.');
+        }
+        return;
+      }
+
+      if (recoverySaved && notificationsSaved) {
+        toast.success('Wiederherstellungs-E-Mail und Benachrichtigungen gespeichert.');
+      } else if (recoverySaved) {
+        toast.success(
+          persistedRecovery
+            ? 'Wiederherstellungs-E-Mail gespeichert.'
+            : 'Wiederherstellungs-E-Mail entfernt.',
+        );
+      } else if (notificationsSaved) {
+        toast.success(
+          active.length > 0
+            ? `Benachrichtigungen für ${active.length} Klasse(n) gespeichert.`
+            : 'Benachrichtigungen entfernt.',
+        );
+      }
       onClose();
-    } catch (e: any) {
-      toast.error(e.message || 'Benachrichtigungen konnten nicht gespeichert werden.');
     } finally {
       setSaving(false);
     }
@@ -207,18 +292,17 @@ export function NotificationSettingsModal({
       <div className="flex items-start justify-between gap-3 border-b border-hairline px-5 py-4">
         <div className="flex items-start gap-3">
           <div className="mt-0.5 rounded-xl bg-accent/15 p-2 text-accent">
-            <Bell className="h-5 w-5" />
+            <Mail className="h-5 w-5" aria-hidden="true" />
           </div>
           <div>
             <h2 id="notification-settings-title" className="text-lg font-bold text-on-surface">
-              E-Mail-Benachrichtigungen
+              E-Mail &amp; Passwort-Reset
             </h2>
-              <p className="mt-0.5 text-sm text-on-surface-muted">
-                Eigene Meldungen pro Klasse zusammenstellen. Die Adresse wird ohne Bestätigung
-                gespeichert.
-              </p>
-            </div>
+            <p className="mt-0.5 text-sm text-on-surface-muted">
+              Wiederherstellungs-E-Mail und Klassen-Benachrichtigungen gemeinsam verwalten.
+            </p>
           </div>
+        </div>
           <button
             onClick={onClose}
             className="rounded-xl bg-surface-2 p-2 text-on-surface-muted transition hover:bg-surface-3 hover:text-on-surface"
@@ -248,7 +332,7 @@ export function NotificationSettingsModal({
                 <Chip tone="green" className="rounded-full">
                   <span
                     aria-hidden="true"
-                    className="inline-block h-1.5 w-1.5 rounded-full bg-positive"
+                    className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-positive"
                   />
                   Reset bereit
                 </Chip>
@@ -286,7 +370,7 @@ export function NotificationSettingsModal({
                           setRecoveryEmail(event.target.value);
                           if (recoveryEmailError) setRecoveryEmailError(null);
                         }}
-                        disabled={savingRecoveryEmail || isViewAs}
+                        disabled={saving || isViewAs}
                         placeholder="vorname.nachname@schule.at"
                         className="field min-h-[44px] w-full rounded-xl bg-surface-1 pl-9 pr-3 text-sm focus:border-amber-400 focus-ring disabled:cursor-not-allowed disabled:opacity-60"
                         autoComplete="email"
@@ -298,18 +382,9 @@ export function NotificationSettingsModal({
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <Button
                   type="button"
-                  variant="primary"
-                  size="md"
-                  disabled={savingRecoveryEmail || isViewAs}
-                  onClick={() => void handleSaveRecoveryEmail()}
-                >
-                  {savingRecoveryEmail ? 'Sichere…' : 'Adresse sichern'}
-                </Button>
-                <Button
-                  type="button"
                   variant="secondary"
                   size="md"
-                  disabled={!recoveryEmail.trim() || loading || loadFailed}
+                  disabled={!recoveryEmail.trim() || loading || loadFailed || saving}
                   onClick={handleCopyRecoveryToNotification}
                 >
                   <Copy className="h-4 w-4" aria-hidden="true" />
@@ -328,6 +403,11 @@ export function NotificationSettingsModal({
             >
               Klassen-Benachrichtigungen
             </h3>
+            {notificationSaveError && (
+              <StatusBanner tone="error" className="rounded-2xl px-4 py-3">
+                {notificationSaveError}
+              </StatusBanner>
+            )}
           <FormField
             label="Empfängeradresse"
             labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
@@ -350,8 +430,9 @@ export function NotificationSettingsModal({
                   onChange={(event) => {
                     setEmail(event.target.value);
                     if (emailError) setEmailError(null);
+                    if (notificationSaveError) setNotificationSaveError(null);
                   }}
-                  disabled={loading || loadFailed}
+                  disabled={loading || loadFailed || saving}
                   placeholder="lehrkraft@schule.at"
                   className="field min-h-[44px] w-full rounded-xl bg-surface-0 pl-9 pr-3 text-sm focus:border-amber-400 disabled:cursor-not-allowed disabled:opacity-60"
                   autoComplete="email"
@@ -471,7 +552,7 @@ export function NotificationSettingsModal({
             </button>
             <button
               onClick={handleSave}
-              disabled={saving || loading || loadFailed}
+              disabled={saving || ((loading || loadFailed) && !isRecoveryDirty)}
               className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-linear-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-on-accent shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Save className="h-4 w-4" />
