@@ -58,6 +58,9 @@ class TestDeployHardening(unittest.TestCase):
     def test_extract_sh_verifies_sha256_before_tar(self):
         fake_sha = 'a' * 64
         rendered = deploy.render(deploy.EXTRACT_SH, STAMP='20261209-120000', SHA256=fake_sha)
+        self.assertNotIn('/tmp/smile_update-', rendered)
+        self.assertIn('STAGE=/opt/smile-releases/.stage-$STAMP', rendered)
+        self.assertIn('TARBALL=$STAGE/bundle.tar.gz', rendered)
         self.assertIn(fake_sha, rendered)
         self.assertIn('sha256sum -c', rendered)
         sha_idx = rendered.index('sha256sum -c')
@@ -71,9 +74,11 @@ class TestDeployHardening(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             releases_dir = os.path.join(tmpdir, 'releases')
             shared_dir = os.path.join(tmpdir, 'shared')
+            stage_dir = os.path.join(releases_dir, f'.stage-{stamp}')
             os.makedirs(releases_dir)
             os.makedirs(shared_dir)
-            tarball = os.path.join(tmpdir, f'smile_update-{stamp}.tar.gz')
+            os.makedirs(stage_dir, mode=0o700)
+            tarball = os.path.join(stage_dir, 'bundle.tar.gz')
 
             with tarfile.open(tarball, 'w:gz') as tar:
                 data = b'version=1\n'
@@ -87,13 +92,17 @@ class TestDeployHardening(unittest.TestCase):
                 f.write(b'corrupted')
 
             script = deploy.render(deploy.EXTRACT_SH, STAMP=stamp, SHA256=expected_sha)
+            self.assertNotIn('/tmp/smile_update-', script)
             script = script.replace('/opt/smile-releases', releases_dir)
             script = script.replace('/opt/smile-shared', shared_dir)
-            script = script.replace('/tmp/smile_update-$STAMP.tar.gz', tarball)
 
             proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
             self.assertNotEqual(proc.returncode, 0)
             self.assertFalse(os.path.exists(tarball), 'corrupted tarball must be removed')
+            self.assertFalse(
+                os.path.exists(stage_dir),
+                'container staging directory must be removed on checksum failure',
+            )
             self.assertFalse(
                 os.path.exists(os.path.join(releases_dir, f'.incoming-{stamp}')),
                 'incoming extraction directory must be removed on checksum failure',
@@ -103,9 +112,44 @@ class TestDeployHardening(unittest.TestCase):
                 'release directory must not be created on checksum failure',
             )
 
+    def test_extract_sh_extracts_from_stage_dir_and_removes_stage_before_release(self):
+        stamp = '20261209-120004'
+        with tempfile.TemporaryDirectory() as tmpdir:
+            releases_dir = os.path.join(tmpdir, 'releases')
+            shared_dir = os.path.join(tmpdir, 'shared')
+            stage_dir = os.path.join(releases_dir, f'.stage-{stamp}')
+            os.makedirs(releases_dir)
+            os.makedirs(shared_dir)
+            os.makedirs(stage_dir, mode=0o700)
+            with open(os.path.join(shared_dir, '.env'), 'w', encoding='utf-8') as f:
+                f.write('NODE_ENV=production\n')
+
+            tarball = os.path.join(stage_dir, 'bundle.tar.gz')
+            with tarfile.open(tarball, 'w:gz') as tar:
+                for name in deploy.REQUIRED_IN_BUNDLE:
+                    data = f'content-for-{name}\n'.encode()
+                    info = tarfile.TarInfo(name)
+                    info.size = len(data)
+                    tar.addfile(info, io.BytesIO(data))
+
+            expected_sha = deploy.sha256_file(tarball)
+            script = deploy.render(deploy.EXTRACT_SH, STAMP=stamp, SHA256=expected_sha)
+            script = script.replace('/opt/smile-releases', releases_dir)
+            script = script.replace('/opt/smile-shared', shared_dir)
+
+            proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            release_dir = os.path.join(releases_dir, stamp)
+            self.assertTrue(os.path.isdir(release_dir))
+            self.assertFalse(os.path.exists(stage_dir), 'staging directory must be removed after extraction')
+            self.assertFalse(os.path.exists(os.path.join(release_dir, 'bundle.tar.gz')))
+            self.assertEqual(os.readlink(os.path.join(release_dir, '.env')), os.path.join(shared_dir, '.env'))
+
     def test_host_checksum_mismatch_aborts_before_pct_push(self):
         stamp = '20261209-120002'
         fake_sha = 'b' * 64
+        host_stage_dir = '/tmp/smile-deploy.Ab12Cd'
+        host_tarball = f'{host_stage_dir}/bundle.tar.gz'
         host_commands = []
         ex_commands = []
 
@@ -116,6 +160,8 @@ class TestDeployHardening(unittest.TestCase):
 
         def fake_host(cmd, timeout=300, label=None, check=True):
             host_commands.append((cmd, label))
+            if 'mktemp -d /tmp/smile-deploy.XXXXXX' in cmd:
+                return 0, f'{host_stage_dir}\n', ''
             if 'sha256sum -c' in cmd:
                 raise deploy.DeployError('2a. verify bundle sha256 on Proxmox host failed (exit 1)')
             return 0, '', ''
@@ -131,14 +177,22 @@ class TestDeployHardening(unittest.TestCase):
             deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
         self.assertIn('verify bundle sha256 on Proxmox host', str(cm.exception))
-        mock_sftp.put.assert_called_once_with('/tmp/fake.tar.gz', f'/tmp/smile_update-{stamp}.tar.gz')
-        self.assertTrue(any('sha256sum -c' in cmd for cmd, _ in host_commands))
-        self.assertFalse(any(cmd.startswith('pct push ') for cmd, _ in host_commands))
+        cmds = [cmd for cmd, _ in host_commands]
+        self.assertTrue(
+            any('mktemp -d /tmp/smile-deploy.XXXXXX' in cmd and 'chmod 700' in cmd for cmd in cmds),
+            'host staging directory must be created with mktemp -d and chmod 700',
+        )
+        mock_sftp.put.assert_called_once_with('/tmp/fake.tar.gz', host_tarball)
+        self.assertTrue(any('sha256sum -c' in cmd and host_tarball in cmd for cmd in cmds))
+        self.assertFalse(any('/tmp/smile_update-' in cmd for cmd in cmds))
+        self.assertFalse(any('/tmp/smile_update-' in script for script, _ in ex_commands))
+        self.assertFalse(any(cmd.startswith('pct push ') for cmd in cmds))
+        self.assertFalse(any('install -d -m 0700' in cmd for cmd in cmds))
         self.assertFalse(any(label and 'extract' in label for _, label in ex_commands))
         self.assertFalse(any(label and 'switch' in label for _, label in ex_commands))
-        # Cleanup still removes the temporary host tarball and releases the lock.
-        self.assertTrue(any(cmd == f'rm -f /tmp/smile_update-{stamp}.tar.gz' for cmd, _ in host_commands))
-        self.assertTrue(any(cmd == f'rmdir {deploy.RELEASES}/.deploy.lock' for cmd, _ in host_commands))
+        # Cleanup removes the 0700 host staging directory and releases the lock.
+        self.assertIn(f'rm -rf -- {host_stage_dir}', cmds)
+        self.assertIn(f'rmdir {deploy.RELEASES}/.deploy.lock', cmds)
 
     def test_package_lock_in_tracked_and_required_bundle(self):
         self.assertIn('package-lock.json', deploy.BUNDLE_TRACKED)
@@ -206,17 +260,26 @@ class TestDeployHardening(unittest.TestCase):
     def test_deploy_finally_cleans_up_incoming_dir_inside_container(self):
         stamp = '20261209-120003'
         fake_sha = 'c' * 64
+        host_stage_dir = '/tmp/smile-deploy.Xy98Zw'
+        host_tarball = f'{host_stage_dir}/bundle.tar.gz'
+        container_stage_dir = f'{deploy.RELEASES}/.stage-{stamp}'
+        container_tarball = f'{container_stage_dir}/bundle.tar.gz'
         host_commands = []
+        ex_commands = []
 
         mock_remote = MagicMock()
         mock_remote.ssh = MagicMock()
-        mock_remote.ssh.open_sftp.return_value = MagicMock()
+        mock_sftp = MagicMock()
+        mock_remote.ssh.open_sftp.return_value = mock_sftp
 
         def fake_host(cmd, timeout=300, label=None, check=True):
             host_commands.append((cmd, label))
+            if 'mktemp -d /tmp/smile-deploy.XXXXXX' in cmd:
+                return 0, f'{host_stage_dir}\n', ''
             return 0, '', ''
 
         def fake_ex(script, timeout=300, label=None, check=True):
+            ex_commands.append((script, label))
             if label and 'extract' in label:
                 raise deploy.DeployError('3. extract bundle failed (exit 1)')
             return 0, '0\n', ''
@@ -230,16 +293,59 @@ class TestDeployHardening(unittest.TestCase):
         ):
             deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
+        cmds = [cmd for cmd, _ in host_commands]
+        expected_stage_create = (
+            f'pct exec {deploy.CID} -- install -d -m 0700 -o root -g root {container_stage_dir}'
+        )
+        expected_pct_push = f'pct push {deploy.CID} {host_tarball} {container_tarball}'
+        expected_container_stage_cleanup = f'pct exec {deploy.CID} -- rm -rf {container_stage_dir}'
         expected_container_cleanup = (
             f'pct exec {deploy.CID} -- rm -rf {deploy.RELEASES}/.incoming-{stamp}'
         )
         bare_host_cleanup = f'rm -rf {deploy.RELEASES}/.incoming-{stamp}'
-        cmds = [cmd for cmd, _ in host_commands]
+
+        self.assertIn(expected_stage_create, cmds)
+        self.assertIn(expected_pct_push, cmds)
+        self.assertLess(
+            cmds.index(expected_stage_create),
+            cmds.index(expected_pct_push),
+            '0700 container staging dir must be created before pct push',
+        )
+        self.assertIn(expected_container_stage_cleanup, cmds)
         self.assertIn(expected_container_cleanup, cmds)
         self.assertNotIn(bare_host_cleanup, cmds)
-        self.assertIn(f'pct exec {deploy.CID} -- rm -f /tmp/smile_update-{stamp}.tar.gz', cmds)
-        self.assertIn(f'rm -f /tmp/smile_update-{stamp}.tar.gz', cmds)
+        self.assertIn(f'rm -rf -- {host_stage_dir}', cmds)
         self.assertIn(f'rmdir {deploy.RELEASES}/.deploy.lock', cmds)
+        self.assertFalse(any('/tmp/smile_update-' in cmd for cmd in cmds))
+        self.assertFalse(any('/tmp/smile_update-' in script for script, _ in ex_commands))
+
+    def test_deploy_skips_host_stage_cleanup_when_failing_before_mktemp(self):
+        stamp = '20261209-120005'
+        fake_sha = 'd' * 64
+        host_commands = []
+
+        mock_remote = MagicMock()
+        mock_remote.ssh = MagicMock()
+
+        def fake_host(cmd, timeout=300, label=None, check=True):
+            host_commands.append((cmd, label))
+            if '.deploy.lock' in cmd:
+                return 1, '', 'File exists'
+            return 0, '', ''
+
+        mock_remote.host.side_effect = fake_host
+        mock_remote.ex.return_value = (0, '', '')
+
+        with (
+            patch.object(deploy, 'Remote', return_value=mock_remote),
+            self.assertRaises(deploy.DeployError),
+        ):
+            deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
+
+        cmds = [cmd for cmd, _ in host_commands]
+        self.assertFalse(any('/tmp/smile-deploy.' in cmd for cmd in cmds))
+        self.assertFalse(any(f'{deploy.RELEASES}/.stage-{stamp}' in cmd for cmd in cmds))
+        self.assertFalse(any('/tmp/smile_update-' in cmd for cmd in cmds))
 
 
 if __name__ == '__main__':
