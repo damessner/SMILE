@@ -1,9 +1,104 @@
-import React from 'react';
+import type React from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { AlertCircle, CheckCircle2, Lock, X } from 'lucide-react';
 import type { ConflictEvent } from '../../hooks/useLiveSync';
 import type { GridLockTone } from './lockState';
 import type { SubmitNotice } from './types';
 import { IconButton, StatusBanner } from '../ui';
+import { hasOpenDialog } from '../ui/dialogStack';
+
+/** Vertical clearance (1rem) below floating top-anchored grid banners. */
+const GRID_BANNER_GAP_PX = 16;
+
+/** Active measured heights (px) for mounted floating grid banners. */
+const activeGridBannerOffsets = new Map<symbol, number>();
+
+function syncGridBannerOffset(): void {
+  if (typeof document === 'undefined') return;
+  let maxOffset = 0;
+  for (const offset of activeGridBannerOffsets.values()) {
+    if (offset > maxOffset) maxOffset = offset;
+  }
+  document.documentElement.style.setProperty(
+    '--grid-banner-offset',
+    maxOffset > 0 ? `${maxOffset}px` : '0px',
+  );
+}
+
+/**
+ * Publishes a mounted floating grid banner's live height into
+ * `--grid-banner-offset` (WCAG 2.2 SC 2.4.11 / Technique C43) and dismisses
+ * the banner on `Escape` without moving keyboard focus when no modal dialog
+ * is open.
+ */
+function useGridBannerOverlay(
+  bannerRef: React.RefObject<HTMLElement | null>,
+  onDismiss: () => void,
+): void {
+  const onDismissRef = useRef(onDismiss);
+  onDismissRef.current = onDismiss;
+
+  useLayoutEffect(() => {
+    if (typeof document === 'undefined') return;
+    const el = bannerRef.current;
+    if (!el) return;
+
+    const token = Symbol('grid-banner');
+
+    const updateOffset = () => {
+      const computed =
+        typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
+          ? window.getComputedStyle(el)
+          : null;
+      if (computed?.position === 'static') {
+        activeGridBannerOffsets.set(token, 0);
+        syncGridBannerOffset();
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      const height = Math.ceil(rect.height || el.offsetHeight || 0);
+      activeGridBannerOffsets.set(token, height + GRID_BANNER_GAP_PX);
+      syncGridBannerOffset();
+    };
+
+    updateOffset();
+
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(updateOffset);
+      observer.observe(el);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('resize', updateOffset);
+    }
+
+    return () => {
+      observer?.disconnect();
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('resize', updateOffset);
+      }
+      activeGridBannerOffsets.delete(token);
+      syncGridBannerOffset();
+    };
+  }, [bannerRef]);
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (event.defaultPrevented || event.isComposing) return;
+      if (hasOpenDialog()) return;
+      event.preventDefault();
+      onDismissRef.current();
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, []);
+}
 
 interface SubmitToastBannerProps {
   notice: SubmitNotice;
@@ -11,8 +106,12 @@ interface SubmitToastBannerProps {
 }
 
 export const SubmitToastBanner: React.FC<SubmitToastBannerProps> = ({ notice, onDismiss }) => {
+  const bannerRef = useRef<HTMLDivElement>(null);
+  useGridBannerOverlay(bannerRef, onDismiss);
+
   return (
     <div
+      ref={bannerRef}
       role="status"
       aria-live="polite"
       className="fixed top-20 left-1/2 -translate-x-1/2 z-50 flex items-center gap-3 px-4 py-3 rounded-2xl bg-surface-1/95 border border-emerald-500/50 shadow-2xl backdrop-blur-md text-on-surface text-sm animate-fade-in fade-in slide-in-from-top-4 duration-300"
@@ -64,8 +163,12 @@ interface ConflictBannerProps {
 }
 
 export const ConflictBanner: React.FC<ConflictBannerProps> = ({ conflict, onClear }) => {
+  const bannerRef = useRef<HTMLElement>(null);
+  useGridBannerOverlay(bannerRef, onClear);
+
   return (
     <StatusBanner
+      ref={bannerRef}
       tone="warning"
       liveMode="assertive"
       icon={<AlertCircle className="w-5 h-5" />}

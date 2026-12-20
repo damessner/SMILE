@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FilterList
@@ -71,6 +72,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
@@ -78,11 +80,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import at.ac.mstelfs.smile.data.AbsenceEvaluator
+import at.ac.mstelfs.smile.data.ActivePupilAbsence
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.AssessmentRank
 import at.ac.mstelfs.smile.data.BehaviorStageInfo
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.BulkCardTarget
+import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.PupilBehaviorActionItem
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
@@ -100,6 +105,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
@@ -123,6 +129,18 @@ fun cardColor(type: String): Color = when (type) {
     "yellow" -> Yellow
     "red" -> Red
     else -> Cyan
+}
+
+fun timeoutStatusLabel(item: TimeoutIncident): String = when {
+    item.isNoShow -> "Nicht erschienen"
+    item.status == "active" -> "Aktiv"
+    else -> "Erledigt"
+}
+
+fun timeoutStatusColor(item: TimeoutIncident): Color = when {
+    item.isNoShow -> Red
+    item.status == "active" -> Orange
+    else -> Green
 }
 
 fun cardLabel(type: String): String = when (type) {
@@ -197,7 +215,7 @@ fun SchulalltagScreen(
     val pupils = uiState.pupils
     val classCards = uiState.classCards
     val classTimeouts = uiState.classTimeouts
-    var behaviorTags by remember { mutableStateOf<List<BehaviorTag>>(emptyList()) }
+    val behaviorTags = uiState.behaviorTags
     val timetable = uiState.timetable
     val searchQuery = uiState.searchQuery
     val selectedRankFilter = uiState.selectedRankFilter
@@ -213,6 +231,9 @@ fun SchulalltagScreen(
     // Multi-select & bulk card state
     var isSelectionMode by remember { mutableStateOf(false) }
     var selectedPupilIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var wholeClassSelectionActive by remember { mutableStateOf(false) }
+    var hideAbsent by remember { mutableStateOf(false) }
+    var absenceClockTick by remember { mutableIntStateOf(0) }
     var pendingBulkCardKind by remember { mutableStateOf<BulkCardKind?>(null) }
     var undoBatch by remember { mutableStateOf<BulkUndoBatch?>(null) }
     var undoDismissJob by remember { mutableStateOf<Job?>(null) }
@@ -221,6 +242,7 @@ fun SchulalltagScreen(
     fun exitSelectionMode() {
         isSelectionMode = false
         selectedPupilIds = emptySet()
+        wholeClassSelectionActive = false
     }
 
     fun togglePupilSelection(pupilId: Int) {
@@ -248,11 +270,30 @@ fun SchulalltagScreen(
     val displayedSubjectCode: String? =
         timetable?.currentLesson?.takeIf { it.classId == selectedClassId }?.subjectCode
 
-    val filteredPupils = pupils.filter { p ->
+    val activeAbsenceByPupilId = remember(uiState.absences, absenceClockTick) {
+        AbsenceEvaluator.buildActiveAbsenceMap(uiState.absences, LocalDateTime.now())
+    }
+
+    val baseFilteredPupils = pupils.filter { p ->
         val matchesSearch = searchQuery.isEmpty() || p.fullName.contains(searchQuery, ignoreCase = true)
         val matchesRank = selectedRankFilter == null || p.effectiveRank(displayedSubjectCode) == selectedRankFilter
         matchesSearch && matchesRank
     }
+
+    val absentPupilCount = baseFilteredPupils.count { it.id in activeAbsenceByPupilId }
+    val filteredPupils = if (hideAbsent) {
+        baseFilteredPupils.filterNot { it.id in activeAbsenceByPupilId }
+    } else {
+        baseFilteredPupils
+    }
+
+    val selectedAbsentCount = pupils.count { it.id in selectedPupilIds && it.id in activeAbsenceByPupilId }
+    val skippedAbsentIds = AbsenceEvaluator.computeSkippedAbsentIds(
+        baseFilteredPupilIds = baseFilteredPupils.map { it.id },
+        activeAbsenceIds = activeAbsenceByPupilId.keys,
+        selectedIds = selectedPupilIds,
+        wholeClassSelectionActive = wholeClassSelectionActive,
+    )
 
     suspend fun triggerRefresh() {
         isRefreshing = true
@@ -271,14 +312,20 @@ fun SchulalltagScreen(
 
     LaunchedEffect(viewModel) {
         viewModel.ensureInitialLoaded()
-        try {
-            behaviorTags = api.getBehaviorTags()
-        } catch (_: Exception) { }
     }
     LaunchedEffect(selectedClassId) {
-        // Switching classes always clears active multi-select so teachers never
-        // issue cards to an unintended class.
+        // Switching classes always clears active multi-select and hide-absent toggle
+        // so teachers never issue cards to an unintended class or keep stale filters.
         exitSelectionMode()
+        hideAbsent = false
+    }
+    LaunchedEffect(uiState.absences) {
+        if (uiState.absences.isEmpty()) return@LaunchedEffect
+        while (isActive) {
+            delay(60_000)
+            if (!isActive) break
+            absenceClockTick++
+        }
     }
     LaunchedEffect(refreshTrigger) {
         if (refreshTrigger != lastHandledRefresh) {
@@ -289,13 +336,6 @@ fun SchulalltagScreen(
     LaunchedEffect(outboxSnapshot.lastFlushedAt) {
         if (outboxSnapshot.lastFlushedAt > 0L && selectedClassId != null) {
             viewModel.loadClassDetails(selectedClassId)
-        }
-    }
-    LaunchedEffect(viewModel) {
-        while (isActive) {
-            delay(30_000)
-            if (!isActive) break
-            viewModel.refreshFromServer()
         }
     }
 
@@ -404,6 +444,21 @@ fun SchulalltagScreen(
                             Haptics.run { view.impact() }
                             viewModel.toggleRankFilter(AssessmentRank.Lehrling)
                         }
+                        if (absentPupilCount > 0) {
+                            HideAbsentChip(
+                                absentCount = absentPupilCount,
+                                hideAbsent = hideAbsent,
+                                onClick = {
+                                    Haptics.run { view.impact() }
+                                    hideAbsent = !hideAbsent
+                                },
+                            )
+                        } else if (
+                            uiState.absencesStatus == ClassAbsencesStatus.Disconnected ||
+                            uiState.absencesStatus == ClassAbsencesStatus.Unavailable
+                        ) {
+                            AbsencesUnavailableChip()
+                        }
                     }
 
                     if (!isReadOnly && pupils.isNotEmpty()) {
@@ -489,7 +544,12 @@ fun SchulalltagScreen(
                         start = 12.dp,
                         end = 12.dp,
                         top = 12.dp,
-                        bottom = if (isSelectionMode) 140.dp else if (undoBatch != null) 88.dp else 16.dp,
+                        bottom = when {
+                            isSelectionMode && (skippedAbsentIds.isNotEmpty() || selectedAbsentCount > 0) -> 184.dp
+                            isSelectionMode -> 140.dp
+                            undoBatch != null -> 88.dp
+                            else -> 16.dp
+                        },
                     ),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -504,7 +564,11 @@ fun SchulalltagScreen(
                             )
                             Spacer(Modifier.weight(1f))
                             if (isSelectionMode) {
-                                val selectableIds = filteredPupils.take(MAX_BULK_SELECTION).map { it.id }
+                                val selectableIds = AbsenceEvaluator.selectWholeClassPresentIds(
+                                    filteredPupilIds = filteredPupils.map { it.id },
+                                    activeAbsenceIds = activeAbsenceByPupilId.keys,
+                                    maxBulkSelection = MAX_BULK_SELECTION,
+                                )
                                 val allSelected = selectableIds.isNotEmpty() && selectableIds.all { it in selectedPupilIds }
                                 Text(
                                     if (allSelected) "Auswahl leeren" else "Alle auswählen",
@@ -513,7 +577,13 @@ fun SchulalltagScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.clickable {
                                         Haptics.run { view.impact() }
-                                        selectedPupilIds = if (allSelected) emptySet() else selectableIds.toSet()
+                                        if (allSelected) {
+                                            selectedPupilIds = emptySet()
+                                            wholeClassSelectionActive = false
+                                        } else {
+                                            selectedPupilIds = selectableIds.toSet()
+                                            wholeClassSelectionActive = true
+                                        }
                                     },
                                 )
                             } else {
@@ -525,8 +595,8 @@ fun SchulalltagScreen(
                         PupilRow(
                             pupil = pupil,
                             subjectCode = displayedSubjectCode,
-                            cards = classCards,
-                            timeouts = classTimeouts,
+                            summary = uiState.pupilRowSummaries[pupil.id] ?: PupilRowSummary.EMPTY,
+                            activeAbsence = activeAbsenceByPupilId[pupil.id],
                             isReadOnly = isReadOnly,
                             isSelectionMode = isSelectionMode,
                             isSelected = pupil.id in selectedPupilIds,
@@ -544,9 +614,23 @@ fun SchulalltagScreen(
         if (isSelectionMode) {
             BulkActionBar(
                 selectedCount = selectedPupilIds.size,
+                skippedAbsentCount = skippedAbsentIds.size,
+                selectedAbsentCount = selectedAbsentCount,
+                onIncludeAbsent = {
+                    Haptics.run { view.impact() }
+                    selectedPupilIds = AbsenceEvaluator.includeAbsentIds(
+                        currentSelected = selectedPupilIds,
+                        skippedAbsentIds = skippedAbsentIds,
+                        maxBulkSelection = MAX_BULK_SELECTION,
+                    )
+                    if (hideAbsent) {
+                        hideAbsent = false
+                    }
+                },
                 onClearSelection = {
                     Haptics.run { view.impact() }
                     selectedPupilIds = emptySet()
+                    wholeClassSelectionActive = false
                 },
                 onCancel = {
                     Haptics.run { view.impact() }
@@ -674,7 +758,7 @@ fun SchulalltagScreen(
                     if (!isReadOnly) {
                         scope.launch {
                             try {
-                                api.revokeCard(cardId)
+                                api.revokeCard(cardId, pupilName = pupil.fullName)
                                 Haptics.run { view.notify(true) }
                                 historyPupil = null
                                 selectedClassId?.let { viewModel.loadClassDetails(it) }
@@ -689,7 +773,7 @@ fun SchulalltagScreen(
                     if (!isReadOnly) {
                         scope.launch {
                             try {
-                                api.deleteTimeout(timeoutId)
+                                api.deleteTimeout(timeoutId, pupilName = pupil.fullName)
                                 Haptics.run { view.notify(true) }
                                 selectedClassId?.let { viewModel.loadClassDetails(it) }
                             } catch (e: Exception) {
@@ -731,14 +815,79 @@ private fun RankChip(
     }
 }
 
+@Composable
+private fun HideAbsentChip(
+    absentCount: Int,
+    hideAbsent: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                if (hideAbsent) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                CircleShape,
+            )
+            .border(
+                width = 1.dp,
+                color = if (hideAbsent) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.22f),
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 11.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            Icons.Default.EventBusy,
+            contentDescription = null,
+            tint = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.size(14.dp),
+        )
+        Text(
+            "$absentCount abwesend · ${if (hideAbsent) "Anzeigen" else "Ausblenden"}",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.78f),
+        )
+    }
+}
+
+@Composable
+private fun AbsencesUnavailableChip() {
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(Color.White.copy(alpha = 0.05f), CircleShape)
+            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(
+            Icons.Default.EventBusy,
+            contentDescription = null,
+            tint = Color.White.copy(alpha = 0.5f),
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            "Abwesenheiten nicht verfügbar",
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = Color.White.copy(alpha = 0.58f),
+        )
+    }
+}
+
 // MARK: - Pupil row
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PupilRow(
     pupil: PupilWithData,
     subjectCode: String?,
-    cards: List<ClassCardItem>,
-    timeouts: List<TimeoutIncident>,
+    summary: PupilRowSummary,
+    activeAbsence: ActivePupilAbsence?,
     isReadOnly: Boolean,
     isSelectionMode: Boolean,
     isSelected: Boolean,
@@ -748,12 +897,9 @@ private fun PupilRow(
 ) {
     val view = LocalView.current
     val rank = pupil.effectiveRank(subjectCode)
-    val greenCount = cards.count { it.pupilId == pupil.id && it.cardType == "green" }
-    val yellowCount = cards.count { it.pupilId == pupil.id && it.cardType == "yellow" }
-    val redCount = cards.count { it.pupilId == pupil.id && it.cardType == "red" }
-    val timeoutCount = timeouts.count { it.pupilId == pupil.id && !it.isCooldown }
-    val cooldownCount = timeouts.count { it.pupilId == pupil.id && it.isCooldown }
-    val activeIncident = timeouts.firstOrNull { it.pupilId == pupil.id && it.status == "active" }
+    val activeIncident = summary.activeIncident
+    val isAbsent = activeAbsence != null
+    val shouldDim = isAbsent && !(isSelectionMode && isSelected)
 
     val rowBackground = if (isSelectionMode && isSelected) {
         Color(0xFF4D8EFF).copy(alpha = 0.14f)
@@ -771,6 +917,7 @@ private fun PupilRow(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .alpha(if (shouldDim) 0.6f else 1f)
             .clip(RoundedCornerShape(14.dp))
             .background(rowBackground, RoundedCornerShape(14.dp))
             .then(if (rowBorder != null) Modifier.border(rowBorder, RoundedCornerShape(14.dp)) else Modifier)
@@ -812,10 +959,35 @@ private fun PupilRow(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Box(modifier = Modifier.width(5.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(rankColor(rank)))
-                Column {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(pupil.fullName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Text(rank.value, color = rankColor(rank), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                        activeAbsence?.let { absence ->
+                            Row(
+                                modifier = Modifier
+                                    .background(Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    Icons.Default.EventBusy,
+                                    contentDescription = null,
+                                    tint = Color.White.copy(alpha = 0.78f),
+                                    modifier = Modifier.size(11.dp),
+                                )
+                                Text(
+                                    absence.pillLabel,
+                                    color = Color.White.copy(alpha = 0.82f),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
                         activeIncident?.let { active ->
                             Text(
                                 if (active.isCooldown) "❄️ Im Cool-Down" else "⏱️ Im Time-Out",
@@ -830,7 +1002,13 @@ private fun PupilRow(
                     }
                 }
             }
-            CountersBlock(greenCount, yellowCount, redCount, timeoutCount, cooldownCount)
+            CountersBlock(
+                summary.greenCount,
+                summary.yellowCount,
+                summary.redCount,
+                summary.timeoutCount,
+                summary.cooldownCount,
+            )
         }
         if (!isSelectionMode) {
             Row(
@@ -859,6 +1037,9 @@ private fun PupilRow(
 @Composable
 private fun BulkActionBar(
     selectedCount: Int,
+    skippedAbsentCount: Int,
+    selectedAbsentCount: Int,
+    onIncludeAbsent: () -> Unit,
     onClearSelection: () -> Unit,
     onCancel: () -> Unit,
     onIssueBulk: (BulkCardKind) -> Unit,
@@ -901,6 +1082,65 @@ private fun BulkActionBar(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable(onClick = onCancel),
             )
+        }
+        if (skippedAbsentCount > 0) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    if (skippedAbsentCount == 1) {
+                        "1 abwesend übersprungen"
+                    } else {
+                        "$skippedAbsentCount abwesende übersprungen"
+                    },
+                    color = Color.White.copy(alpha = 0.78f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(Color.White.copy(alpha = 0.10f), CircleShape)
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+                Text(
+                    "Abwesende einschließen",
+                    color = Color(0xFF60A5FA),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onIncludeAbsent)
+                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                )
+            }
+        }
+        if (selectedAbsentCount > 0) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFFF59E0B).copy(alpha = 0.16f), RoundedCornerShape(10.dp))
+                    .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    Icons.Default.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFFBBF24),
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    if (selectedAbsentCount == 1) {
+                        "1 abwesende*r Schüler*in eingeschlossen"
+                    } else {
+                        "$selectedAbsentCount abwesende Schüler*innen eingeschlossen"
+                    },
+                    color = Color(0xFFFBBF24),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
         }
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1245,20 +1485,21 @@ private fun ActionConfirmContent(
                 val periodVal = if (isRetroactive) retroactivePeriod else null
                 when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal)
+                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.Timeout -> {
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
                             tagId = selectedTagId,
+                            pupilName = action.pupil.fullName,
                         )
                     }
                     PendingPupilAction.ActionKind.Cooldown ->
-                        api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId)
+                        api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId, pupilName = action.pupil.fullName)
                 }
                 Haptics.run { view.notify(true) }
                 onSuccess()
@@ -2518,11 +2759,19 @@ private fun PupilHistoryContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
+                                    val statusColor = timeoutStatusColor(item)
+                                    val statusLabel = timeoutStatusLabel(item)
                                     Text(
-                                        if (item.status == "active") "Aktiv" else "Erledigt",
-                                        color = if (item.status == "active") Orange else Green,
+                                        statusLabel,
+                                        color = if (item.isNoShow) Color(0xFFFFB4AB) else statusColor,
                                         fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.background((if (item.status == "active") Orange else Green).copy(alpha = 0.2f), CircleShape).padding(horizontal = 6.dp, vertical = 2.dp),
+                                        modifier = Modifier
+                                            .background(
+                                                if (item.isNoShow) Color(0xFF93000A).copy(alpha = 0.72f)
+                                                else statusColor.copy(alpha = 0.2f),
+                                                CircleShape,
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
                                     )
                                     if (!isReadOnly) {
                                         IconButton(
@@ -2544,6 +2793,13 @@ private fun PupilHistoryContent(
                             }
                             if (item.taskAssignment.isNotEmpty() && item.taskAssignment != item.tagLabel) {
                                 Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            }
+                            if (!item.resolutionNote.isNullOrBlank()) {
+                                Text(
+                                    "Notiz: ${item.resolutionNote}",
+                                    color = if (item.isNoShow) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp,
+                                )
                             }
                             Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
                         }

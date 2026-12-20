@@ -10,7 +10,8 @@
 # 3. DB_PASS is evaluated inside the container (succeeding when unset on host)
 #    and passed to psql over stdin rather than sudo/psql -c argv.
 # 4. Dump retention on pg_restore failure preserves mode 0600, and CT 115
-#    source tarball fallback still works when git clone fails without a token.
+#    source archive fallback streams over stdio without /tmp tarballs or
+#    pct pull/push, and aborts + cleans up if CT 115 tar fails.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -32,7 +33,10 @@ check() {
 }
 contains() { echo "$2" | grep -qF -- "$3" && echo yes || echo no; }
 
-mkdir -p "$SANDBOX/bin" "$SANDBOX/state" "$SANDBOX/opt"
+mkdir -p "$SANDBOX/bin" "$SANDBOX/state" "$SANDBOX/opt" "$SANDBOX/ct115_src/node_modules"
+printf 'SMILE_FROM_CT115\n' > "$SANDBOX/ct115_src/hello.txt"
+printf 'SECRET_ENV=1\n' > "$SANDBOX/ct115_src/.env"
+printf 'console.log("excluded");\n' > "$SANDBOX/ct115_src/node_modules/excluded.js"
 
 cat >"$SANDBOX/bin/clear" <<'STUB'
 #!/usr/bin/env bash
@@ -153,8 +157,35 @@ case "$cmd" in
     [ "${1:-}" = "--" ] && shift
     sub="${1:-}"
     case "$sub" in
-      ping|curl|test|systemctl|rm|tar)
+      ping|curl|test|systemctl)
         exit 0
+        ;;
+      rm)
+        if [[ "$*" == *"/opt/smile-releases/"* ]]; then
+          rewritten_args=()
+          for arg in "$@"; do
+            case "$arg" in
+              /opt/smile-releases/*)
+                rewritten_args+=("${arg//\/opt\/smile-releases/$SANDBOX_OPT\/smile-releases}")
+                ;;
+              *)
+                rewritten_args+=("$arg")
+                ;;
+            esac
+          done
+          exec "${rewritten_args[@]}"
+        fi
+        exit 0
+        ;;
+      tar)
+        if [ "${CT115_TAR_RC:-0}" -ne 0 ]; then
+          exit "$CT115_TAR_RC"
+        fi
+        rewritten_args=()
+        for arg in "$@"; do
+          rewritten_args+=("${arg//\/opt\/smile/$SANDBOX_CT115_SRC}")
+        done
+        exec "${rewritten_args[@]}"
         ;;
       ip)
         echo "    inet 10.0.0.10/24 scope global eth0"
@@ -167,9 +198,9 @@ case "$cmd" in
         if [ "${2:-}" = "-c" ]; then
           script="$3"
           shift 3
-          # Execute step 8 (git clone) and step 9 (Postgres & .env) inside sandboxed paths
+          # Execute step 8 (git clone / CT 115 tar extract) and step 9 (Postgres & .env) inside sandboxed paths
           case "$script" in
-            *GIT_ASKPASS*|*"CREATE USER smile_user"*)
+            *GIT_ASKPASS*|*"CREATE USER smile_user"*|*"tar -xzf -"*)
               rewritten="${script//\/opt\/smile-releases/$SANDBOX_OPT\/smile-releases}"
               rewritten="${rewritten//\/opt\/smile-shared/$SANDBOX_OPT\/smile-shared}"
               exec bash -c "$rewritten" "$@"
@@ -195,6 +226,7 @@ STUB
 chmod +x "$SANDBOX/bin"/*
 
 export SANDBOX_OPT="$SANDBOX/opt"
+export SANDBOX_CT115_SRC="$SANDBOX/ct115_src"
 export PCT_ARGV_LOG="$SANDBOX/state/pct_argv.log"
 export SUDO_ARGV_LOG="$SANDBOX/state/sudo_argv.log"
 export PSQL_ARGV_LOG="$SANDBOX/state/psql_argv.log"
@@ -294,6 +326,32 @@ out="$(
 rc=$?
 check "install-lxc.sh exits 0 via CT 115 fallback" "0" "$rc"
 check "CT 115 tarball fallback invoked" "yes" "$(contains x "$out" "Cloning directly from CT 115")"
+check "no /tmp/smile_source.tar.gz in pct argv" "no" "$(contains x "$(cat "$PCT_ARGV_LOG")" "/tmp/smile_source.tar.gz")"
+check "no pct pull or pct push invoked" "no" "$(grep -Eq '^(pull|push) ' "$PCT_ARGV_LOG" && echo yes || echo no)"
+check "CT 115 tar streams to stdout" "yes" "$(contains x "$(cat "$PCT_ARGV_LOG")" "exec 115 -- tar -czf -")"
+EXTRACTED_REL="$(find "$SANDBOX/opt/smile-releases" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1 || true)"
+check "streamed archive extracted into release dir" "SMILE_FROM_CT115" "$([ -n "$EXTRACTED_REL" ] && [ -f "$EXTRACTED_REL/hello.txt" ] && cat "$EXTRACTED_REL/hello.txt" || echo missing)"
+check "excluded .env not extracted from CT 115" "no" "$([ -n "$EXTRACTED_REL" ] && [ -e "$EXTRACTED_REL/.env" ] && echo yes || echo no)"
+check "excluded node_modules not extracted from CT 115" "no" "$([ -n "$EXTRACTED_REL" ] && [ -e "$EXTRACTED_REL/node_modules" ] && echo yes || echo no)"
+
+echo ""
+echo "=== Test 4: CT 115 fallback fails and cleans up when CT 115 tar fails ==="
+reset_logs
+out="$(
+  umask 0022
+  unset DB_PASS
+  GITHUB_TOKEN="" \
+  PGRESTORE_RC=0 \
+  GIT_CLONE_RC=1 \
+  CT115_TAR_RC=1 \
+  PATH="$SANDBOX/bin:$PATH" \
+  bash "$REPO/scripts/install-lxc.sh" <<< $'99903\nsmile-test\n2\n2048\n16\nlocal-lvm\nvmbr0\nn' 2>&1
+)"
+rc=$?
+check "install-lxc.sh exits non-zero when CT 115 tar fails" "yes" "$([ "$rc" -ne 0 ] && echo yes || echo no)"
+check "failure message printed when CT 115 tar fails" "yes" "$(contains x "$out" "Could not clone SMILE")"
+LEFTOVER_REL="$(find "$SANDBOX/opt/smile-releases" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | head -n 1 || true)"
+check "partial release dir cleaned up on CT 115 tar failure" "" "$LEFTOVER_REL"
 
 echo ""
 echo "passed: $PASS   failed: $FAIL"
