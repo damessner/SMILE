@@ -10,7 +10,9 @@ Key Isolation Architecture:
   - Storage: /var/backups/smile-independent/ on Proxmox host receives synced off-host encrypted archives.
 """
 import base64
+import binascii
 import os
+import re
 import sys
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -25,6 +27,19 @@ from ssh_utils import (
 
 config = load_proxmox_config()
 CID = config.container_id
+
+_STRICT_BASE64_RE = re.compile(r'[A-Za-z0-9+/=]+', re.ASCII)
+
+
+def _validate_base64_payload(payload: str) -> str:
+    """Validate that ``payload`` is a non-empty, strictly valid base64 string."""
+    if _STRICT_BASE64_RE.fullmatch(payload) is None:
+        raise ValueError("Invalid base64 output from LXC encryption check")
+    try:
+        base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Invalid base64 output from LXC encryption check") from exc
+    return payload
 
 def run_host(client, cmd):
     rc, raw_out, raw_err = exec_ssh_command(client, cmd, timeout=30)
@@ -87,15 +102,16 @@ def main():
 
         # Step 4: Verify roundtrip encryption between LXC (public key) and Proxmox Host (private key)
         print("Verifying asymmetric encryption roundtrip across host boundary...")
-        test_enc = """
-        echo "Boundary security check payload" | openssl cms -encrypt -aes-256-cbc -binary -out /tmp/test_boundary.enc /etc/smile/independent_backup.cert.pem
-        cat /tmp/test_boundary.enc
-        rm -f /tmp/test_boundary.enc
+        test_enc = r"""
+        set -euo pipefail
+        echo "Boundary security check payload" | openssl cms -encrypt -aes-256-cbc -binary /etc/smile/independent_backup.cert.pem | base64 | tr -d '\n'
         """
-        enc_output = run_lxc(client, test_enc, container_id=active_config.container_id)
-        enc_b64 = base64.b64encode(enc_output.encode()).decode()
+        enc_b64 = _validate_base64_payload(
+            run_lxc(client, test_enc, container_id=active_config.container_id)
+        )
 
         decrypt_test_host = f"""
+        set -euo pipefail
         echo "{enc_b64}" | base64 -d | openssl cms -decrypt -inkey /etc/smile-security/independent_backup_private.key
         """
         decrypted = run_host(client, decrypt_test_host)

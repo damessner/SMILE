@@ -1,4 +1,5 @@
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -8,6 +9,7 @@ import unittest
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 SCRIPT_PATH = os.path.join(SCRIPTS_DIR, "setup_m365_rclone.py")
+GDRIVE_SH_PATH = os.path.join(SCRIPTS_DIR, "setup-gdrive-backup.sh")
 
 sys.path.insert(0, SCRIPTS_DIR)
 import setup_m365_rclone
@@ -175,6 +177,173 @@ class TestSetupM365RcloneSecurity(unittest.TestCase):
             check=False,
         )
         self.assertEqual(res.returncode, 0)
+
+
+class TestSetupScriptsConfigPermissions(unittest.TestCase):
+    def _write_executable(self, path, content):
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(content)
+        os.chmod(path, 0o755)
+
+    def _setup_stub_bin(self, run_dir):
+        bin_dir = os.path.join(run_dir, "bin")
+        os.makedirs(bin_dir, exist_ok=True)
+
+        real_chmod = shutil.which("chmod")
+        self.assertIsNotNone(real_chmod, "chmod binary not found in PATH")
+
+        chmod_log = os.path.join(run_dir, "chmod.log")
+        self._write_executable(
+            os.path.join(bin_dir, "chmod"),
+            "#!/usr/bin/env bash\n"
+            "set -euo pipefail\n"
+            'target="${@: -1}"\n'
+            'if [ -e "$target" ]; then\n'
+            '  mode="$(stat -c \'%a\' "$target")"\n'
+            '  printf \'%s %s\\n\' "$mode" "$target" >>"$VERIFY_CHMOD_LOG"\n'
+            "fi\n"
+            f'exec "{real_chmod}" "$@"\n',
+        )
+
+        self._write_executable(
+            os.path.join(bin_dir, "rclone"),
+            "#!/usr/bin/env bash\n"
+            'case "${1:-}" in\n'
+            "  version)\n"
+            '    echo "rclone v1.53.3"\n'
+            "    exit 0\n"
+            "    ;;\n"
+            "  listremotes)\n"
+            '    echo "gdrive:"\n'
+            "    exit 0\n"
+            "    ;;\n"
+            "  lsd)\n"
+            "    exit 0\n"
+            "    ;;\n"
+            "  obscure)\n"
+            "    cat >/dev/null\n"
+            '    echo "obscured-secret-value"\n'
+            "    exit 0\n"
+            "    ;;\n"
+            "  copy)\n"
+            "    exit 1\n"
+            "    ;;\n"
+            "esac\n"
+            "exit 1\n",
+        )
+
+        self._write_executable(
+            os.path.join(bin_dir, "pg_dump"),
+            "#!/usr/bin/env bash\nexit 0\n",
+        )
+
+        return bin_dir, chmod_log
+
+    def _run_under_umask_0022(self, cmd, env, stdin_text=None):
+        old_umask = os.umask(0o022)
+        try:
+            return subprocess.run(
+                cmd,
+                env=env,
+                input=stdin_text,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        finally:
+            os.umask(old_umask)
+
+    def test_setup_gdrive_sh_creates_config_atomically_0600(self):
+        with tempfile.TemporaryDirectory() as run_dir:
+            bin_dir, chmod_log = self._setup_stub_bin(run_dir)
+            config_dir = os.path.join(run_dir, "nested", "rclone")
+            config_path = os.path.join(config_dir, "rclone.conf")
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["RCLONE_CONFIG"] = config_path
+            env["VERIFY_CHMOD_LOG"] = chmod_log
+
+            self._run_under_umask_0022(
+                ["bash", GDRIVE_SH_PATH, "gdrive"],
+                env=env,
+            )
+
+            with open(chmod_log, encoding="utf-8") as f:
+                logged_modes = [line.split()[0] for line in f if line.strip()]
+            self.assertGreaterEqual(len(logged_modes), 2)
+            self.assertEqual(logged_modes[0], "600")
+            self.assertEqual(logged_modes[1], "600")
+
+            self.assertEqual(stat.S_IMODE(os.stat(config_dir).st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE(os.stat(config_path).st_mode), 0o600)
+
+            with open(config_path, encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("[gdrive-crypt]", content)
+            self.assertIn("password = obscured-secret-value", content)
+
+    def test_setup_gdrive_sh_preserves_existing_remotes_and_tightens_mode(self):
+        with tempfile.TemporaryDirectory() as run_dir:
+            bin_dir, chmod_log = self._setup_stub_bin(run_dir)
+            config_path = os.path.join(run_dir, "rclone.conf")
+            with open(config_path, "w", encoding="utf-8") as f:
+                f.write("[gdrive]\ntype = drive\ntoken = keep-me\n")
+            os.chmod(config_path, 0o644)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["RCLONE_CONFIG"] = config_path
+            env["VERIFY_CHMOD_LOG"] = chmod_log
+
+            self._run_under_umask_0022(
+                ["bash", GDRIVE_SH_PATH, "gdrive"],
+                env=env,
+            )
+
+            self.assertEqual(stat.S_IMODE(os.stat(config_path).st_mode), 0o600)
+            with open(config_path, encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("[gdrive]\ntype = drive\ntoken = keep-me\n", content)
+            self.assertIn("[gdrive-crypt]", content)
+
+    def test_setup_gdrive_sh_rejects_symlink_config(self):
+        with tempfile.TemporaryDirectory() as run_dir:
+            bin_dir, chmod_log = self._setup_stub_bin(run_dir)
+            target_path = os.path.join(run_dir, "target.conf")
+            with open(target_path, "w", encoding="utf-8") as f:
+                f.write("original\n")
+            os.chmod(target_path, 0o644)
+
+            symlink_path = os.path.join(run_dir, "rclone.conf")
+            os.symlink(target_path, symlink_path)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+            env["RCLONE_CONFIG"] = symlink_path
+            env["VERIFY_CHMOD_LOG"] = chmod_log
+
+            res = self._run_under_umask_0022(
+                ["bash", GDRIVE_SH_PATH, "gdrive"],
+                env=env,
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("symlink", res.stderr.lower())
+            with open(target_path, encoding="utf-8") as f:
+                self.assertEqual(f.read(), "original\n")
+            self.assertEqual(stat.S_IMODE(os.stat(target_path).st_mode), 0o644)
+
+            dangling_target = os.path.join(run_dir, "missing.conf")
+            dangling_link = os.path.join(run_dir, "dangling.conf")
+            os.symlink(dangling_target, dangling_link)
+            env["RCLONE_CONFIG"] = dangling_link
+            res_dangling = self._run_under_umask_0022(
+                ["bash", GDRIVE_SH_PATH, "gdrive"],
+                env=env,
+            )
+            self.assertNotEqual(res_dangling.returncode, 0)
+            self.assertIn("symlink", res_dangling.stderr.lower())
+            self.assertFalse(os.path.exists(dangling_target))
 
 
 if __name__ == "__main__":

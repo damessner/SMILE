@@ -1,6 +1,8 @@
 package at.ac.mstelfs.smile.ui
 
+import android.app.DatePickerDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,16 +22,22 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -57,8 +66,9 @@ import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,11 +79,16 @@ fun LernwerkstattScreen(
     refreshTrigger: Int = 0,
 ) {
     val view = LocalView.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val uiState by viewModel.uiState.collectAsState()
 
     val activeItems = uiState.activeItems
     val historyItems = uiState.historyItems
+    val historyTotal = uiState.historyTotal
+    val historyHasMore = uiState.historyHasMore
+    val isLoadingHistory = uiState.isLoadingHistory
+    val isLoadingMoreHistory = uiState.isLoadingMoreHistory
     val showHistory = uiState.showHistory
     val isLoading = uiState.isLoading
     var isRefreshing by remember { mutableStateOf(false) }
@@ -104,12 +119,14 @@ fun LernwerkstattScreen(
             triggerRefresh()
         }
     }
-    LaunchedEffect(viewModel) {
-        while (isActive) {
-            delay(30_000)
-            if (!isActive) break
-            viewModel.loadData()
+    var searchInitialized by remember { mutableStateOf(false) }
+    LaunchedEffect(uiState.historySearchQuery) {
+        if (!searchInitialized) {
+            searchInitialized = true
+            return@LaunchedEffect
         }
+        delay(250)
+        viewModel.reloadHistory()
     }
 
     val inTransitItems = activeItems.filter { !it.isArrived }
@@ -132,7 +149,7 @@ fun LernwerkstattScreen(
                 modifier = Modifier.weight(1f),
             ) { viewModel.setShowHistory(false) }
             SegmentButton(
-                text = "Verlauf (${historyItems.size})",
+                text = "Verlauf (${if (historyTotal > 0) historyTotal else historyItems.size})",
                 selected = showHistory,
                 modifier = Modifier.weight(1f),
             ) { viewModel.setShowHistory(true) }
@@ -165,6 +182,132 @@ fun LernwerkstattScreen(
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
+        } else {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SmileSurfaceCard)
+                    .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = uiState.historySearchQuery,
+                    onValueChange = { viewModel.updateHistorySearchQuery(it) },
+                    placeholder = { Text("Schüler*in suchen…", fontSize = 13.sp) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Default.Search,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    },
+                    trailingIcon = {
+                        if (uiState.historySearchQuery.isNotEmpty()) {
+                            IconButton(onClick = { viewModel.updateHistorySearchQuery("") }) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Suche leeren",
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    HistoryDatePreset.entries.forEach { preset ->
+                        FilterChip(
+                            selected = uiState.historyDatePreset == preset,
+                            onClick = {
+                                viewModel.selectHistoryDatePreset(preset)
+                                scope.launch { viewModel.reloadHistory() }
+                            },
+                            label = { Text(preset.label, fontSize = 12.sp) },
+                        )
+                    }
+                }
+
+                if (uiState.historyDatePreset == HistoryDatePreset.CUSTOM) {
+                    val displayFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
+                    fun formatIsoForDisplay(iso: String): String =
+                        runCatching { LocalDate.parse(iso).format(displayFormatter) }.getOrDefault(iso.ifBlank { "Datum" })
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                val current = runCatching { LocalDate.parse(uiState.historyCustomFrom) }
+                                    .getOrDefault(LocalDate.now().minusDays(30))
+                                DatePickerDialog(
+                                    context,
+                                    { _, y, m, d ->
+                                        val picked = LocalDate.of(y, m + 1, d).format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                        viewModel.updateCustomDateRange(picked, uiState.historyCustomTo)
+                                        scope.launch { viewModel.reloadHistory() }
+                                    },
+                                    current.year,
+                                    current.monthValue - 1,
+                                    current.dayOfMonth,
+                                ).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Von: ${formatIsoForDisplay(uiState.historyCustomFrom)}", fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val current = runCatching { LocalDate.parse(uiState.historyCustomTo) }
+                                    .getOrDefault(LocalDate.now())
+                                DatePickerDialog(
+                                    context,
+                                    { _, y, m, d ->
+                                        val picked = LocalDate.of(y, m + 1, d).format(DateTimeFormatter.ISO_LOCAL_DATE)
+                                        viewModel.updateCustomDateRange(uiState.historyCustomFrom, picked)
+                                        scope.launch { viewModel.reloadHistory() }
+                                    },
+                                    current.year,
+                                    current.monthValue - 1,
+                                    current.dayOfMonth,
+                                ).show()
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Bis: ${formatIsoForDisplay(uiState.historyCustomTo)}", fontSize = 12.sp)
+                        }
+                    }
+                }
+
+                uiState.historyDateError?.let { dateErr ->
+                    Text(
+                        text = dateErr,
+                        color = Color(0xFFF87171),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+
+                if (historyTotal > 0) {
+                    Text(
+                        text = "${historyItems.size} von $historyTotal Einträgen",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 12.sp,
+                    )
+                }
+            }
         }
 
         displayedError?.let { error ->
@@ -189,7 +332,7 @@ fun LernwerkstattScreen(
             onRefresh = { scope.launch { triggerRefresh() } },
             modifier = Modifier.weight(1f).fillMaxWidth(),
         ) {
-            if (isLoading && items.isEmpty()) {
+            if ((isLoading || (showHistory && isLoadingHistory)) && items.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator()
@@ -234,7 +377,11 @@ fun LernwerkstattScreen(
                                     scope.launch {
                                         actionError = null
                                         try {
-                                            api.checkInTimeout(item.id)
+                                            api.checkInTimeout(
+                                                item.id,
+                                                pupilName = item.pupilName,
+                                                className = item.className,
+                                            )
                                             Haptics.run { view.notify(true) }
                                             viewModel.loadData()
                                         } catch (e: Exception) {
@@ -260,6 +407,34 @@ fun LernwerkstattScreen(
                                 }
                             },
                         )
+                    }
+                    if (showHistory && historyHasMore) {
+                        item(key = "load-more-history") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { scope.launch { viewModel.loadMoreHistory() } },
+                                    enabled = !isLoadingMoreHistory && uiState.historyDateError == null,
+                                ) {
+                                    if (isLoadingMoreHistory) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Lade weitere…", fontSize = 13.sp)
+                                    } else {
+                                        val remaining = (historyTotal - historyItems.size).coerceAtLeast(1)
+                                        val nextBatch = remaining.coerceAtMost(LernwerkstattViewModel.PAGE_SIZE)
+                                        Text("Mehr laden ($nextBatch weitere)", fontSize = 13.sp)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -288,7 +463,11 @@ fun LernwerkstattScreen(
                         scope.launch {
                             resolveError = null
                             try {
-                                api.markTimeoutNoShow(item.id)
+                                api.markTimeoutNoShow(
+                                    item.id,
+                                    pupilName = item.pupilName,
+                                    className = item.className,
+                                )
                                 Haptics.run { view.notify(true) }
                                 noShowItem = null
                                 viewModel.loadData()
@@ -340,7 +519,12 @@ fun LernwerkstattScreen(
                         scope.launch {
                             resolveError = null
                             try {
-                                api.resolveTimeout(item.id, resolutionNote)
+                                api.resolveTimeout(
+                                    item.id,
+                                    resolutionNote,
+                                    pupilName = item.pupilName,
+                                    className = item.className,
+                                )
                                 Haptics.run { view.notify(true) }
                                 resolvingItem = null
                                 viewModel.loadData()

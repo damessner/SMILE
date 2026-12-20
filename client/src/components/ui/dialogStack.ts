@@ -166,3 +166,8 @@ export function isTopDialog(entry: DialogStackEntry | null): boolean {
   if (!entry || dialogStack.length === 0) return false;
   return dialogStack[dialogStack.length - 1] === entry;
 }
+
+/** Returns true when at least one portaled dialog is currently open on the stack. */
+export function hasOpenDialog(): boolean {
+  return dialogStack.length > 0;
+}

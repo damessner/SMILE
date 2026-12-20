@@ -16,9 +16,3 @@ export function isTabVisible(tab: AppTab): boolean {
   if (tabVisibilityOverride) return tabVisibilityOverride(tab);
   return !HIDDEN_TABS.includes(tab);
 }
-
-/** The pupil whose card drawer is open. */
-export interface CardDrawerTarget {
-  pupilId: number;
-  name: string;
-}
