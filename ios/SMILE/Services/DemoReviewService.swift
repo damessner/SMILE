@@ -576,58 +576,6 @@ final class DemoReviewService {
         )
     }
 
-    func getBehaviorOverview() -> BehaviorOverview {
-        let overviewPupils: [BehaviorOverviewPupil] = pupilSeeds.map { seed in
-            let cls = classes.first(where: { $0.id == seed.classId })
-            let pCards = cards.filter { $0.pupil_id == seed.id }
-            let pTos = timeouts.filter { $0.pupil_id == seed.id }
-            let active = pTos.first(where: { $0.status == "active" })
-            let g = pCards.filter { $0.card_type == "green" }.count
-            let y = pCards.filter { $0.card_type == "yellow" }.count
-            let r = pCards.filter { $0.card_type == "red" }.count
-            let cd = pCards.filter { $0.card_type == "cooldown" }.count + pTos.filter { $0.kind == "cooldown" }.count
-            let to = pTos.filter { $0.kind != "cooldown" }.count
-            let stage = computeStage(green: g, yellow: y, red: r, timeout: to)
-
-            return BehaviorOverviewPupil(
-                id: seed.id,
-                fullName: seed.fullName,
-                classId: seed.classId,
-                className: cls?.name ?? "3a",
-                grade: cls?.grade ?? 7,
-                rank: buildPupilWithData(seed).effectiveRank().rawValue,
-                stage: BehaviorOverviewStage(
-                    level: stage.currentStage,
-                    title: stage.stageInfo.title,
-                    type: stage.stageInfo.type,
-                    behaviorGrade: stage.behaviorGrade
-                ),
-                counts: BehaviorOverviewCounts(
-                    green: g,
-                    yellow: y,
-                    red: r,
-                    timeout: to,
-                    cooldown: cd
-                ),
-                activeIncident: active.map {
-                    BehaviorOverviewIncident(
-                        id: $0.id,
-                        kind: $0.kind ?? "timeout",
-                        sentAt: $0.sent_at,
-                        taskAssignment: $0.task_assignment
-                    )
-                },
-                canRecord: true
-            )
-        }
-
-        return BehaviorOverview(
-            schoolWide: true,
-            classes: classes.map { StatClassOption(id: $0.id, name: $0.name, grade: $0.grade ?? 7) },
-            pupils: overviewPupils
-        )
-    }
-
     func getPupilBehaviorProfile(pupilId: Int) -> PupilBehaviorProfile {
         let seed = pupilSeeds.first(where: { $0.id == pupilId }) ?? pupilSeeds[0]
         let cls = classes.first(where: { $0.id == seed.classId })

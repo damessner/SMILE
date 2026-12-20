@@ -240,56 +240,6 @@ data class ClassPupilsResponse(
     val isLockedByConference: Boolean? = null,
 )
 
-// MARK: - School-wide Behaviour Overview ("Alle Klassen")
-
-@Serializable
-data class BehaviorOverviewCounts(
-    val green: Int,
-    val yellow: Int,
-    val red: Int,
-    val timeout: Int,
-    val cooldown: Int,
-)
-
-@Serializable
-data class BehaviorOverviewStage(
-    val level: Int,
-    val title: String,
-    val type: String,
-    val behaviorGrade: String,
-)
-
-@Serializable
-data class BehaviorOverviewIncident(
-    val id: String,
-    val kind: String,
-    val sentAt: String,
-    val taskAssignment: String,
-) {
-    val isCooldown: Boolean get() = kind == "cooldown"
-}
-
-@Serializable
-data class BehaviorOverviewPupil(
-    val id: Int,
-    val fullName: String,
-    val classId: Int,
-    val className: String,
-    val grade: Int,
-    val rank: String? = null,
-    val stage: BehaviorOverviewStage? = null,
-    val counts: BehaviorOverviewCounts,
-    val activeIncident: BehaviorOverviewIncident? = null,
-    val canRecord: Boolean,
-)
-
-@Serializable
-data class BehaviorOverview(
-    val schoolWide: Boolean,
-    val classes: List<StatClassOption>,
-    val pupils: List<BehaviorOverviewPupil>,
-)
-
 // MARK: - Behavior Tags & Bulk Cards
 
 @Serializable

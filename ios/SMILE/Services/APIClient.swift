@@ -1225,12 +1225,7 @@ final class APIClient: ObservableObject {
         return try await request("/statistics/overview?\(queryItems.joined(separator: "&"))")
     }
 
-    // MARK: - School-wide Behaviour ("Alle Klassen")
-
-    func getBehaviorOverview() async throws -> BehaviorOverview {
-        if isDemoMode { return demoService.getBehaviorOverview() }
-        return try await request("/behavior/overview")
-    }
+    // MARK: - Pupil Behavior Profile
 
     func getPupilBehaviorProfile(pupilId: Int) async throws -> PupilBehaviorProfile {
         if isDemoMode { return demoService.getPupilBehaviorProfile(pupilId: pupilId) }
