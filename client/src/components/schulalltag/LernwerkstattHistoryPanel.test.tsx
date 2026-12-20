@@ -471,4 +471,83 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(screen.queryByRole('button', { name: 'Suche leeren' })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(searchInput);
   });
+
+  it('exposes the history list as a keyboard-focusable scrollable region and hands off focus when final Mehr laden unmounts', async () => {
+    const user = userEvent.setup();
+    const initialItems = [
+      makeHistoryItem({ id: 'h-1', pupil_name: 'Anna Hofer' }),
+      makeHistoryItem({ id: 'h-2', pupil_name: 'Ben Gruber' }),
+    ];
+    getTimeoutHistoryMock.mockResolvedValueOnce({
+      items: [makeHistoryItem({ id: 'h-3', pupil_name: 'Clara Maier' })],
+      total: 3,
+      limit: 50,
+      offset: 2,
+      hasMore: false,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={initialItems}
+        defaultTotal={3}
+        defaultHasMore={true}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const region = screen.getByRole('region', { name: 'Lernwerkstatt-Verlauf' });
+    expect(region).toHaveAttribute('tabindex', '0');
+    expect(region).toHaveClass('focus-ring', 'overflow-y-auto');
+
+    const loadMoreBtn = screen.getByRole('button', { name: /Mehr laden/i });
+    loadMoreBtn.focus();
+    expect(document.activeElement).toBe(loadMoreBtn);
+
+    await user.keyboard('{Enter}');
+
+    const appendedPupil = await screen.findByText('Clara Maier');
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Mehr laden/i })).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(appendedPupil);
+  });
+
+  it('falls back to the scrollable history region when final Mehr laden adds only duplicate entries', async () => {
+    const user = userEvent.setup();
+    const initialItems = [makeHistoryItem({ id: 'h-1', pupil_name: 'Anna Hofer' })];
+    getTimeoutHistoryMock.mockResolvedValueOnce({
+      items: [makeHistoryItem({ id: 'h-1', pupil_name: 'Anna Hofer' })],
+      total: 1,
+      limit: 50,
+      offset: 1,
+      hasMore: false,
+    });
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={initialItems}
+        defaultTotal={2}
+        defaultHasMore={true}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const region = screen.getByRole('region', { name: 'Lernwerkstatt-Verlauf' });
+    const loadMoreBtn = screen.getByRole('button', { name: /Mehr laden/i });
+    loadMoreBtn.focus();
+
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => {
+      expect(screen.queryByRole('button', { name: /Mehr laden/i })).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(region);
+  });
 });

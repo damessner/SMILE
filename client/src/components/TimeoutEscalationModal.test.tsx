@@ -627,4 +627,42 @@ describe('TimeoutEscalationModal', () => {
     expect(document.getElementById('completed-escalation-edit-12-6')).toBeNull();
     expect(document.getElementById('completed-escalation-reopen-12-6')).toBeInTheDocument();
   });
+
+  it('renders the timeout protocol list inside a keyboard-focusable labeled ScrollableRegion', async () => {
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: null,
+          pupilId: 10,
+          pupilName: 'Lukas Berger',
+          classId: 3,
+          className: '2A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'open',
+          contactAttempts: 0,
+          timeoutsHistory: [
+            {
+              id: 't1',
+              sentAt: '2026-12-08T09:15:00.000Z',
+              taskAssignment: 'Mathe S. 42 Nr. 1-4',
+              status: 'resolved',
+              sentByShort: 'MUE',
+            },
+          ],
+        },
+      ],
+      handledEscalations: [],
+      totalPendingCount: 1,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    const protocolRegion = await screen.findByRole('region', {
+      name: 'Protokoll aller bisherigen Time-Outs von Lukas Berger',
+    });
+    expect(protocolRegion).toHaveAttribute('tabindex', '0');
+    expect(protocolRegion).toHaveClass('focus-ring', 'overflow-y-auto');
+    expect(within(protocolRegion).getByText('Auftrag: Mathe S. 42 Nr. 1-4')).toBeInTheDocument();
+  });
 });

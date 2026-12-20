@@ -87,6 +87,11 @@ describe('WhatsNewDialog', () => {
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Was ist neu in SMILE/ })).toBeInTheDocument();
+    const releaseBody = screen.getByRole('region', {
+      name: `Was ist neu in SMILE? Version ${LATEST_RELEASE.version}`,
+    });
+    expect(releaseBody).toHaveAttribute('tabindex', '0');
+    expect(releaseBody).toHaveClass('focus-ring', 'overflow-y-auto');
     expect(
       screen.getByText(new RegExp(`Version ${LATEST_RELEASE.version}`)),
     ).toBeInTheDocument();
@@ -111,6 +116,9 @@ describe('ReleaseHistoryModal', () => {
     expect(
       screen.getByRole('heading', { name: /Hilfe & Versionsverlauf/ }),
     ).toBeInTheDocument();
+    const historyRegion = screen.getByRole('region', { name: 'Hilfe & Versionsverlauf' });
+    expect(historyRegion).toHaveAttribute('tabindex', '0');
+    expect(historyRegion).toHaveClass('focus-ring', 'overflow-y-auto');
     expect(screen.getByRole('heading', { name: 'Hilfe & Support' })).toBeInTheDocument();
 
     const manualLink = screen.getByRole('link', { name: /Benutzerhandbuch \(PDF\)/ });
