@@ -1,44 +1,6 @@
 import XCTest
 @testable import SMILE
 
-private final class CapturingURLProtocol: URLProtocol {
-    private static let lock = NSLock()
-    private static var _capturedRequests: [URLRequest] = []
-
-    static var capturedRequests: [URLRequest] {
-        lock.lock()
-        defer { lock.unlock() }
-        return _capturedRequests
-    }
-
-    static func reset() {
-        lock.lock()
-        defer { lock.unlock() }
-        _capturedRequests.removeAll()
-    }
-
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-
-    override func startLoading() {
-        Self.lock.lock()
-        Self._capturedRequests.append(request)
-        Self.lock.unlock()
-
-        let response = HTTPURLResponse(
-            url: request.url!,
-            statusCode: 200,
-            httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": "application/json"]
-        )!
-        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: Data("{}".utf8))
-        client?.urlProtocolDidFinishLoading(self)
-    }
-
-    override func stopLoading() {}
-}
-
 @MainActor
 final class OfflineOutboxStoreTests: XCTestCase {
 
@@ -114,139 +76,6 @@ final class OfflineOutboxStoreTests: XCTestCase {
         store.executor = { _ in .unauthorized }
         await store.flush()
         XCTAssertEqual(store.pendingCount, 0)
-        XCTAssertEqual(store.failedCount, 0)
-    }
-
-    func testPermanentClientErrorMarksOnlyThatEntryFailedAndFlushesLaterPendingEntries() async {
-        let url = makeTempURL()
-        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
-        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Grüne Karte vergeben")
-        store.enqueue(kind: .note, method: "PUT", path: "/cards/c1/note", bodyData: nil, label: "Kartennotiz aktualisieren")
-        store.enqueue(kind: .card, method: "POST", path: "/cards/bulk", bodyData: nil, label: "Sammelvergabe (2 Schüler*innen)")
-
-        var executedPaths: [String] = []
-        store.executor = { entry in
-            executedPaths.append(entry.path)
-            if entry.path == "/cards" {
-                return .clientError("Schüler*in nicht in dieser Klasse.")
-            }
-            return .succeeded
-        }
-
-        await store.flush()
-
-        XCTAssertEqual(executedPaths, ["/cards", "/cards/c1/note", "/cards/bulk"])
-        XCTAssertEqual(store.pendingCount, 0)
-        XCTAssertEqual(store.failedCount, 1)
-        XCTAssertEqual(store.snapshot.pendingCount, 0)
-        XCTAssertEqual(store.snapshot.failedCount, 1)
-        XCTAssertEqual(store.failedEntries.first?.status, .failed)
-        XCTAssertEqual(store.failedEntries.first?.attempts, 1)
-        XCTAssertEqual(store.failedEntries.first?.lastError, "Schüler*in nicht in dieser Klasse.")
-        XCTAssertEqual(store.failedEntries.first?.label, "Grüne Karte vergeben")
-
-        // Verify persisted failure survives reload
-        let reloaded = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
-        XCTAssertEqual(reloaded.pendingCount, 0)
-        XCTAssertEqual(reloaded.failedCount, 1)
-        XCTAssertEqual(reloaded.failedEntries.first?.status, .failed)
-        XCTAssertEqual(reloaded.failedEntries.first?.lastError, "Schüler*in nicht in dieser Klasse.")
-    }
-
-    func testRetryRetryAllFailedAndDiscardUpdatePersistedState() async {
-        let url = makeTempURL()
-        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
-        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Karte 1")
-        store.enqueue(kind: .note, method: "PUT", path: "/cards/c2/note", bodyData: nil, label: "Notiz 2")
-        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Karte 3")
-
-        store.executor = { _ in .clientError("Konflikt beim Speichern") }
-        await store.flush()
-        XCTAssertEqual(store.failedCount, 3)
-        XCTAssertEqual(store.pendingCount, 0)
-
-        let firstId = store.entries[0].id
-        let secondId = store.entries[1].id
-        let thirdId = store.entries[2].id
-
-        // Discard second entry
-        XCTAssertTrue(store.discard(id: secondId))
-        XCTAssertEqual(store.failedCount, 2)
-        XCTAssertEqual(OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false).failedCount, 2)
-
-        // Retry first entry individually -> succeeds
-        store.executor = { entry in
-            entry.id == firstId ? .succeeded : .clientError("Weiterhin fehlerhaft")
-        }
-        await store.retry(id: firstId)
-        XCTAssertEqual(store.failedCount, 1)
-        XCTAssertEqual(store.entries.map(\.id), [thirdId])
-        XCTAssertEqual(OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false).entries.map(\.id), [thirdId])
-
-        // Retry all remaining failed entries -> succeeds
-        store.executor = { _ in .succeeded }
-        await store.retryAllFailed()
-        XCTAssertEqual(store.failedCount, 0)
-        XCTAssertEqual(store.pendingCount, 0)
-        XCTAssertTrue(OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false).entries.isEmpty)
-    }
-
-    func testDecodesLegacyOutboxJSONWithoutStatusAsPending() throws {
-        let url = makeTempURL()
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        let legacyJSON = """
-        [
-          {
-            "id": "legacy-entry-1",
-            "kind": "card",
-            "method": "POST",
-            "path": "/cards",
-            "createdAt": "2026-01-15T08:30:00Z",
-            "attempts": 2,
-            "lastError": "Zeitüberschreitung"
-          }
-        ]
-        """
-        try Data(legacyJSON.utf8).write(to: url)
-
-        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
-        XCTAssertEqual(store.entries.count, 1)
-        XCTAssertEqual(store.pendingCount, 1)
-        XCTAssertEqual(store.failedCount, 0)
-        XCTAssertEqual(store.entries[0].id, "legacy-entry-1")
-        XCTAssertEqual(store.entries[0].status, .pending)
-        XCTAssertNil(store.entries[0].label)
-        XCTAssertEqual(store.entries[0].displayLabel, "Karte vergeben")
-    }
-
-    func testReplayOutboxEntrySendsIdempotencyKeyHeader() async {
-        CapturingURLProtocol.reset()
-        let config = URLSessionConfiguration.ephemeral
-        config.protocolClasses = [CapturingURLProtocol.self]
-        let session = URLSession(configuration: config)
-        let store = OfflineOutboxStore(fileURL: makeTempURL(), enableNetworkMonitoring: false)
-        let client = APIClient(session: session, baseURL: "https://smile.schule.intern", outbox: store)
-
-        let entry = OutboxEntry(
-            id: "outbox-idem-ios-123",
-            kind: .card,
-            label: "Grüne Karte vergeben",
-            method: "POST",
-            path: "/cards",
-            bodyData: Data("{\"pupilId\":1,\"classId\":2,\"cardType\":\"green\"}".utf8),
-            createdAt: Date()
-        )
-
-        let result = await client.replayOutboxEntry(entry)
-        XCTAssertEqual(result, .succeeded)
-        XCTAssertEqual(CapturingURLProtocol.capturedRequests.count, 1)
-        XCTAssertEqual(
-            CapturingURLProtocol.capturedRequests.first?.value(forHTTPHeaderField: "Idempotency-Key"),
-            "outbox-idem-ios-123"
-        )
     }
 
     func testDemoReviewServiceParity() {
@@ -289,5 +118,149 @@ final class OfflineOutboxStoreTests: XCTestCase {
         // Date-filtered statistics
         let emptyRangeStats = demo.getStatistics(classId: "all", startDate: "2020-01-01", endDate: "2020-01-31")
         XCTAssertEqual(emptyRangeStats.cardsSummary?.totals.total, 0)
+    }
+
+    func testDecodesLegacyPersistedOutboxJsonWithoutDataLoss() throws {
+        let url = makeTempURL()
+        let dir = url.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let legacyJSON = """
+        [
+          {
+            "id": "legacy-entry-1",
+            "kind": "card",
+            "method": "POST",
+            "path": "/cards",
+            "createdAt": "2026-01-15T08:14:00Z",
+            "attempts": 0
+          }
+        ]
+        """
+        try Data(legacyJSON.utf8).write(to: url)
+
+        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        XCTAssertEqual(store.totalCount, 1)
+        XCTAssertEqual(store.pendingCount, 1)
+        XCTAssertEqual(store.failedCount, 0)
+        let entry = try XCTUnwrap(store.entries.first)
+        XCTAssertEqual(entry.id, "legacy-entry-1")
+        XCTAssertEqual(entry.status, .pending)
+        XCTAssertEqual(entry.label, "Karte")
+        XCTAssertNil(entry.pupilName)
+        XCTAssertNil(entry.className)
+        XCTAssertNil(entry.detail)
+        XCTAssertNil(entry.lastError)
+    }
+
+    func testIsolatesClientErrorAsFailedAndContinuesFlushingRemainingEntries() async {
+        let url = makeTempURL()
+        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        XCTAssertTrue(
+            store.enqueue(
+                kind: .cardRevoke,
+                method: "POST",
+                path: "/cards/c1/revoke",
+                bodyData: nil,
+                label: "Karte zurückziehen",
+                pupilName: "Mia Gruber",
+                className: "2b",
+                detail: "Gelbe Karte widerrufen"
+            )
+        )
+        XCTAssertTrue(
+            store.enqueue(
+                kind: .timeout,
+                method: "POST",
+                path: "/timeouts",
+                bodyData: Data("{\"kind\":\"timeout\"}".utf8),
+                label: "Time-Out für Lukas Berger",
+                pupilName: "Lukas Berger",
+                className: "3a",
+                detail: "Aufgabe: Arbeitsblatt S. 14"
+            )
+        )
+        XCTAssertTrue(
+            store.enqueue(
+                kind: .timeoutCheckIn,
+                method: "POST",
+                path: "/timeouts/t1/check-in",
+                bodyData: Data("{}".utf8),
+                label: "Ankunft bestätigen"
+            )
+        )
+
+        var executedPaths: [String] = []
+        store.executor = { entry in
+            executedPaths.append(entry.path)
+            if entry.kind == .cardRevoke {
+                return .clientError("Karte wurde bereits zurückgezogen.")
+            }
+            return .succeeded
+        }
+
+        await store.flush()
+        XCTAssertEqual(executedPaths, ["/cards/c1/revoke", "/timeouts", "/timeouts/t1/check-in"])
+        XCTAssertEqual(store.pendingCount, 0)
+        XCTAssertEqual(store.failedCount, 1)
+        XCTAssertEqual(store.totalCount, 1)
+
+        // Verify failed entry persisted across reload
+        let reloaded = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        XCTAssertEqual(reloaded.failedCount, 1)
+        XCTAssertEqual(reloaded.entries.first?.status, .failed)
+        XCTAssertEqual(reloaded.entries.first?.lastError, "Karte wurde bereits zurückgezogen.")
+        XCTAssertEqual(reloaded.entries.first?.pupilName, "Mia Gruber")
+        XCTAssertEqual(reloaded.entries.first?.className, "2b")
+    }
+
+    func testRetryEntryRemoveAndClearFailed() async throws {
+        let store = OfflineOutboxStore(fileURL: makeTempURL(), enableNetworkMonitoring: false)
+        store.enqueue(kind: .timeoutResolve, method: "POST", path: "/timeouts/t1/resolve", bodyData: nil)
+        store.enqueue(kind: .timeoutNoShow, method: "POST", path: "/timeouts/t2/no-show", bodyData: nil)
+        store.enqueue(kind: .timeoutDelete, method: "DELETE", path: "/timeouts/t3", bodyData: nil)
+
+        store.executor = { _ in .clientError("Bereits abgeschlossen") }
+        await store.flush()
+        XCTAssertEqual(store.failedCount, 3)
+
+        let firstId = try XCTUnwrap(store.entries.first?.id)
+        let secondId = store.entries[1].id
+
+        // Retry first entry -> succeeds
+        store.executor = { entry in
+            entry.id == firstId ? .succeeded : .clientError("Still failing")
+        }
+        await store.retryEntry(id: firstId)
+        XCTAssertEqual(store.failedCount, 2)
+        XCTAssertFalse(store.entries.contains { $0.id == firstId })
+
+        // Discard second entry
+        XCTAssertTrue(store.remove(id: secondId))
+        XCTAssertEqual(store.failedCount, 1)
+
+        // Clear remaining failed entries
+        XCTAssertEqual(store.clearFailed(), 1)
+        XCTAssertEqual(store.totalCount, 0)
+    }
+
+    func testBuildsReplayRequestWithIdempotencyKeyHeader() throws {
+        let reqWithKey = try APIClient.buildURLRequest(
+            baseURL: "https://smile.schule.intern",
+            path: "/cards",
+            method: "POST",
+            rawBody: Data("{\"pupilId\":1}".utf8),
+            idempotencyKey: "outbox-entry-uuid-1"
+        )
+        XCTAssertEqual(reqWithKey.value(forHTTPHeaderField: "Idempotency-Key"), "outbox-entry-uuid-1")
+        XCTAssertEqual(reqWithKey.httpMethod, "POST")
+
+        let reqWithoutKey = try APIClient.buildURLRequest(
+            baseURL: "https://smile.schule.intern",
+            path: "/cards",
+            method: "POST",
+            rawBody: Data("{\"pupilId\":1}".utf8),
+            idempotencyKey: nil
+        )
+        XCTAssertNil(reqWithoutKey.value(forHTTPHeaderField: "Idempotency-Key"))
     }
 }

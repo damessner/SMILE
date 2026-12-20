@@ -7,6 +7,7 @@ import {
   forbid,
   getClassAccess,
   parsePositiveInt,
+  parseUuidParam,
   requireAuth,
   safeTeacherId,
   isSchoolLeader,
@@ -27,7 +28,14 @@ import { asWebUntisError, isWebUntisError, WebUntisError } from '../lib/webuntis
 import { buildWebUntisScope, scopeClassIds } from '../lib/webuntis/scope.js';
 import { processWebUntisOutbox, type ClassregOutboxPayload } from '../lib/webuntis/outbox.js';
 import { db } from '../db/index.js';
-import { auditLogs, users, userWebuntisAccounts, webuntisSyncOutbox } from '../db/schema.js';
+import {
+  auditLogs,
+  pupils,
+  schoolClasses,
+  users,
+  userWebuntisAccounts,
+  webuntisSyncOutbox,
+} from '../db/schema.js';
 import { config } from '../config.js';
 
 /** Map the WebUntis error contract onto an HTTP response. */
@@ -90,6 +98,17 @@ function notConnected(reply: FastifyReply): FastifyReply {
       'Bitte verknüpfen Sie zuerst Ihr WebUntis-Konto.',
     code: 'WEBUNTIS_NOT_CONNECTED',
   });
+}
+
+function isOutboxRowRetryable(
+  payload: Partial<ClassregOutboxPayload> | null | undefined,
+  hasPersonalAccount: boolean,
+  serviceAccountAvailable: boolean,
+): boolean {
+  return (
+    hasPersonalAccount ||
+    (payload?.allowServiceAccountFallback === true && serviceAccountAvailable)
+  );
 }
 
 export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
@@ -318,28 +337,6 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       });
 
       return reply.send({ success: true });
-    }),
-  );
-
-  /**
-   * GET /api/webuntis/classes — classes from WebUntis, limited to the caller's scope.
-   */
-  fastify.get(
-    '/classes',
-    { preValidation: [fastify.authenticate] },
-    webuntisHandler(async (request, reply) => {
-      const user = requireAuth(request);
-      if (!assertPasswordCurrent(user, reply)) return;
-
-      const resolved = await resolveReadClient(user);
-      if (!resolved) return notConnected(reply);
-
-      const scope = await buildWebUntisScope(user);
-      const classes = await resolved.client.getClasses();
-      const visible =
-        scope.classIds === null ? classes : classes.filter((cls) => scope.classIds!.includes(cls.id));
-
-      return reply.send({ classes: visible });
     }),
   );
 
@@ -704,31 +701,89 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       if (user.role === 'pupil') {
         return forbid(reply, 'Schülerkonten haben keine WebUntis-Synchronisation.');
       }
+      if (user.viewAs) {
+        return forbid(reply, 'Im Ansichtsmodus ist die WebUntis-Synchronisation nicht verfügbar.');
+      }
 
-      const rows = await db
-        .select({
-          id: webuntisSyncOutbox.id,
-          kind: webuntisSyncOutbox.kind,
-          status: webuntisSyncOutbox.status,
-          attempts: webuntisSyncOutbox.attempts,
-          maxAttempts: webuntisSyncOutbox.maxAttempts,
-          lastError: webuntisSyncOutbox.lastError,
-          nextAttemptAt: webuntisSyncOutbox.nextAttemptAt,
-          createdAt: webuntisSyncOutbox.createdAt,
-          payload: webuntisSyncOutbox.payload,
-        })
-        .from(webuntisSyncOutbox)
-        .where(
-          and(
-            eq(webuntisSyncOutbox.userId, user.id),
-            inArray(webuntisSyncOutbox.status, ['pending', 'processing', 'failed']),
-          ),
-        )
-        .orderBy(desc(webuntisSyncOutbox.createdAt))
-        .limit(50);
+      const [rows, personalClient] = await Promise.all([
+        db
+          .select({
+            id: webuntisSyncOutbox.id,
+            kind: webuntisSyncOutbox.kind,
+            status: webuntisSyncOutbox.status,
+            attempts: webuntisSyncOutbox.attempts,
+            maxAttempts: webuntisSyncOutbox.maxAttempts,
+            lastError: webuntisSyncOutbox.lastError,
+            nextAttemptAt: webuntisSyncOutbox.nextAttemptAt,
+            createdAt: webuntisSyncOutbox.createdAt,
+            payload: webuntisSyncOutbox.payload,
+          })
+          .from(webuntisSyncOutbox)
+          .where(
+            and(
+              eq(webuntisSyncOutbox.userId, user.id),
+              inArray(webuntisSyncOutbox.status, ['pending', 'processing', 'failed']),
+            ),
+          )
+          .orderBy(desc(webuntisSyncOutbox.createdAt))
+          .limit(50),
+        getWebUntisClientForUser(user.id),
+      ]);
+
+      const hasPersonalAccount = Boolean(personalClient);
+      const serviceAccountAvailable = Boolean(getWebUntisServiceClient());
+
+      const missingPupilIds = new Set<number>();
+      const classIds = new Set<number>();
+      for (const row of rows) {
+        const p = (row.payload ?? {}) as Partial<ClassregOutboxPayload>;
+        if (!p.pupilName && typeof p.pupilId === 'number' && Number.isFinite(p.pupilId)) {
+          missingPupilIds.add(p.pupilId);
+        }
+        if (typeof p.classId === 'number' && Number.isFinite(p.classId)) {
+          classIds.add(p.classId);
+        }
+      }
+
+      const [pupilRows, classRows] = await Promise.all([
+        missingPupilIds.size > 0
+          ? db
+              .select({ id: pupils.id, fullName: pupils.fullName })
+              .from(pupils)
+              .where(inArray(pupils.id, [...missingPupilIds]))
+          : Promise.resolve([]),
+        classIds.size > 0
+          ? db
+              .select({ id: schoolClasses.id, name: schoolClasses.name })
+              .from(schoolClasses)
+              .where(inArray(schoolClasses.id, [...classIds]))
+          : Promise.resolve([]),
+      ]);
+
+      const pupilNameById = new Map<number, string>(
+        pupilRows.map((p) => [p.id, p.fullName]),
+      );
+      const classNameById = new Map<number, string>(
+        classRows.map((c) => [c.id, c.name]),
+      );
 
       const items = rows.map((row) => {
         const p = (row.payload ?? {}) as Partial<ClassregOutboxPayload>;
+        const allowFallback = p.allowServiceAccountFallback === true;
+        const deliveryMode: 'personal' | 'service' = hasPersonalAccount
+          ? 'personal'
+          : allowFallback
+            ? 'service'
+            : 'personal';
+        const canRetry =
+          row.status === 'failed' &&
+          isOutboxRowRetryable(p, hasPersonalAccount, serviceAccountAvailable);
+        const pupilName =
+          p.pupilName ??
+          (typeof p.pupilId === 'number' ? pupilNameById.get(p.pupilId) ?? null : null);
+        const className =
+          typeof p.classId === 'number' ? classNameById.get(p.classId) ?? null : null;
+
         return {
           id: row.id,
           kind: row.kind,
@@ -742,6 +797,10 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           time: p.time ?? null,
           eventKind: p.eventKind ?? null,
           text: p.text ?? null,
+          pupilName,
+          className,
+          canRetry,
+          deliveryMode,
         };
       });
 
@@ -749,12 +808,14 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         items,
         pendingCount: items.filter((i) => i.status === 'pending' || i.status === 'processing').length,
         failedCount: items.filter((i) => i.status === 'failed').length,
+        canRetryAny: items.some((i) => i.canRetry),
+        serviceAccountAvailable,
       });
     }),
   );
 
   /**
-   * POST /api/webuntis/outbox/retry — re-queue and process failed outbox items for the caller.
+   * POST /api/webuntis/outbox/retry — re-queue and process retry-eligible failed outbox items for the caller.
    */
   fastify.post(
     '/outbox/retry',
@@ -765,9 +826,54 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       if (user.role === 'pupil') {
         return forbid(reply, 'Schülerkonten können keine WebUntis-Einträge senden.');
       }
+      if (user.viewAs) {
+        return forbid(reply, 'Im Ansichtsmodus sind Änderungen nicht erlaubt.');
+      }
 
-      const resolved = await resolveWriteClient(user);
-      if (!resolved) return notConnected(reply);
+      const hasPersonalAccount = Boolean(await getWebUntisClientForUser(user.id));
+      const serviceAccountAvailable = Boolean(getWebUntisServiceClient());
+
+      const failedRows = await db
+        .select({
+          id: webuntisSyncOutbox.id,
+          payload: webuntisSyncOutbox.payload,
+        })
+        .from(webuntisSyncOutbox)
+        .where(
+          and(
+            eq(webuntisSyncOutbox.userId, user.id),
+            eq(webuntisSyncOutbox.status, 'failed'),
+          ),
+        )
+        .limit(50);
+
+      const eligibleIds = failedRows
+        .filter((row) =>
+          isOutboxRowRetryable(
+            row.payload as Partial<ClassregOutboxPayload> | null,
+            hasPersonalAccount,
+            serviceAccountAvailable,
+          ),
+        )
+        .map((row) => row.id);
+
+      if (eligibleIds.length === 0) {
+        if (!hasPersonalAccount) {
+          return notConnected(reply);
+        }
+        await db.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'WEBUNTIS_OUTBOX_RETRY',
+          entity: 'user',
+          entityId: user.id,
+          payload: { requeued: 0 },
+        });
+        return reply.send({
+          success: true,
+          queued: false,
+          requeued: 0,
+        });
+      }
 
       const now = new Date();
       const updated = await db
@@ -783,27 +889,276 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           and(
             eq(webuntisSyncOutbox.userId, user.id),
             eq(webuntisSyncOutbox.status, 'failed'),
+            inArray(webuntisSyncOutbox.id, eligibleIds),
           ),
         )
         .returning({ id: webuntisSyncOutbox.id });
 
-      const result =
-        updated.length > 0
-          ? await processWebUntisOutbox({ limit: 50, now, userId: user.id })
-          : { processed: 0, succeeded: 0, retried: 0, failed: 0 };
+      const updatedIds = updated.map((row) => row.id);
+      const queued = updatedIds.length > 0;
 
       await db.insert(auditLogs).values({
         actorId: safeTeacherId(user.teacherId),
         action: 'WEBUNTIS_OUTBOX_RETRY',
         entity: 'user',
         entityId: user.id,
-        payload: { requeued: updated.length, processed: result.processed, succeeded: result.succeeded, failed: result.failed },
+        payload: { requeued: updatedIds.length },
+      });
+
+      if (queued) {
+        void processWebUntisOutbox({ limit: 50, now, userId: user.id, ids: updatedIds }).catch(
+          (err) => {
+            request.log.error({ err, userId: user.id }, 'WebUntis manual outbox retry failed');
+          },
+        );
+      }
+
+      return reply.send({
+        success: true,
+        queued,
+        requeued: updatedIds.length,
+      });
+    }),
+  );
+
+  /**
+   * POST /api/webuntis/outbox/:id/retry — re-queue and process one failed outbox row owned by the caller.
+   */
+  fastify.post(
+    '/outbox/:id/retry',
+    { preValidation: [fastify.authenticate] },
+    webuntisHandler(async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Schülerkonten können keine WebUntis-Einträge senden.');
+      }
+      if (user.viewAs) {
+        return forbid(reply, 'Im Ansichtsmodus sind Änderungen nicht erlaubt.');
+      }
+
+      const { id: rawId } = request.params as { id?: string };
+      const id = parseUuidParam(rawId);
+      if (!id) {
+        return badRequest(reply, 'Ungültige Outbox-ID.');
+      }
+
+      const [row] = await db
+        .select({
+          id: webuntisSyncOutbox.id,
+          status: webuntisSyncOutbox.status,
+          payload: webuntisSyncOutbox.payload,
+        })
+        .from(webuntisSyncOutbox)
+        .where(
+          and(
+            eq(webuntisSyncOutbox.id, id),
+            eq(webuntisSyncOutbox.userId, user.id),
+          ),
+        )
+        .limit(1);
+
+      if (!row) {
+        return reply.status(404).send({
+          error: 'Outbox-Eintrag nicht gefunden.',
+          code: 'OUTBOX_NOT_FOUND',
+        });
+      }
+
+      if (row.status !== 'failed') {
+        return reply.status(409).send({
+          error: 'Nur fehlgeschlagene Einträge können erneut gesendet werden.',
+          code: 'OUTBOX_NOT_RETRYABLE',
+        });
+      }
+
+      const hasPersonalAccount = Boolean(await getWebUntisClientForUser(user.id));
+      const serviceAccountAvailable = Boolean(getWebUntisServiceClient());
+      if (
+        !isOutboxRowRetryable(
+          row.payload as Partial<ClassregOutboxPayload> | null,
+          hasPersonalAccount,
+          serviceAccountAvailable,
+        )
+      ) {
+        return notConnected(reply);
+      }
+
+      const now = new Date();
+      const updated = await db
+        .update(webuntisSyncOutbox)
+        .set({
+          status: 'pending',
+          attempts: 0,
+          lastError: null,
+          nextAttemptAt: now,
+          updatedAt: now,
+        })
+        .where(
+          and(
+            eq(webuntisSyncOutbox.id, id),
+            eq(webuntisSyncOutbox.userId, user.id),
+            eq(webuntisSyncOutbox.status, 'failed'),
+          ),
+        )
+        .returning({ id: webuntisSyncOutbox.id });
+
+      if (updated.length === 0) {
+        return reply.status(409).send({
+          error: 'Eintrag wird bereits verarbeitet oder wurde geändert.',
+          code: 'OUTBOX_NOT_RETRYABLE',
+        });
+      }
+
+      const result = await processWebUntisOutbox({
+        limit: 1,
+        now,
+        userId: user.id,
+        ids: [id],
+      });
+
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'WEBUNTIS_OUTBOX_RETRY',
+        entity: 'webuntis_outbox',
+        entityId: id,
+        payload: {
+          requeued: 1,
+          processed: result.processed,
+          succeeded: result.succeeded,
+          failed: result.failed,
+        },
       });
 
       return reply.send({
         success: true,
-        requeued: updated.length,
+        requeued: 1,
         result,
+      });
+    }),
+  );
+
+  /**
+   * DELETE /api/webuntis/outbox/failed — discard all failed outbox rows owned by the caller.
+   */
+  fastify.delete(
+    '/outbox/failed',
+    { preValidation: [fastify.authenticate] },
+    webuntisHandler(async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Schülerkonten können keine WebUntis-Einträge verwerfen.');
+      }
+      if (user.viewAs) {
+        return forbid(reply, 'Im Ansichtsmodus sind Änderungen nicht erlaubt.');
+      }
+
+      const deleted = await db
+        .delete(webuntisSyncOutbox)
+        .where(
+          and(
+            eq(webuntisSyncOutbox.userId, user.id),
+            eq(webuntisSyncOutbox.status, 'failed'),
+          ),
+        )
+        .returning({ id: webuntisSyncOutbox.id });
+
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'WEBUNTIS_OUTBOX_CLEARED_FAILED',
+        entity: 'user',
+        entityId: user.id,
+        payload: { deleted: deleted.length },
+      });
+
+      return reply.send({
+        success: true,
+        deleted: deleted.length,
+      });
+    }),
+  );
+
+  /**
+   * DELETE /api/webuntis/outbox/:id — discard one pending or failed outbox row owned by the caller.
+   */
+  fastify.delete(
+    '/outbox/:id',
+    { preValidation: [fastify.authenticate] },
+    webuntisHandler(async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Schülerkonten können keine WebUntis-Einträge verwerfen.');
+      }
+      if (user.viewAs) {
+        return forbid(reply, 'Im Ansichtsmodus sind Änderungen nicht erlaubt.');
+      }
+
+      const { id: rawId } = request.params as { id?: string };
+      const id = parseUuidParam(rawId);
+      if (!id) {
+        return badRequest(reply, 'Ungültige Outbox-ID.');
+      }
+
+      const [existing] = await db
+        .select({
+          id: webuntisSyncOutbox.id,
+          status: webuntisSyncOutbox.status,
+          kind: webuntisSyncOutbox.kind,
+        })
+        .from(webuntisSyncOutbox)
+        .where(
+          and(
+            eq(webuntisSyncOutbox.id, id),
+            eq(webuntisSyncOutbox.userId, user.id),
+          ),
+        )
+        .limit(1);
+
+      if (!existing) {
+        return reply.status(404).send({
+          error: 'Outbox-Eintrag nicht gefunden.',
+          code: 'OUTBOX_NOT_FOUND',
+        });
+      }
+
+      if (existing.status === 'processing' || existing.status === 'done') {
+        return reply.status(409).send({
+          error: 'Eintrag wird gerade verarbeitet oder wurde bereits gesendet.',
+          code: 'OUTBOX_NOT_DELETABLE',
+        });
+      }
+
+      const deleted = await db
+        .delete(webuntisSyncOutbox)
+        .where(
+          and(
+            eq(webuntisSyncOutbox.id, id),
+            eq(webuntisSyncOutbox.userId, user.id),
+            inArray(webuntisSyncOutbox.status, ['pending', 'failed']),
+          ),
+        )
+        .returning({ id: webuntisSyncOutbox.id });
+
+      if (deleted.length === 0) {
+        return reply.status(409).send({
+          error: 'Eintrag wird gerade verarbeitet oder wurde bereits gesendet.',
+          code: 'OUTBOX_NOT_DELETABLE',
+        });
+      }
+
+      await db.insert(auditLogs).values({
+        actorId: safeTeacherId(user.teacherId),
+        action: 'WEBUNTIS_OUTBOX_DISCARDED',
+        entity: 'webuntis_outbox',
+        entityId: id,
+        payload: { status: existing.status, kind: existing.kind },
+      });
+
+      return reply.send({
+        success: true,
+        deleted: 1,
       });
     }),
   );

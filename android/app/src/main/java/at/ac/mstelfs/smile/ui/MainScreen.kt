@@ -1,5 +1,10 @@
 package at.ac.mstelfs.smile.ui
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -9,32 +14,34 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
-import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -42,10 +49,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -62,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.ui.Alignment
@@ -70,27 +76,29 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.CredentialsStore
-import at.ac.mstelfs.smile.data.OutboxEntry
-import at.ac.mstelfs.smile.data.OutboxEntryStatus
-import at.ac.mstelfs.smile.data.OutboxSnapshot
+import at.ac.mstelfs.smile.data.LiveSyncAlert
+import at.ac.mstelfs.smile.data.LiveSyncAlertKind
+import at.ac.mstelfs.smile.data.LiveSyncClient
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
+import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 
-private enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+internal enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
     Lernwerkstatt("Lernwerkstatt", Icons.Default.Schedule),
     Statistik("Schulstatistik", Icons.Default.BarChart),
@@ -98,6 +106,55 @@ private enum class AppTab(val label: String, val icon: androidx.compose.ui.graph
 
 internal fun buildSessionKey(user: User, baseURL: String): String =
     "${user.username}|${user.actUsername.orEmpty()}|$baseURL"
+
+internal fun shouldRefreshActiveBadgeOnManualRefresh(selectedTab: AppTab): Boolean =
+    selectedTab == AppTab.Statistik
+
+internal suspend fun dispatchMainPollingTick(
+    selectedTab: AppTab,
+    schulalltagViewModel: SchulalltagViewModel,
+    lernwerkstattViewModel: LernwerkstattViewModel,
+    refreshActiveBadge: suspend () -> Unit,
+) {
+    when (selectedTab) {
+        AppTab.Schulalltag -> schulalltagViewModel.refreshFromServer()
+        AppTab.Lernwerkstatt -> lernwerkstattViewModel.loadData()
+        AppTab.Statistik -> refreshActiveBadge()
+    }
+}
+
+internal suspend fun runLifecycleAwarePolling(
+    lifecycle: Lifecycle,
+    intervalMs: Long = 30_000L,
+    onTick: suspend () -> Unit,
+) {
+    runForegroundPollingWithGate(
+        intervalMs = intervalMs,
+        repeatWhileForeground = { block ->
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED, block)
+        },
+        onTick = onTick,
+    )
+}
+
+internal suspend fun runForegroundPollingWithGate(
+    intervalMs: Long = 30_000L,
+    repeatWhileForeground: suspend (suspend CoroutineScope.() -> Unit) -> Unit,
+    onTick: suspend () -> Unit,
+) {
+    var hasEnteredForegroundOnce = false
+    repeatWhileForeground {
+        if (hasEnteredForegroundOnce) {
+            onTick()
+        }
+        hasEnteredForegroundOnce = true
+        while (isActive) {
+            delay(intervalMs)
+            if (!isActive) break
+            onTick()
+        }
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,27 +177,29 @@ fun MainScreen(api: ApiClient, user: User) {
         key = "statistics:$sessionKey",
         factory = remember(api) { StatisticsViewModel.factory(api) },
     )
+    val escalationsViewModel: EscalationsViewModel = viewModel(
+        key = "escalations:$sessionKey",
+        factory = remember(api) { EscalationsViewModel.factory(api) },
+    )
 
     var selectedTab by rememberSaveable { mutableStateOf(AppTab.Schulalltag) }
     var activeTimeoutCount by remember { mutableIntStateOf(0) }
+    var pendingEscalationCount by remember(sessionKey) { mutableIntStateOf(0) }
+    var escalationsForbidden by remember(sessionKey) { mutableStateOf(false) }
+    var showEscalationsSheet by remember { mutableStateOf(false) }
     var refreshTrigger by remember { mutableIntStateOf(0) }
     var showAccountSheet by remember { mutableStateOf(false) }
     var showWhatsNew by remember { mutableStateOf(false) }
     var showOutboxSheet by remember { mutableStateOf(false) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
-    val lifecycleOwner = LocalLifecycleOwner.current
+    val isDemoMode by api.isDemoMode.collectAsState()
+    val canShowEscalations = (user.isSchoolLeadership || isDemoMode) && !escalationsForbidden
+    val schulalltagState by schulalltagViewModel.uiState.collectAsState()
+    val selectedClassId = schulalltagState.selectedClassId
 
-    DisposableEffect(lifecycleOwner, api) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                scope.launch {
-                    api.outbox.flush()
-                }
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
+    val liveSync = remember(api, sessionKey) { LiveSyncClient(api) }
+    val currentAlert by liveSync.currentAlert.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val onActiveCountChanged: (Int) -> Unit = { activeTimeoutCount = it }
 
@@ -159,19 +218,92 @@ fun MainScreen(api: ApiClient, user: User) {
         try {
             activeTimeoutCount = api.getActiveTimeouts().size
         } catch (_: Exception) { /* keep old badge on transient errors */ }
+        if ((user.isSchoolLeadership || isDemoMode) && !escalationsForbidden) {
+            try {
+                pendingEscalationCount = api.getTimeoutEscalations().totalPendingCount
+            } catch (e: ApiException.ServerError) {
+                if (e.status == 403) {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                }
+            } catch (_: Exception) { /* keep old badge on transient errors */ }
+        }
     }
 
-    LaunchedEffect(Unit) {
+    // Keep WebSocket subscribed to the currently viewed class (and room 999).
+    LaunchedEffect(liveSync, selectedClassId) {
+        liveSync.updateSelectedClass(selectedClassId)
+    }
+
+    // Refresh views and badge whenever a live timeout broadcast arrives.
+    LaunchedEffect(liveSync) {
+        liveSync.timeoutRefreshEvents.collect {
+            refreshTrigger++
+            refreshActiveBadge()
+        }
+    }
+
+    // Haptic feedback when a live alert appears.
+    LaunchedEffect(currentAlert?.id) {
+        val alert = currentAlert ?: return@LaunchedEffect
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Haptics.run { view.notify(false) }
+            LiveSyncAlertKind.RESOLVED -> Haptics.run { view.notify(true) }
+            LiveSyncAlertKind.OVERDUE -> Haptics.run { view.impact(heavy = true) }
+        }
+    }
+
+    // Connect on foreground, reconcile missed no-shows, and disconnect cleanly on background / dispose.
+    DisposableEffect(lifecycleOwner, liveSync, user) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> {
+                    liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
+                    scope.launch {
+                        api.outbox.flush()
+                        refreshActiveBadge()
+                        liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+                    }
+                }
+                Lifecycle.Event.ON_STOP -> {
+                    liveSync.stop()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
+            scope.launch {
+                liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+            }
+        }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            liveSync.dispose()
+        }
+    }
+
+    LaunchedEffect(sessionKey, isDemoMode) {
         if (user.viewAs != true && !ReleaseNotesStore.hasSeen(context, user.username)) {
             ReleaseNotesStore.markSeen(context, user.username)
             showWhatsNew = true
         }
-        refreshActiveBadge()
-        while (isActive) {
-            delay(30_000)
-            if (!isActive) break
-            refreshActiveBadge()
-        }
+    }
+
+    LaunchedEffect(lifecycleOwner, selectedTab, schulalltagViewModel, lernwerkstattViewModel, api) {
+        runLifecycleAwarePolling(
+            lifecycle = lifecycleOwner.lifecycle,
+            intervalMs = 30_000L,
+            onTick = {
+                dispatchMainPollingTick(
+                    selectedTab = selectedTab,
+                    schulalltagViewModel = schulalltagViewModel,
+                    lernwerkstattViewModel = lernwerkstattViewModel,
+                    refreshActiveBadge = ::refreshActiveBadge,
+                )
+            },
+        )
     }
 
     Scaffold(
@@ -184,67 +316,88 @@ fun MainScreen(api: ApiClient, user: User) {
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = {
-                        refreshTrigger++
-                        scope.launch { refreshActiveBadge() }
-                    }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
-                    }
-                },
-                actions = {
-                    if (outboxSnapshot.pendingCount > 0 || outboxSnapshot.failedCount > 0 || outboxSnapshot.isFlushing) {
-                        val hasFailures = outboxSnapshot.failedCount > 0
-                        val pillTint = if (hasFailures) Color(0xFFFCA5A5) else Color(0xFFFFB95F)
-                        val pillBg = if (hasFailures) {
-                            Color(0xFFEF4444).copy(alpha = 0.22f)
+                    if (outboxSnapshot.totalCount > 0 || outboxSnapshot.isFlushing) {
+                        val hasFailed = outboxSnapshot.failedCount > 0
+                        val pillBg = if (hasFailed) {
+                            Color(0xFF93000A).copy(alpha = 0.45f)
                         } else {
                             Color(0xFFCA8100).copy(alpha = 0.22f)
                         }
-                        val pillBorder = if (hasFailures) {
-                            Color(0xFFEF4444).copy(alpha = 0.55f)
-                        } else {
-                            Color(0xFFCA8100).copy(alpha = 0.45f)
-                        }
+                        val pillTint = if (hasFailed) Color(0xFFFFB4AB) else Color(0xFFFFB95F)
                         val pillText = when {
                             outboxSnapshot.isFlushing -> "Synchronisiere…"
-                            hasFailures -> "${outboxSnapshot.failedCount} fehlgeschlagen"
+                            hasFailed && outboxSnapshot.pendingCount > 0 ->
+                                "${outboxSnapshot.failedCount} fehlgeschl. · ${outboxSnapshot.pendingCount}"
+                            hasFailed -> "${outboxSnapshot.failedCount} fehlgeschlagen"
                             else -> "${outboxSnapshot.pendingCount} ausstehend"
                         }
                         Row(
                             modifier = Modifier
-                                .padding(end = 6.dp)
+                                .padding(start = 8.dp)
                                 .clip(CircleShape)
                                 .background(pillBg, CircleShape)
-                                .border(1.dp, pillBorder, CircleShape)
                                 .clickable { showOutboxSheet = true }
-                                .padding(horizontal = 9.dp, vertical = 5.dp),
+                                .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
-                            if (outboxSnapshot.isFlushing) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(12.dp),
-                                    strokeWidth = 1.8.dp,
-                                    color = pillTint,
-                                )
-                            } else {
-                                Icon(
-                                    if (hasFailures) Icons.Default.ErrorOutline else Icons.Default.CloudSync,
-                                    contentDescription = if (hasFailures) {
-                                        "Fehlgeschlagene Offline-Änderungen"
-                                    } else {
-                                        "Ausstehende Synchronisation"
-                                    },
-                                    tint = pillTint,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
+                            Icon(
+                                if (hasFailed) Icons.Default.ErrorOutline else Icons.Default.CloudSync,
+                                contentDescription = "Offline-Warteschlange öffnen",
+                                tint = pillTint,
+                                modifier = Modifier.padding(0.dp),
+                            )
                             Text(
                                 pillText,
                                 color = pillTint,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
+                        }
+                    } else {
+                        IconButton(onClick = {
+                            refreshTrigger++
+                            if (shouldRefreshActiveBadgeOnManualRefresh(selectedTab)) {
+                                scope.launch { refreshActiveBadge() }
+                            }
+                        }) {
+                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                        }
+                    }
+                },
+                actions = {
+                    if (canShowEscalations) {
+                        Row(
+                            modifier = Modifier
+                                .padding(end = 6.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF93000A), CircleShape)
+                                .clickable { showEscalationsSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = "Mahnungen",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFFDAD6),
+                            )
+                            if (pendingEscalationCount > 0) {
+                                Box(
+                                    modifier = Modifier
+                                        .background(Color(0xFFFF5451), CircleShape)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = pendingEscalationCount.toString(),
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF5C0008),
+                                    )
+                                }
+                            }
                         }
                     }
                     // Account chip
@@ -324,12 +477,39 @@ fun MainScreen(api: ApiClient, user: User) {
                     )
                 }
             }
+            // Floating live-sync alert banner (TIMEOUT_NO_SHOW, TIMEOUT_RESOLVED, TIMEOUT_OVERDUE)
+            currentAlert?.let { alert ->
+                LiveSyncAlertBanner(
+                    alert = alert,
+                    onDismiss = { liveSync.dismissAlert() },
+                )
+            }
             val isReadOnly = user.viewAs == true
             when (selectedTab) {
                 AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
                 AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
                 AppTab.Statistik -> StatisticsScreen(statisticsViewModel, refreshTrigger = refreshTrigger)
             }
+        }
+    }
+
+    if (showEscalationsSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showEscalationsSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = Color(0xFF152031),
+        ) {
+            EscalationsSheetContent(
+                viewModel = escalationsViewModel,
+                isReadOnly = user.viewAs == true,
+                readOnlyUsername = user.actUsername ?: user.username,
+                onPendingCountChanged = { pendingEscalationCount = it },
+                onForbidden = {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                },
+                onDismiss = { showEscalationsSheet = false },
+            )
         }
     }
 
@@ -345,6 +525,7 @@ fun MainScreen(api: ApiClient, user: User) {
                 onDismiss = { showAccountSheet = false },
                 onLogout = {
                     scope.launch {
+                        liveSync.stop()
                         api.logout()
                         viewModelStoreOwner?.viewModelStore?.clear()
                         showAccountSheet = false
@@ -370,262 +551,13 @@ fun MainScreen(api: ApiClient, user: User) {
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = SmileSurfaceCard,
         ) {
-            OutboxQueueSheetContent(
+            OfflineOutboxSheetContent(
                 snapshot = outboxSnapshot,
-                onRetry = { id -> scope.launch { api.outbox.retry(id) } },
-                onRetryAllFailed = { scope.launch { api.outbox.retryAllFailed() } },
-                onFlush = { scope.launch { api.outbox.flush() } },
-                onDiscard = { id -> api.outbox.discard(id) },
-                onDismiss = { showOutboxSheet = false },
-            )
-        }
-    }
-}
-
-private val outboxTimestampFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("dd.MM.yyyy, HH:mm").withZone(ZoneId.systemDefault())
-
-@Composable
-private fun OutboxQueueSheetContent(
-    snapshot: OutboxSnapshot,
-    onRetry: (String) -> Unit,
-    onRetryAllFailed: () -> Unit,
-    onFlush: () -> Unit,
-    onDiscard: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val failedEntries = snapshot.entries.filter { it.status == OutboxEntryStatus.Failed }
-    val pendingEntries = snapshot.entries.filter { it.status != OutboxEntryStatus.Failed }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "Offline-Warteschlange",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-            )
-            TextButton(onClick = onDismiss) {
-                Text("Fertig")
-            }
-        }
-
-        if (failedEntries.isNotEmpty() || pendingEntries.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (failedEntries.isNotEmpty()) {
-                    Button(
-                        onClick = onRetryAllFailed,
-                        enabled = !snapshot.isFlushing,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
-                    ) {
-                        Text("Alle erneut senden", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-                if (pendingEntries.isNotEmpty()) {
-                    OutlinedButton(
-                        onClick = onFlush,
-                        enabled = !snapshot.isFlushing,
-                        modifier = Modifier.weight(1f),
-                    ) {
-                        Text(
-                            if (snapshot.isFlushing) "Synchronisiere…" else "Jetzt synchronisieren",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (failedEntries.isNotEmpty()) {
-            Text(
-                "Fehlgeschlagen (${failedEntries.size})",
-                color = Color(0xFFFCA5A5),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            failedEntries.forEach { entry ->
-                OutboxFailedEntryRow(
-                    entry = entry,
-                    isFlushing = snapshot.isFlushing,
-                    onRetry = { onRetry(entry.id) },
-                    onDiscard = { onDiscard(entry.id) },
-                )
-            }
-        }
-
-        if (pendingEntries.isNotEmpty()) {
-            Text(
-                "Ausstehend (${pendingEntries.size})",
-                color = Color(0xFFFFB95F),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            pendingEntries.forEach { entry ->
-                OutboxPendingEntryRow(
-                    entry = entry,
-                    onDiscard = { onDiscard(entry.id) },
-                )
-            }
-        }
-
-        if (failedEntries.isEmpty() && pendingEntries.isEmpty()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = Color(0xFF22C55E),
-                    modifier = Modifier.size(28.dp),
-                )
-                Text(
-                    "Alle Änderungen wurden synchronisiert.",
-                    color = Color.White.copy(alpha = 0.7f),
-                    fontSize = 13.sp,
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.height(8.dp))
-    }
-}
-
-@Composable
-private fun OutboxFailedEntryRow(
-    entry: OutboxEntry,
-    isFlushing: Boolean,
-    onRetry: () -> Unit,
-    onDiscard: () -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
-            .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(
-                    Icons.Default.ErrorOutline,
-                    contentDescription = null,
-                    tint = Color(0xFFF87171),
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    entry.label,
-                    color = Color.White,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Text(
-                outboxTimestampFormatter.format(Instant.ofEpochMilli(entry.createdAt)),
-                color = Color.White.copy(alpha = 0.5f),
-                fontSize = 11.sp,
-            )
-        }
-        Text(
-            entry.lastError ?: "Eintrag konnte nicht gesendet werden.",
-            color = Color(0xFFFCA5A5),
-            fontSize = 12.sp,
-        )
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = onRetry,
-                enabled = !isFlushing,
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF3B82F6)),
-            ) {
-                Text("Erneut senden", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            }
-            OutlinedButton(
-                onClick = onDiscard,
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFF87171)),
-            ) {
-                Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
-                Text(" Verwerfen", fontSize = 12.sp)
-            }
-        }
-    }
-}
-
-@Composable
-private fun OutboxPendingEntryRow(
-    entry: OutboxEntry,
-    onDiscard: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Text(
-                entry.label,
-                color = Color.White,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-            )
-            val timeText = outboxTimestampFormatter.format(Instant.ofEpochMilli(entry.createdAt))
-            Text(
-                if (entry.status == OutboxEntryStatus.Sending) "$timeText · Wird gesendet…" else timeText,
-                color = if (entry.status == OutboxEntryStatus.Sending) {
-                    Color(0xFFFFB95F)
-                } else {
-                    Color.White.copy(alpha = 0.55f)
-                },
-                fontSize = 11.sp,
-            )
-        }
-        TextButton(
-            onClick = onDiscard,
-            enabled = entry.status != OutboxEntryStatus.Sending,
-        ) {
-            Text(
-                "Verwerfen",
-                color = if (entry.status == OutboxEntryStatus.Sending) {
-                    Color.White.copy(alpha = 0.3f)
-                } else {
-                    Color(0xFFF87171)
-                },
-                fontSize = 12.sp,
+                onClose = { showOutboxSheet = false },
+                onRetryEntry = { id -> scope.launch { api.outbox.retryEntry(id) } },
+                onDiscardEntry = { id -> api.outbox.remove(id) },
+                onSendAll = { scope.launch { api.outbox.retryAll() } },
+                onClearFailed = { api.outbox.clearFailed() },
             )
         }
     }
@@ -640,6 +572,7 @@ private fun AccountSheetContent(
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val isDemoMode by api.isDemoMode.collectAsState()
     var showHistory by remember { mutableStateOf(false) }
     var hasSavedCredentials by remember { mutableStateOf(CredentialsStore.hasSavedCredentials(context)) }
 
@@ -648,9 +581,12 @@ private fun AccountSheetContent(
         return
     }
 
+    val docsBaseUrl = if (isDemoMode) null else ServerAddress.normalizeServerURL(api.baseURL)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -658,12 +594,51 @@ private fun AccountSheetContent(
         AccountRow("Name", user.displayName)
         AccountRow("Kürzel / Login", user.shortBadge)
         AccountRow("Rolle", roleLabel(user.role))
-        AccountRow("Server", if (api.isDemoMode.value) "Demo-Modus (Offline)" else api.baseURL)
+        AccountRow("Server", if (isDemoMode) "Demo-Modus (Offline)" else api.baseURL)
         AccountRow("App-Version", at.ac.mstelfs.smile.BuildConfig.VERSION_NAME)
-        androidx.compose.foundation.layout.Spacer(modifier = Modifier.padding(vertical = 8.dp))
+        Spacer(modifier = Modifier.padding(vertical = 8.dp))
         androidx.compose.material3.TextButton(onClick = { showHistory = true }) {
             Icon(Icons.Default.Refresh, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
             Text("Versionsverlauf")
+        }
+        Spacer(modifier = Modifier.padding(vertical = 4.dp))
+        Text(
+            "Hilfe & Support",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White.copy(alpha = 0.7f),
+            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+        )
+        if (docsBaseUrl != null) {
+            androidx.compose.material3.TextButton(
+                onClick = { openExternalUri(context, "$docsBaseUrl/docs/SMILE_Benutzerhandbuch.pdf") },
+            ) {
+                Icon(Icons.AutoMirrored.Filled.MenuBook, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Benutzerhandbuch (PDF)")
+            }
+            androidx.compose.material3.TextButton(
+                onClick = { openExternalUri(context, "$docsBaseUrl/docs/SMILE_Bewertungs_Guide.pdf") },
+            ) {
+                Icon(Icons.Default.Description, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Bewertungs-Guide (PDF)")
+            }
+            androidx.compose.material3.TextButton(
+                onClick = { openExternalUri(context, "$docsBaseUrl/docs/support.html") },
+            ) {
+                Icon(Icons.AutoMirrored.Filled.HelpOutline, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("FAQ & Support-Seite")
+            }
+        }
+        androidx.compose.material3.TextButton(
+            onClick = { openExternalUri(context, "mailto:smile@ms-telfs.at") },
+        ) {
+            Icon(Icons.Default.Email, contentDescription = null)
+            Spacer(modifier = Modifier.width(8.dp))
+            Text("Support per E-Mail (smile@ms-telfs.at)")
         }
         if (hasSavedCredentials) {
             androidx.compose.material3.TextButton(onClick = {
@@ -693,9 +668,95 @@ private fun AccountRow(label: String, value: String) {
     }
 }
 
+private fun openExternalUri(context: Context, uriString: String) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(uriString))
+        context.startActivity(intent)
+    } catch (_: ActivityNotFoundException) {
+        // No browser or mail client available on this device.
+    }
+}
+
 private fun roleLabel(role: String): String = when (role) {
     "admin" -> "Administrator"
     "head_teacher" -> "Schulleitung"
     "teacher" -> "Lehrperson"
     else -> role
+}
+
+@Composable
+private fun LiveSyncAlertBanner(
+    alert: LiveSyncAlert,
+    onDismiss: () -> Unit,
+) {
+    val containerColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFF93000A)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFF065F46)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFF78350F)
+    }
+    val borderColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB).copy(alpha = 0.35f)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFF6EE7B7).copy(alpha = 0.35f)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFFFCD34D).copy(alpha = 0.35f)
+    }
+    val textColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFDAD6)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFFD1FAE5)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFFFEF3C7)
+    }
+    val iconColor = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB)
+        LiveSyncAlertKind.RESOLVED -> Color(0xFF34D399)
+        LiveSyncAlertKind.OVERDUE -> Color(0xFFFBBF24)
+    }
+    val icon = when (alert.kind) {
+        LiveSyncAlertKind.NO_SHOW -> Icons.Default.Warning
+        LiveSyncAlertKind.RESOLVED -> Icons.Default.CheckCircle
+        LiveSyncAlertKind.OVERDUE -> Icons.Default.Schedule
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(containerColor)
+            .border(BorderStroke(1.dp, borderColor), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier
+                .padding(top = 2.dp)
+                .size(20.dp),
+        )
+        Text(
+            text = buildAnnotatedString {
+                withStyle(SpanStyle(fontWeight = FontWeight.Bold)) {
+                    append(alert.titlePrefix)
+                }
+                append(" ")
+                append(alert.messageBody)
+            },
+            color = textColor,
+            fontSize = 13.sp,
+            lineHeight = 18.sp,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier.size(28.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Warnung schließen",
+                tint = textColor.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
 }

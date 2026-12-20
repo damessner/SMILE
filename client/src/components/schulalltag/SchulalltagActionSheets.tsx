@@ -203,7 +203,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           onClose={onCloseCardModal}
           labelledBy="schulalltag-card-modal-title"
           align="sheet"
-          panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
+          panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
         >
           <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
             <h2 id="schulalltag-card-modal-title" className="font-bold text-on-surface text-base flex items-center gap-2">
@@ -280,6 +280,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             }
             labelClassName="text-2xs font-bold text-on-surface-muted uppercase block mb-1"
             className="mb-4"
+            required
           >
             <textarea
               rows={3}
@@ -304,7 +305,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             outsideActiveLesson={cardOutsideLesson}
           />
 
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <button
               onClick={onCloseCardModal}
               className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -342,7 +343,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           onClose={onCloseRedCard}
           labelledBy="schulalltag-redcard-modal-title"
           align="sheet"
-          panelClassName="bg-surface-1 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-6 shadow-lg"
+          panelClassName="bg-surface-1 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
         >
           {/* Modal Header */}
           <div className="flex items-center justify-between pb-3 border-b border-rose-500/20 mb-4">
@@ -403,7 +404,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 Im nächsten Schritt müssen Sie zwingend beschreiben, was genau vorgefallen ist, bevor die Rote Karte im System gespeichert wird.
               </p>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   onClick={onCloseRedCard}
                   className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -457,6 +458,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 label="Was ist passiert? Freitext-Vorfallsbeschreibung (zwingend erforderlich):"
                 labelClassName="text-2xs font-bold uppercase text-critical block mb-1.5"
                 className=""
+                required
               >
                 <textarea
                   rows={4}
@@ -477,7 +479,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 outsideActiveLesson={redCardOutsideLesson}
               />
 
-              <div className="flex items-center justify-between pt-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
                   onClick={() => setRedCardStep(1)}
                   className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -485,7 +487,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   Zurück
                 </button>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     onClick={onCloseRedCard}
                     className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted text-sm font-bold transition"
@@ -524,7 +526,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             onClose={onCloseTimeout}
             labelledBy="schulalltag-timeout-modal-title"
             align="sheet"
-            panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-6 shadow-lg`}
+            panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg`}
           >
             <div className={`flex items-center justify-between pb-3 border-b ${isCooldown ? 'border-sky-500/20' : 'border-amber-500/20'} mb-4`}>
               <div className={`flex items-center gap-2 ${isCooldown ? 'text-info' : 'text-caution'}`}>
@@ -581,7 +583,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   </label>
                   {timeoutRetroactive && (
                     <>
-                      <div className="grid grid-cols-2 gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <FormField
                           label="Datum"
                           labelClassName="mb-1 block text-2xs font-bold uppercase text-on-surface-muted"
@@ -649,6 +651,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 }
                 hintClassName="text-2xs text-caution mt-1 block"
                 className=""
+                required={!isCooldown && !timeoutTagId}
               >
                 <textarea
                   rows={4}
@@ -663,7 +666,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 />
               </FormField>
 
-              <div className="flex items-center justify-end gap-2 pt-2">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
                   onClick={onCloseTimeout}
                   className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
@@ -715,7 +718,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             }}
             labelledBy="schulalltag-release-modal-title"
             align="sheet"
-            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-6 shadow-lg"
+            panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
           >
             <div className="flex items-center justify-between pb-3 border-b border-hairline mb-4">
               <h2 id="schulalltag-release-modal-title" className="font-bold text-on-surface text-base">
@@ -768,7 +771,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 pt-1">
+              <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={submittingRelease}

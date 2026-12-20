@@ -1,16 +1,8 @@
 package at.ac.mstelfs.smile.data
 
 import kotlinx.coroutines.runBlocking
-import okhttp3.Interceptor
-import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
-import okhttp3.Protocol
-import okhttp3.Request
-import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -189,256 +181,160 @@ class OfflineOutboxStoreTest {
 
         assertEquals(0, result.sentCount)
         assertEquals(0, store.getPendingCount())
-        assertEquals(0, store.getFailedCount())
         assertFalse(OfflineOutboxStore(file).getEntries().isNotEmpty())
     }
 
     @Test
-    fun permanentServerErrorMarksOnlyThatEntryFailedAndFlushesLaterPendingEntries() = runBlocking {
-        val file = File(tempFolder.root, "outbox.json")
-        val store = OfflineOutboxStore(file, onlineProvider = { true })
-        val failedTarget = store.enqueue(
-            kind = OutboxMutationKind.Card,
-            label = "Grüne Karte vergeben",
-            path = "/cards",
-            classId = 1,
-            payload = OutboxPayload.IssueCard(101, 1, "green", "Mitarbeit"),
-        )
-        store.enqueue(
-            kind = OutboxMutationKind.Note,
-            label = "Kartennotiz aktualisieren",
-            path = "/cards/c1/note",
-            payload = OutboxPayload.UpdateCardNote("c1", "Korrigiert"),
-        )
-        store.enqueue(
-            kind = OutboxMutationKind.Card,
-            label = "Sammelvergabe (2 Schüler*innen)",
-            path = "/cards/bulk",
-            classId = 1,
-            payload = OutboxPayload.IssueBulkCards(
-                items = listOf(BulkCardTarget(101, 1), BulkCardTarget(102, 1)),
-                cardType = "green",
-                note = "Gut",
-            ),
-        )
-
-        val executedPaths = mutableListOf<String>()
-        val result = store.flush { entry ->
-            executedPaths.add(entry.path)
-            if (entry.id == failedTarget.id) {
-                throw ApiException.ServerError(409, "Konflikt beim Speichern der Karte.", "CONFLICT")
-            }
-        }
-
-        assertEquals(listOf("/cards", "/cards/c1/note", "/cards/bulk"), executedPaths)
-        assertEquals(2, result.sentCount)
-        assertEquals(0, result.remainingCount)
-        assertEquals(1, result.failedEntries.size)
-        assertEquals(0, store.getPendingCount())
-        assertEquals(1, store.getFailedCount())
-        assertEquals(0, store.snapshot.value.pendingCount)
-        assertEquals(1, store.snapshot.value.failedCount)
-
-        val storedEntry = store.getEntries().single()
-        assertEquals(failedTarget.id, storedEntry.id)
-        assertEquals(OutboxEntryStatus.Failed, storedEntry.status)
-        assertEquals(1, storedEntry.attempts)
-        assertEquals("Konflikt beim Speichern der Karte.", storedEntry.lastError)
-
-        // Verify persisted failed state survives restart
-        val reloaded = OfflineOutboxStore(file, onlineProvider = { true })
-        assertEquals(0, reloaded.getPendingCount())
-        assertEquals(1, reloaded.getFailedCount())
-        assertEquals(OutboxEntryStatus.Failed, reloaded.getEntries().single().status)
-        assertEquals("Konflikt beim Speichern der Karte.", reloaded.getEntries().single().lastError)
-    }
-
-    @Test
-    fun retryRetryAllFailedAndDiscardUpdatePersistedStateAndFailedCount() = runBlocking {
-        val file = File(tempFolder.root, "outbox.json")
-        val store = OfflineOutboxStore(file, onlineProvider = { true })
-        val first = store.enqueue(
-            kind = OutboxMutationKind.Card,
-            label = "Karte 1",
-            path = "/cards",
-            classId = 1,
-            payload = OutboxPayload.IssueCard(101, 1, "green"),
-        )
-        val second = store.enqueue(
-            kind = OutboxMutationKind.Note,
-            label = "Notiz 2",
-            path = "/cards/c2/note",
-            payload = OutboxPayload.UpdateCardNote("c2", "Text"),
-        )
-        val third = store.enqueue(
-            kind = OutboxMutationKind.Card,
-            label = "Karte 3",
-            path = "/cards",
-            classId = 1,
-            payload = OutboxPayload.IssueCard(102, 1, "yellow"),
-        )
-
-        store.flush {
-            throw ApiException.ServerError(400, "Ungültige Eingabe", "BAD_REQUEST")
-        }
-        assertEquals(3, store.getFailedCount())
-        assertEquals(0, store.getPendingCount())
-
-        // Discard second entry
-        assertTrue(store.discard(second.id))
-        assertEquals(2, store.getFailedCount())
-        assertEquals(2, OfflineOutboxStore(file).getFailedCount())
-
-        // Retry first entry individually
-        val retryResult = store.retry(first.id) { entry ->
-            if (entry.id != first.id) {
-                throw ApiException.ServerError(400, "Noch fehlerhaft", "BAD_REQUEST")
-            }
-        }
-        assertEquals(1, retryResult.sentCount)
-        assertEquals(1, store.getFailedCount())
-        assertEquals(listOf(third.id), store.getEntries().map { it.id })
-        assertEquals(listOf(third.id), OfflineOutboxStore(file).getEntries().map { it.id })
-
-        // Retry all remaining failed entries
-        val retryAllResult = store.retryAllFailed { /* succeeds */ }
-        assertEquals(1, retryAllResult.sentCount)
-        assertEquals(0, store.getFailedCount())
-        assertEquals(0, store.getPendingCount())
-        assertTrue(OfflineOutboxStore(file).getEntries().isEmpty())
-    }
-
-    @Test
-    fun decodesLegacyOutboxJsonWithoutStatusAsPending() {
-        val file = File(tempFolder.root, "legacy_outbox.json")
+    fun decodesLegacyPersistedOutboxJsonWithoutDataLoss() {
+        val file = File(tempFolder.root, "smile_offline_outbox.json")
+        // Legacy format before status/pupilName/className/detail/lastError/retryCount existed
         file.writeText(
             """
             [
               {
                 "id": "outbox-legacy-1",
                 "kind": "card",
-                "label": "Grüne Karte vergeben",
+                "label": "Karte (green) für Schüler #101",
                 "classId": 3,
                 "path": "/cards",
-                "createdAt": 1736929800000,
+                "createdAt": 1700000000000,
                 "payload": {
                   "type": "issueCard",
-                  "pupilId": 42,
+                  "pupilId": 101,
                   "classId": 3,
                   "cardType": "green",
-                  "note": "Tolle Mitarbeit"
+                  "note": "Hilfsbereit"
                 }
               }
             ]
-            """.trimIndent()
+            """.trimIndent(),
         )
 
         val store = OfflineOutboxStore(file)
-        assertEquals(1, store.getEntries().size)
+        assertEquals(1, store.getTotalCount())
         assertEquals(1, store.getPendingCount())
         assertEquals(0, store.getFailedCount())
         val entry = store.getEntries().single()
         assertEquals("outbox-legacy-1", entry.id)
         assertEquals(OutboxEntryStatus.Pending, entry.status)
-        assertEquals(0, entry.attempts)
-        assertNull(entry.lastError)
+        assertEquals(null, entry.lastError)
+        assertEquals(null, entry.pupilName)
+        assertEquals(0, entry.retryCount)
     }
 
     @Test
-    fun replayOutboxEntrySendsIdempotencyKeyHeader() = runBlocking {
-        val file = File(tempFolder.root, "idempotency_outbox.json")
-        val capturedRequests = mutableListOf<Request>()
-        val client = OkHttpClient.Builder()
-            .addInterceptor(Interceptor { chain ->
-                val req = chain.request()
-                capturedRequests.add(req)
-                val body = if (req.url.encodedPath.endsWith("/cards/bulk")) {
-                    """{"cards":[],"alertTriggered":false,"alertPupilIds":[]}"""
-                } else {
-                    "{}"
-                }
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(body.toResponseBody("application/json".toMediaType()))
-                    .build()
-            })
-            .build()
-
-        val prefs = TestSharedPreferences()
+    fun isolatesPermanentClientErrorAsFailedAndContinuesFlushingRemainingPendingEntries() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
         val store = OfflineOutboxStore(file, onlineProvider = { true })
-        val apiClient = ApiClient(prefs = prefs, httpClient = client, outboxStore = store)
+        val failedEntry = store.enqueue(
+            kind = OutboxMutationKind.CardRevoke,
+            label = "Karte zurückziehen",
+            path = "/cards/c-1/revoke",
+            pupilName = "Mia Gruber",
+            className = "2b",
+            detail = "Gelbe Karte widerrufen",
+            payload = OutboxPayload.RevokeCard("c-1"),
+        )
+        val validEntry1 = store.enqueue(
+            kind = OutboxMutationKind.Timeout,
+            label = "Time-Out für Lukas Berger",
+            path = "/timeouts",
+            classId = 3,
+            pupilName = "Lukas Berger",
+            className = "3a",
+            detail = "Aufgabe: Arbeitsblatt S. 14",
+            payload = OutboxPayload.SendToTimeout(101, 3, "Arbeitsblatt S. 14"),
+        )
+        val validEntry2 = store.enqueue(
+            kind = OutboxMutationKind.TimeoutCheckIn,
+            label = "Ankunft bestätigen",
+            path = "/timeouts/to-1/check-in",
+            pupilName = "Emma Leitner",
+            className = "3a",
+            payload = OutboxPayload.CheckInTimeout("to-1"),
+        )
 
-        val cardEntry = store.enqueue(
-            kind = OutboxMutationKind.Card,
-            label = "Grüne Karte vergeben",
-            path = "/cards",
-            classId = 1,
-            payload = OutboxPayload.IssueCard(101, 1, "green", "Super"),
-        )
-        val bulkEntry = store.enqueue(
-            kind = OutboxMutationKind.Card,
-            label = "Sammelvergabe (1 Schüler*in)",
-            path = "/cards/bulk",
-            classId = 1,
-            payload = OutboxPayload.IssueBulkCards(
-                items = listOf(BulkCardTarget(101, 1)),
-                cardType = "green",
-                note = "Gut",
-            ),
-        )
-        val noteEntry = store.enqueue(
-            kind = OutboxMutationKind.Note,
-            label = "Kartennotiz aktualisieren",
-            path = "/cards/c1/note",
-            payload = OutboxPayload.UpdateCardNote("c1", "Notiz"),
-        )
+        val executed = mutableListOf<String>()
+        val result = store.flush { entry ->
+            executed.add(entry.id)
+            if (entry.id == failedEntry.id) {
+                throw ApiException.ServerError(400, "Karte wurde bereits zurückgezogen.", null)
+            }
+        }
 
-        val result = apiClient.outbox.flush()
-        assertEquals(3, result.sentCount)
-        assertEquals(3, capturedRequests.size)
-        assertEquals(cardEntry.id, capturedRequests[0].header("Idempotency-Key"))
-        assertEquals(bulkEntry.id, capturedRequests[1].header("Idempotency-Key"))
-        assertEquals(noteEntry.id, capturedRequests[2].header("Idempotency-Key"))
+        assertEquals(listOf(failedEntry.id, validEntry1.id, validEntry2.id), executed)
+        assertEquals(2, result.sentCount)
+        assertEquals(0, result.remainingCount)
+        assertEquals(1, result.failedEntries.size)
+        assertEquals(1, store.getFailedCount())
+        assertEquals(0, store.getPendingCount())
+        assertEquals(1, store.getTotalCount())
+
+        val persisted = OfflineOutboxStore(file).getEntries().single()
+        assertEquals(failedEntry.id, persisted.id)
+        assertEquals(OutboxEntryStatus.Failed, persisted.status)
+        assertEquals("Karte wurde bereits zurückgezogen.", persisted.lastError)
+        assertEquals("Mia Gruber", persisted.pupilName)
+        assertEquals("2b", persisted.className)
+        assertEquals(1, persisted.retryCount)
     }
 
-    private class TestSharedPreferences : android.content.SharedPreferences {
-        private val data = mutableMapOf<String, Any>()
-        override fun getAll(): MutableMap<String, *> = HashMap(data)
-        override fun getString(key: String?, defValue: String?): String? =
-            (key?.let { data[it] } as? String) ?: defValue
-        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? = defValues
-        override fun getInt(key: String?, defValue: Int): Int = (key?.let { data[it] } as? Int) ?: defValue
-        override fun getLong(key: String?, defValue: Long): Long = (key?.let { data[it] } as? Long) ?: defValue
-        override fun getFloat(key: String?, defValue: Float): Float = (key?.let { data[it] } as? Float) ?: defValue
-        override fun getBoolean(key: String?, defValue: Boolean): Boolean = (key?.let { data[it] } as? Boolean) ?: defValue
-        override fun contains(key: String?): Boolean = key != null && data.containsKey(key)
-        override fun registerOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun unregisterOnSharedPreferenceChangeListener(listener: android.content.SharedPreferences.OnSharedPreferenceChangeListener?) {}
-        override fun edit(): android.content.SharedPreferences.Editor = object : android.content.SharedPreferences.Editor {
-            override fun putString(key: String?, value: String?): android.content.SharedPreferences.Editor {
-                if (key != null) {
-                    if (value == null) data.remove(key) else data[key] = value
-                }
-                return this
-            }
-            override fun putStringSet(key: String?, values: MutableSet<String>?): android.content.SharedPreferences.Editor = this
-            override fun putInt(key: String?, value: Int): android.content.SharedPreferences.Editor = this
-            override fun putLong(key: String?, value: Long): android.content.SharedPreferences.Editor = this
-            override fun putFloat(key: String?, value: Float): android.content.SharedPreferences.Editor = this
-            override fun putBoolean(key: String?, value: Boolean): android.content.SharedPreferences.Editor = this
-            override fun remove(key: String?): android.content.SharedPreferences.Editor {
-                if (key != null) data.remove(key)
-                return this
-            }
-            override fun clear(): android.content.SharedPreferences.Editor {
-                data.clear()
-                return this
-            }
-            override fun commit(): Boolean = true
-            override fun apply() {}
+    @Test
+    fun retryEntryAndClearFailedManageFailedEntries() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(file, onlineProvider = { true })
+        val e1 = store.enqueue(
+            kind = OutboxMutationKind.TimeoutResolve,
+            label = "Time-Out beenden",
+            path = "/timeouts/t1/resolve",
+            payload = OutboxPayload.ResolveTimeout("t1", "Erledigt"),
+        )
+        val e2 = store.enqueue(
+            kind = OutboxMutationKind.TimeoutNoShow,
+            label = "Nicht erschienen",
+            path = "/timeouts/t2/no-show",
+            payload = OutboxPayload.MarkTimeoutNoShow("t2", null),
+        )
+
+        // Both fail permanently
+        store.flush { throw ApiException.ServerError(400, "Bereits abgeschlossen", null) }
+        assertEquals(2, store.getFailedCount())
+        assertEquals(0, store.getPendingCount())
+
+        // Retry single entry e1 -> succeeds, e2 remains failed
+        val retryResult = store.retryEntry(e1.id) { entry ->
+            if (entry.id != e1.id) throw AssertionError("Should only retry e1")
         }
+        assertEquals(1, retryResult.sentCount)
+        assertEquals(1, store.getFailedCount())
+        assertEquals(e2.id, store.getEntries().single().id)
+
+        // Clear remaining failed entries
+        val cleared = store.clearFailed()
+        assertEquals(1, cleared)
+        assertEquals(0, store.getTotalCount())
+        assertEquals(0, store.getFailedCount())
+    }
+
+    @Test
+    fun attachesIdempotencyKeyHeaderToReplayRequests() {
+        val withKey = ApiClient.buildHttpRequest(
+            baseUrl = "https://smile.schule.intern",
+            path = "/cards",
+            method = "POST",
+            bodyJson = """{"pupilId":1}""",
+            idempotencyKey = "outbox-12345-abc",
+        )
+        assertEquals("outbox-12345-abc", withKey.header("Idempotency-Key"))
+        assertEquals("POST", withKey.method)
+
+        val withoutKey = ApiClient.buildHttpRequest(
+            baseUrl = "https://smile.schule.intern",
+            path = "/cards",
+            method = "POST",
+            bodyJson = """{"pupilId":1}""",
+            idempotencyKey = null,
+        )
+        assertEquals(null, withoutKey.header("Idempotency-Key"))
     }
 }

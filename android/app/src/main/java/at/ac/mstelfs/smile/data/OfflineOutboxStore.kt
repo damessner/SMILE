@@ -22,9 +22,27 @@ import java.io.File
 import java.util.UUID
 
 @Serializable
+enum class OutboxEntryStatus {
+    @SerialName("pending") Pending,
+    @SerialName("sending") Sending,
+    @SerialName("failed") Failed,
+}
+
+@Serializable
 enum class OutboxMutationKind {
     @SerialName("card") Card,
+    @SerialName("red_card") RedCard,
+    @SerialName("bulk_card") BulkCard,
     @SerialName("note") Note,
+    @SerialName("card_note_edit") CardNoteEdit,
+    @SerialName("card_revoke") CardRevoke,
+    @SerialName("bulk_card_revoke") BulkCardRevoke,
+    @SerialName("timeout") Timeout,
+    @SerialName("cooldown") Cooldown,
+    @SerialName("timeout_resolve") TimeoutResolve,
+    @SerialName("timeout_delete") TimeoutDelete,
+    @SerialName("timeout_check_in") TimeoutCheckIn,
+    @SerialName("timeout_no_show") TimeoutNoShow,
     @SerialName("rating") Rating,
 }
 
@@ -63,6 +81,64 @@ sealed class OutboxPayload {
     ) : OutboxPayload()
 
     @Serializable
+    @SerialName("revokeCard")
+    data class RevokeCard(
+        val cardId: String,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("revokeBulkCards")
+    data class RevokeBulkCards(
+        val cardIds: List<String>,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("sendToTimeout")
+    data class SendToTimeout(
+        val pupilId: Int,
+        val classId: Int,
+        val taskAssignment: String,
+        val tagId: String? = null,
+        val retroactiveDate: String? = null,
+        val retroactivePeriod: Int? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("sendToCooldown")
+    data class SendToCooldown(
+        val pupilId: Int,
+        val classId: Int,
+        val note: String? = null,
+        val tagId: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("resolveTimeout")
+    data class ResolveTimeout(
+        val id: String,
+        val resolutionNote: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("deleteTimeout")
+    data class DeleteTimeout(
+        val id: String,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("checkInTimeout")
+    data class CheckInTimeout(
+        val id: String,
+    ) : OutboxPayload()
+
+    @Serializable
+    @SerialName("markTimeoutNoShow")
+    data class MarkTimeoutNoShow(
+        val id: String,
+        val resolutionNote: String? = null,
+    ) : OutboxPayload()
+
+    @Serializable
     @SerialName("saveProposedRank")
     data class SaveProposedRank(
         val pupilId: Int,
@@ -90,33 +166,29 @@ sealed class OutboxPayload {
 }
 
 @Serializable
-enum class OutboxEntryStatus {
-    @SerialName("pending") Pending,
-    @SerialName("sending") Sending,
-    @SerialName("failed") Failed,
-}
-
-@Serializable
 data class OutboxEntry(
     val id: String,
     val kind: OutboxMutationKind,
-    val label: String,
+    val label: String = "",
+    val pupilName: String? = null,
+    val className: String? = null,
+    val detail: String? = null,
     val classId: Int? = null,
     val path: String,
     val createdAt: Long,
     val payload: OutboxPayload,
     val status: OutboxEntryStatus = OutboxEntryStatus.Pending,
-    val attempts: Int = 0,
     val lastError: String? = null,
+    val retryCount: Int = 0,
 )
 
 data class OutboxSnapshot(
     val entries: List<OutboxEntry> = emptyList(),
     val pendingCount: Int = 0,
     val failedCount: Int = 0,
+    val totalCount: Int = 0,
     val isFlushing: Boolean = false,
     val isOnline: Boolean = true,
-    val lastError: String? = null,
     val lastFlushedAt: Long = 0L,
 )
 
@@ -197,7 +269,6 @@ class OfflineOutboxStore(
     private val entries = mutableListOf<OutboxEntry>()
     private var isFlushing = false
     private var isOnline = onlineProvider()
-    private var lastError: String? = null
     private var lastFlushedAt = 0L
 
     @Volatile
@@ -253,12 +324,17 @@ class OfflineOutboxStore(
         entries.count { it.status == OutboxEntryStatus.Failed }
     }
 
+    fun getTotalCount(): Int = synchronized(lock) { entries.size }
+
     fun enqueue(
         kind: OutboxMutationKind,
         label: String,
         path: String,
         payload: OutboxPayload,
         classId: Int? = null,
+        pupilName: String? = null,
+        className: String? = null,
+        detail: String? = null,
     ): OutboxEntry {
         if (isDisallowedPath(path)) {
             throw IllegalArgumentException(
@@ -269,13 +345,16 @@ class OfflineOutboxStore(
             id = "outbox-${System.currentTimeMillis()}-${UUID.randomUUID().toString().take(8)}",
             kind = kind,
             label = label,
+            pupilName = pupilName?.trim()?.takeIf { it.isNotEmpty() },
+            className = className?.trim()?.takeIf { it.isNotEmpty() },
+            detail = detail?.trim()?.takeIf { it.isNotEmpty() },
             classId = classId,
             path = path,
             createdAt = System.currentTimeMillis(),
             payload = payload,
             status = OutboxEntryStatus.Pending,
-            attempts = 0,
             lastError = null,
+            retryCount = 0,
         )
         synchronized(lock) {
             entries.add(entry)
@@ -288,18 +367,33 @@ class OfflineOutboxStore(
     fun remove(id: String): Boolean = synchronized(lock) {
         val removed = entries.removeAll { it.id == id }
         if (removed) {
-            if (entries.none { it.status == OutboxEntryStatus.Failed }) {
-                lastError = null
-            }
             persistLocked()
             emitLocked()
         }
         removed
     }
 
-    fun discard(id: String): Boolean = remove(id)
+    fun clearFailed(): Int = synchronized(lock) {
+        val before = entries.size
+        entries.removeAll { it.status == OutboxEntryStatus.Failed }
+        val removedCount = before - entries.size
+        if (removedCount > 0) {
+            persistLocked()
+            emitLocked()
+        }
+        removedCount
+    }
 
-    suspend fun retry(
+    fun clear() {
+        synchronized(lock) {
+            if (entries.isEmpty() && !isFlushing) return
+            entries.clear()
+            persistLocked()
+            emitLocked()
+        }
+    }
+
+    suspend fun retryEntry(
         id: String,
         isClassLocked: ((Int) -> Boolean)? = null,
         customExecutor: (suspend (OutboxEntry) -> Unit)? = null,
@@ -324,15 +418,15 @@ class OfflineOutboxStore(
         return flush(isClassLocked = isClassLocked, customExecutor = customExecutor)
     }
 
-    suspend fun retryAllFailed(
+    suspend fun retryAll(
         isClassLocked: ((Int) -> Boolean)? = null,
         customExecutor: (suspend (OutboxEntry) -> Unit)? = null,
     ): OutboxFlushResult {
         synchronized(lock) {
             var changed = false
-            for (idx in entries.indices) {
-                if (entries[idx].status == OutboxEntryStatus.Failed) {
-                    entries[idx] = entries[idx].copy(
+            for (i in entries.indices) {
+                if (entries[i].status == OutboxEntryStatus.Failed) {
+                    entries[i] = entries[i].copy(
                         status = OutboxEntryStatus.Pending,
                         lastError = null,
                     )
@@ -340,22 +434,11 @@ class OfflineOutboxStore(
                 }
             }
             if (changed) {
-                lastError = null
                 persistLocked()
                 emitLocked()
             }
         }
         return flush(isClassLocked = isClassLocked, customExecutor = customExecutor)
-    }
-
-    fun clear() {
-        synchronized(lock) {
-            if (entries.isEmpty() && !isFlushing && lastError == null) return
-            entries.clear()
-            lastError = null
-            persistLocked()
-            emitLocked()
-        }
     }
 
     suspend fun flush(
@@ -366,10 +449,7 @@ class OfflineOutboxStore(
             ?: return OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
 
         return flushMutex.withLock {
-            val hasPending = synchronized(lock) {
-                entries.any { it.status == OutboxEntryStatus.Pending }
-            }
-            if (!hasPending || !onlineProvider()) {
+            if (getPendingCount() == 0 || !onlineProvider()) {
                 return@withLock OutboxFlushResult(0, getPendingCount(), emptyList(), emptyList())
             }
 
@@ -387,15 +467,7 @@ class OfflineOutboxStore(
                     if (!onlineProvider()) break
 
                     val current = synchronized(lock) {
-                        val idx = entries.indexOfFirst { it.status == OutboxEntryStatus.Pending }
-                        if (idx == -1) {
-                            null
-                        } else {
-                            val sending = entries[idx].copy(status = OutboxEntryStatus.Sending)
-                            entries[idx] = sending
-                            emitLocked()
-                            sending
-                        }
+                        entries.firstOrNull { it.status == OutboxEntryStatus.Pending }
                     } ?: break
 
                     if (
@@ -407,36 +479,40 @@ class OfflineOutboxStore(
                         continue
                     }
 
+                    val markedSending = synchronized(lock) {
+                        val idx = entries.indexOfFirst { it.id == current.id }
+                        if (idx == -1) {
+                            false
+                        } else {
+                            entries[idx] = entries[idx].copy(status = OutboxEntryStatus.Sending)
+                            emitLocked()
+                            true
+                        }
+                    }
+                    if (!markedSending) break
+
                     try {
                         runEntry(current)
-                        val stillPresent = synchronized(lock) {
+                        val removed = synchronized(lock) {
                             val idx = entries.indexOfFirst { it.id == current.id }
                             if (idx == -1) {
                                 false
                             } else {
                                 entries.removeAt(idx)
-                                lastError = null
                                 persistLocked()
                                 emitLocked()
                                 true
                             }
                         }
-                        if (!stillPresent) break
+                        if (!removed) break
                         sentCount += 1
                     } catch (error: Throwable) {
-                        val stillPresent = synchronized(lock) {
-                            entries.any { it.id == current.id }
-                        }
+                        val stillPresent = synchronized(lock) { entries.any { it.id == current.id } }
                         if (!stillPresent) break
 
                         if (error is ApiException.Unauthorized) {
                             // Session expired: clear entire queue to prevent cross-session leakage.
-                            synchronized(lock) {
-                                entries.clear()
-                                lastError = "Sitzung abgelaufen. Ausstehende Änderungen wurden verworfen."
-                                persistLocked()
-                                emitLocked()
-                            }
+                            clear()
                             break
                         }
 
@@ -458,17 +534,10 @@ class OfflineOutboxStore(
 
                         if (isOfflineOrNetworkError(error)) {
                             // Preserve FIFO order: revert to pending, stop flushing, and keep queued.
-                            val networkMessage = error.localizedMessage?.takeIf { it.isNotBlank() }
-                                ?: "Keine Verbindung zum Server."
                             synchronized(lock) {
                                 val idx = entries.indexOfFirst { it.id == current.id }
                                 if (idx != -1) {
-                                    entries[idx] = entries[idx].copy(
-                                        status = OutboxEntryStatus.Pending,
-                                        attempts = entries[idx].attempts + 1,
-                                        lastError = networkMessage,
-                                    )
-                                    lastError = networkMessage
+                                    entries[idx] = entries[idx].copy(status = OutboxEntryStatus.Pending)
                                     persistLocked()
                                     emitLocked()
                                 }
@@ -476,26 +545,29 @@ class OfflineOutboxStore(
                             break
                         }
 
-                        // Permanent server/client error: mark this entry failed and continue flushing later pending entries.
-                        val errorText = error.localizedMessage?.takeIf { it.isNotBlank() }
+                        // Permanent server/business error (e.g. 400, 403, 404, 409): mark visible
+                        // failed state and continue flushing remaining pending entries.
+                        val errorMessage = error.message?.takeIf { it.isNotBlank() }
                             ?: "Eintrag konnte nicht gesendet werden."
-                        var failedEntry: OutboxEntry? = null
+                        var failedSnapshot = current.copy(
+                            status = OutboxEntryStatus.Failed,
+                            retryCount = current.retryCount + 1,
+                            lastError = errorMessage,
+                        )
                         synchronized(lock) {
                             val idx = entries.indexOfFirst { it.id == current.id }
                             if (idx != -1) {
-                                val updated = entries[idx].copy(
+                                failedSnapshot = entries[idx].copy(
                                     status = OutboxEntryStatus.Failed,
-                                    attempts = entries[idx].attempts + 1,
-                                    lastError = errorText,
+                                    retryCount = entries[idx].retryCount + 1,
+                                    lastError = errorMessage,
                                 )
-                                entries[idx] = updated
-                                failedEntry = updated
-                                lastError = errorText
+                                entries[idx] = failedSnapshot
                                 persistLocked()
                                 emitLocked()
                             }
                         }
-                        failedEntry?.let { failed.add(it to error) }
+                        failed.add(failedSnapshot to error)
                     }
                 }
             } finally {
@@ -537,12 +609,11 @@ class OfflineOutboxStore(
                 decoded
                     .filterNot { isDisallowedPath(it.path) }
                     .map { entry ->
-                        if (entry.status == OutboxEntryStatus.Sending) {
-                            entry.copy(status = OutboxEntryStatus.Pending)
-                        } else {
-                            entry
-                        }
-                    }
+                        val normalizedStatus =
+                            if (entry.status == OutboxEntryStatus.Failed) OutboxEntryStatus.Failed
+                            else OutboxEntryStatus.Pending
+                        entry.copy(status = normalizedStatus)
+                    },
             )
         } catch (_: Exception) {
             entries.clear()
@@ -565,17 +636,17 @@ class OfflineOutboxStore(
     }
 
     private fun emitLocked() {
-        val pending = entries.count {
+        val pendingCount = entries.count {
             it.status == OutboxEntryStatus.Pending || it.status == OutboxEntryStatus.Sending
         }
-        val failed = entries.count { it.status == OutboxEntryStatus.Failed }
+        val failedCount = entries.count { it.status == OutboxEntryStatus.Failed }
         _snapshot.value = OutboxSnapshot(
             entries = entries.toList(),
-            pendingCount = pending,
-            failedCount = failed,
+            pendingCount = pendingCount,
+            failedCount = failedCount,
+            totalCount = entries.size,
             isFlushing = isFlushing,
             isOnline = isOnline,
-            lastError = lastError,
             lastFlushedAt = lastFlushedAt,
         )
     }

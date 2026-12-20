@@ -5,11 +5,22 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     let user: User
 
+    @StateObject private var liveSync = LiveSyncClient(api: APIClient.shared)
     @State private var selectedTab: AppTab = .schulalltag
+    @State private var selectedClassId: Int?
     @State private var activeTimeoutCount: Int = 0
+    @State private var pendingEscalationCount: Int = 0
+    @State private var escalationsForbidden = false
+    @State private var showEscalationsSheet = false
+    @State private var schulalltagRefreshTick: Int = 0
+    @State private var lernwerkstattRefreshTick: Int = 0
     @State private var showAccountSheet = false
     @State private var showWhatsNew = false
     @State private var showOutboxSheet = false
+
+    private var canShowEscalations: Bool {
+        (user.isSchoolLeadership || api.isDemoMode) && !escalationsForbidden
+    }
 
     enum AppTab: Hashable {
         case schulalltag
@@ -17,12 +28,22 @@ struct MainTabView: View {
         case statistik
     }
 
+    struct PollingKey: Equatable {
+        let isActive: Bool
+        let selectedTab: AppTab
+    }
+
     var body: some View {
         TabView(selection: $selectedTab) {
             NavigationStack {
                 SchulalltagView(
                     user: user,
-                    onActiveCountChanged: { count in activeTimeoutCount = count }
+                    refreshTick: schulalltagRefreshTick,
+                    onActiveCountChanged: { count in activeTimeoutCount = count },
+                    onSelectedClassChanged: { classId in
+                        selectedClassId = classId
+                        liveSync.updateSelectedClass(classId)
+                    }
                 )
                 .toolbar { accountToolbarItem }
             }
@@ -34,6 +55,7 @@ struct MainTabView: View {
             NavigationStack {
                 LernwerkstattView(
                     isReadOnly: user.viewAs == true,
+                    refreshTick: lernwerkstattRefreshTick,
                     onActiveCountChanged: { count in activeTimeoutCount = count }
                 )
                 .toolbar { accountToolbarItem }
@@ -55,48 +77,93 @@ struct MainTabView: View {
 
         }
         .safeAreaInset(edge: .top) {
-            if user.viewAs == true {
-                HStack(spacing: 8) {
-                    Image(systemName: "eye.fill")
-                    Text("Ansicht als \(user.actUsername ?? user.username) — schreibgeschützt.")
-                        .font(.caption.weight(.semibold))
-                    Spacer()
+            VStack(spacing: 0) {
+                if user.viewAs == true {
+                    HStack(spacing: 8) {
+                        Image(systemName: "eye.fill")
+                        Text("Ansicht als \(user.actUsername ?? user.username) — schreibgeschützt.")
+                            .font(.caption.weight(.semibold))
+                        Spacer()
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(Color.orange.opacity(0.30))
                 }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(Color.orange.opacity(0.30))
+                if let alert = liveSync.currentAlert {
+                    LiveSyncAlertBannerView(alert: alert) {
+                        liveSync.dismissAlert()
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
             }
+            .animation(.easeInOut(duration: 0.2), value: liveSync.currentAlert?.id)
+        }
+        .sheet(isPresented: $showEscalationsSheet) {
+            EscalationsSheet(
+                isReadOnly: user.viewAs == true,
+                readOnlyUsername: user.actUsername ?? user.username,
+                onPendingCountChanged: { count in
+                    pendingEscalationCount = count
+                },
+                onForbidden: {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                }
+            )
+            .environmentObject(api)
         }
         .sheet(isPresented: $showAccountSheet) {
-            AccountSheetView(user: user)
+            AccountSheetView(user: user, onBeforeLogout: { liveSync.stop() })
                 .environmentObject(api)
         }
         .sheet(isPresented: $showWhatsNew) {
             WhatsNewSheet()
         }
         .sheet(isPresented: $showOutboxSheet) {
-            OutboxQueueSheet(outbox: api.outbox)
+            OfflineOutboxSheetView(outbox: api.outbox)
         }
         .task {
             if user.viewAs != true, !ReleaseNotesStore.hasSeen(username: user.username) {
                 ReleaseNotesStore.markSeen(username: user.username)
                 showWhatsNew = true
             }
+            liveSync.start(user: user, selectedClassId: selectedClassId)
+            await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
             await refreshActiveBadge()
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                if Task.isCancelled { break }
+        }
+        .task(id: PollingKey(isActive: scenePhase == .active, selectedTab: selectedTab)) {
+            await MainTabPollingScheduler.runPollingLoop(
+                isActive: scenePhase == .active,
+                selectedTab: selectedTab
+            ) { tab in
+                await dispatchRefresh(for: tab)
+            }
+        }
+        .onChange(of: liveSync.timeoutRefreshTick) { _, _ in
+            Task {
                 await refreshActiveBadge()
             }
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
+                liveSync.start(user: user, selectedClassId: selectedClassId)
                 Task {
+                    let previousFlush = api.outbox.lastFlushedAt
                     await api.flushOutbox()
+                    let didFlushOutbox = api.outbox.lastFlushedAt != previousFlush
+                    if !(didFlushOutbox && selectedTab == .schulalltag) {
+                        await dispatchRefresh(for: selectedTab)
+                    }
                     await refreshActiveBadge()
+                    await liveSync.reconcileMissedNoShows(user: user, selectedClassId: selectedClassId)
                 }
+            } else {
+                liveSync.stop()
             }
+        }
+        .onDisappear {
+            liveSync.stop()
         }
     }
 
@@ -108,32 +175,116 @@ struct MainTabView: View {
             }
         }
         ToolbarItem(placement: .topBarTrailing) {
-            Button {
-                showAccountSheet = true
-            } label: {
-                HStack(spacing: 6) {
-                    Circle()
-                        .fill(Color.blue.opacity(0.25))
-                        .frame(width: 28, height: 28)
-                        .overlay(
-                            Text(user.shortBadge.prefix(3))
-                                .font(.caption2.weight(.bold))
-                                .foregroundStyle(.blue)
-                        )
-                    Text(user.shortBadge)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.primary)
+            HStack(spacing: 8) {
+                if canShowEscalations {
+                    Button {
+                        showEscalationsSheet = true
+                    } label: {
+                        HStack(spacing: 5) {
+                            Text("Mahnungen")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(Color(red: 1.0, green: 0.85, blue: 0.84))
+                            if pendingEscalationCount > 0 {
+                                Text("\(pendingEscalationCount)")
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(Color(red: 0.36, green: 0.0, blue: 0.03))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Color(red: 1.0, green: 0.33, blue: 0.32), in: Capsule())
+                            }
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color(red: 0.58, green: 0.0, blue: 0.04), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Mahnungen öffnen, \(pendingEscalationCount) offen")
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.white.opacity(0.06), in: Capsule())
+
+                Button {
+                    showAccountSheet = true
+                } label: {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(Color.blue.opacity(0.25))
+                            .frame(width: 28, height: 28)
+                            .overlay(
+                                Text(user.shortBadge.prefix(3))
+                                    .font(.caption2.weight(.bold))
+                                    .foregroundStyle(.blue)
+                            )
+                        Text(user.shortBadge)
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.primary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.white.opacity(0.06), in: Capsule())
+                }
             }
         }
+    }
+
+    private func dispatchRefresh(for tab: AppTab) async {
+        await MainTabPollingScheduler.dispatchTick(
+            for: tab,
+            onSchulalltag: { schulalltagRefreshTick += 1 },
+            onLernwerkstatt: { lernwerkstattRefreshTick += 1 },
+            onStatistik: { await refreshActiveBadge() }
+        )
     }
 
     private func refreshActiveBadge() async {
         if let active = try? await api.getActiveTimeouts() {
             activeTimeoutCount = active.count
+        }
+        if canShowEscalations {
+            do {
+                let res = try await api.getTimeoutEscalations()
+                pendingEscalationCount = res.totalPendingCount
+            } catch let apiError as APIError {
+                if case .serverError(let status, _, _) = apiError, status == 403 {
+                    escalationsForbidden = true
+                    pendingEscalationCount = 0
+                }
+            } catch {
+                // Keep previous badge on transient network errors
+            }
+        }
+    }
+}
+
+@MainActor
+enum MainTabPollingScheduler {
+    static func dispatchTick(
+        for tab: MainTabView.AppTab,
+        onSchulalltag: () -> Void,
+        onLernwerkstatt: () -> Void,
+        onStatistik: () async -> Void
+    ) async {
+        switch tab {
+        case .schulalltag:
+            onSchulalltag()
+        case .lernwerkstatt:
+            onLernwerkstatt()
+        case .statistik:
+            await onStatistik()
+        }
+    }
+
+    static func runPollingLoop(
+        isActive: Bool,
+        selectedTab: MainTabView.AppTab,
+        sleep: () async -> Void = {
+            try? await Task.sleep(for: .seconds(30))
+        },
+        onTick: (MainTabView.AppTab) async -> Void
+    ) async {
+        guard isActive else { return }
+        while !Task.isCancelled {
+            await sleep()
+            guard !Task.isCancelled else { break }
+            await onTick(selectedTab)
         }
     }
 }
@@ -142,6 +293,7 @@ struct AccountSheetView: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
     let user: User
+    var onBeforeLogout: () -> Void = {}
 
     @State private var hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
 
@@ -164,6 +316,29 @@ struct AccountSheetView: View {
                     }
                 }
 
+                Section("Hilfe & Support") {
+                    if let manualURL = docURL("SMILE_Benutzerhandbuch.pdf") {
+                        Link(destination: manualURL) {
+                            Label("Benutzerhandbuch (PDF)", systemImage: "book.closed")
+                        }
+                    }
+                    if let guideURL = docURL("SMILE_Bewertungs_Guide.pdf") {
+                        Link(destination: guideURL) {
+                            Label("Bewertungs-Guide (PDF)", systemImage: "checklist")
+                        }
+                    }
+                    if let supportURL = docURL("support.html") {
+                        Link(destination: supportURL) {
+                            Label("FAQ & Support-Seite", systemImage: "questionmark.circle")
+                        }
+                    }
+                    if let mailURL = URL(string: "mailto:smile@ms-telfs.at") {
+                        Link(destination: mailURL) {
+                            Label("Support per E-Mail (smile@ms-telfs.at)", systemImage: "envelope")
+                        }
+                    }
+                }
+
                 Section("Sicherheit") {
                     if hasSavedCredentials {
                         Button(role: .destructive) {
@@ -178,6 +353,7 @@ struct AccountSheetView: View {
 
                 Section {
                     Button(role: .destructive) {
+                        onBeforeLogout()
                         Task {
                             await api.logout()
                             dismiss()
@@ -206,6 +382,14 @@ struct AccountSheetView: View {
         }
     }
 
+    private func docURL(_ filename: String) -> URL? {
+        guard !api.isDemoMode,
+              let base = APIClient.normalizeServerURL(api.baseURL) else {
+            return nil
+        }
+        return URL(string: "\(base)/docs/\(filename)")
+    }
+
     private func roleLabel(_ role: String) -> String {
         switch role {
         case "admin": return "Administrator"
@@ -220,206 +404,134 @@ private struct OutboxStatusPill: View {
     @ObservedObject var outbox: OfflineOutboxStore
     let onTap: () -> Void
 
-    private var hasFailures: Bool { outbox.failedCount > 0 }
-
-    private var foregroundTint: Color {
-        hasFailures
-            ? Color(red: 0.99, green: 0.65, blue: 0.65)
-            : Color(red: 0.98, green: 0.75, blue: 0.14)
-    }
-
-    private var backgroundTint: Color {
-        hasFailures ? Color.red.opacity(0.22) : Color.orange.opacity(0.18)
-    }
-
-    private var strokeTint: Color {
-        hasFailures ? Color.red.opacity(0.55) : Color.orange.opacity(0.45)
-    }
-
-    private var statusText: String {
-        if outbox.isFlushing {
-            return "Synchronisiere…"
-        }
-        if hasFailures {
-            return "\(outbox.failedCount) fehlgeschlagen"
-        }
-        return "\(outbox.pendingCount) ausstehend"
-    }
-
     var body: some View {
-        if outbox.pendingCount > 0 || outbox.failedCount > 0 || outbox.isFlushing {
+        if outbox.totalCount > 0 || outbox.isFlushing {
+            let hasFailed = outbox.failedCount > 0
+            let foreground = hasFailed
+                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                : Color(red: 0.98, green: 0.75, blue: 0.14)
+            let background = hasFailed
+                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.45)
+                : Color.orange.opacity(0.18)
+            let stroke = hasFailed
+                ? Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.55)
+                : Color.orange.opacity(0.45)
+            let labelText: String = {
+                if outbox.isFlushing {
+                    return "Synchronisiere…"
+                }
+                if hasFailed && outbox.pendingCount > 0 {
+                    return "\(outbox.failedCount) fehlgeschl. · \(outbox.pendingCount)"
+                }
+                if hasFailed {
+                    return "\(outbox.failedCount) fehlgeschlagen"
+                }
+                return "\(outbox.pendingCount) ausstehend"
+            }()
+
             Button(action: onTap) {
                 HStack(spacing: 5) {
                     if outbox.isFlushing {
                         ProgressView()
                             .controlSize(.mini)
-                            .tint(foregroundTint)
+                            .tint(foreground)
                     } else {
-                        Image(systemName: hasFailures ? "exclamationmark.circle.fill" : "arrow.triangle.2.circlepath")
+                        Image(systemName: hasFailed ? "exclamationmark.circle.fill" : "arrow.triangle.2.circlepath")
                             .font(.caption2.weight(.bold))
                     }
-                    Text(statusText)
+                    Text(labelText)
                         .font(.caption2.weight(.bold))
                 }
-                .foregroundStyle(foregroundTint)
+                .foregroundStyle(foreground)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 5)
-                .background(backgroundTint, in: Capsule())
+                .background(background, in: Capsule())
                 .overlay(
                     Capsule()
-                        .stroke(strokeTint, lineWidth: 1)
+                        .stroke(stroke, lineWidth: 1)
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(
-                hasFailures
-                    ? "Fehlgeschlagene Offline-Änderungen anzeigen"
-                    : "Offline-Warteschlange anzeigen"
-            )
+            .accessibilityLabel("Offline-Warteschlange öffnen")
         }
     }
 }
 
-struct OutboxQueueSheet: View {
-    @ObservedObject var outbox: OfflineOutboxStore
-    @Environment(\.dismiss) private var dismiss
+private struct LiveSyncAlertBannerView: View {
+    let alert: LiveSyncAlert
+    let onDismiss: () -> Void
 
-    private static let timestampFormatter: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.locale = Locale(identifier: "de_AT")
-        formatter.dateFormat = "dd.MM.yyyy, HH:mm"
-        return formatter
-    }()
+    private var containerColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 0.58, green: 0.0, blue: 0.04)
+        case .resolved: return Color(red: 0.02, green: 0.37, blue: 0.27)
+        case .overdue: return Color(red: 0.47, green: 0.21, blue: 0.06)
+        }
+    }
+
+    private var borderColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.35)
+        case .resolved: return Color(red: 0.43, green: 0.91, blue: 0.72).opacity(0.35)
+        case .overdue: return Color(red: 0.99, green: 0.83, blue: 0.30).opacity(0.35)
+        }
+    }
+
+    private var textColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 1.0, green: 0.85, blue: 0.84)
+        case .resolved: return Color(red: 0.82, green: 0.98, blue: 0.90)
+        case .overdue: return Color(red: 1.0, green: 0.95, blue: 0.78)
+        }
+    }
+
+    private var iconName: String {
+        switch alert.kind {
+        case .noShow: return "exclamationmark.triangle.fill"
+        case .resolved: return "checkmark.circle.fill"
+        case .overdue: return "clock.badge.exclamationmark.fill"
+        }
+    }
+
+    private var iconColor: Color {
+        switch alert.kind {
+        case .noShow: return Color(red: 1.0, green: 0.71, blue: 0.67)
+        case .resolved: return Color(red: 0.20, green: 0.83, blue: 0.60)
+        case .overdue: return Color(red: 0.98, green: 0.75, blue: 0.14)
+        }
+    }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if !outbox.failedEntries.isEmpty || !outbox.pendingEntries.isEmpty {
-                    Section {
-                        if !outbox.failedEntries.isEmpty {
-                            Button {
-                                Task { await outbox.retryAllFailed() }
-                            } label: {
-                                Label("Alle erneut senden", systemImage: "arrow.clockwise")
-                                    .fontWeight(.semibold)
-                            }
-                            .disabled(outbox.isFlushing)
-                        }
-                        if !outbox.pendingEntries.isEmpty {
-                            Button {
-                                Task { await outbox.flush() }
-                            } label: {
-                                Label(
-                                    outbox.isFlushing ? "Synchronisiere…" : "Jetzt synchronisieren",
-                                    systemImage: "arrow.triangle.2.circlepath"
-                                )
-                                .fontWeight(.semibold)
-                            }
-                            .disabled(outbox.isFlushing)
-                        }
-                    }
-                }
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: iconName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(iconColor)
+                .padding(.top, 2)
 
-                if !outbox.failedEntries.isEmpty {
-                    Section("Fehlgeschlagen (\(outbox.failedEntries.count))") {
-                        ForEach(outbox.failedEntries) { entry in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(alignment: .firstTextBaseline) {
-                                    Image(systemName: "exclamationmark.circle.fill")
-                                        .foregroundStyle(.red)
-                                    Text(entry.displayLabel)
-                                        .font(.subheadline.weight(.semibold))
-                                    Spacer()
-                                    Text(Self.timestampFormatter.string(from: entry.createdAt))
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                }
+            (Text(alert.titlePrefix).fontWeight(.bold) + Text(" \(alert.messageBody)"))
+                .font(.footnote)
+                .foregroundStyle(textColor)
+                .fixedSize(horizontal: false, vertical: true)
 
-                                Text(entry.lastError ?? "Eintrag konnte nicht gesendet werden.")
-                                    .font(.caption)
-                                    .foregroundStyle(.red)
+            Spacer(minLength: 4)
 
-                                HStack(spacing: 12) {
-                                    Button {
-                                        Task { await outbox.retry(id: entry.id) }
-                                    } label: {
-                                        Label("Erneut senden", systemImage: "arrow.clockwise")
-                                            .font(.caption.weight(.semibold))
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(.blue)
-                                    .controlSize(.small)
-                                    .disabled(outbox.isFlushing)
-
-                                    Button(role: .destructive) {
-                                        outbox.discard(id: entry.id)
-                                    } label: {
-                                        Label("Verwerfen", systemImage: "trash")
-                                            .font(.caption.weight(.semibold))
-                                    }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        }
-                    }
-                }
-
-                if !outbox.pendingEntries.isEmpty {
-                    Section("Ausstehend (\(outbox.pendingEntries.count))") {
-                        ForEach(outbox.pendingEntries) { entry in
-                            HStack(spacing: 10) {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(entry.displayLabel)
-                                        .font(.subheadline.weight(.semibold))
-                                    HStack(spacing: 6) {
-                                        Text(Self.timestampFormatter.string(from: entry.createdAt))
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                        if entry.status == .sending {
-                                            Text("· Wird gesendet…")
-                                                .font(.caption2.weight(.semibold))
-                                                .foregroundStyle(.orange)
-                                        }
-                                    }
-                                }
-                                Spacer()
-                                Button("Verwerfen", role: .destructive) {
-                                    outbox.discard(id: entry.id)
-                                }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
-                                .disabled(entry.status == .sending)
-                            }
-                            .padding(.vertical, 2)
-                        }
-                    }
-                }
-
-                if outbox.failedEntries.isEmpty && outbox.pendingEntries.isEmpty {
-                    Section {
-                        VStack(spacing: 8) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .font(.title2)
-                                .foregroundStyle(.green)
-                            Text("Alle Änderungen wurden synchronisiert.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 16)
-                    }
-                }
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(textColor.opacity(0.85))
+                    .frame(width: 28, height: 28)
             }
-            .navigationTitle("Offline-Warteschlange")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Fertig") { dismiss() }
-                }
-            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Warnung schließen")
         }
-        .presentationDetents([.medium, .large])
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .background(containerColor, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14)
+                .stroke(borderColor, lineWidth: 1)
+        )
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
     }
 }
