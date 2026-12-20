@@ -7,6 +7,7 @@ import {
   retryWebUntisOutbox,
   retryWebUntisOutboxItem,
   type WebUntisAccountStatus,
+  type WebUntisOutboxItem,
   type WebUntisOutboxResponse,
 } from '../../services/api';
 import type { User } from '../../types';
@@ -36,6 +37,76 @@ const AUTH_ERROR_PATTERN =
 export function isWebUntisAuthError(lastError?: string | null): boolean {
   if (!lastError) return false;
   return AUTH_ERROR_PATTERN.test(lastError);
+}
+
+function areOutboxItemsEqual(a: WebUntisOutboxItem, b: WebUntisOutboxItem): boolean {
+  return (
+    a.id === b.id &&
+    a.kind === b.kind &&
+    a.status === b.status &&
+    a.attempts === b.attempts &&
+    a.maxAttempts === b.maxAttempts &&
+    a.lastError === b.lastError &&
+    a.nextAttemptAt === b.nextAttemptAt &&
+    a.createdAt === b.createdAt &&
+    a.date === b.date &&
+    a.time === b.time &&
+    a.eventKind === b.eventKind &&
+    a.text === b.text &&
+    a.pupilName === b.pupilName &&
+    a.className === b.className &&
+    a.canRetry === b.canRetry &&
+    a.deliveryMode === b.deliveryMode
+  );
+}
+
+function areOutboxResponsesEqual(
+  prev: WebUntisOutboxResponse | null,
+  next: WebUntisOutboxResponse,
+): boolean {
+  if (prev === next) return true;
+  if (!prev) return false;
+  if (
+    prev.pendingCount !== next.pendingCount ||
+    prev.failedCount !== next.failedCount ||
+    prev.canRetryAny !== next.canRetryAny ||
+    prev.serviceAccountAvailable !== next.serviceAccountAvailable
+  ) {
+    return false;
+  }
+  if (!Array.isArray(prev.items) || !Array.isArray(next.items)) {
+    return prev.items === next.items;
+  }
+  if (prev.items.length !== next.items.length) {
+    return false;
+  }
+  for (let i = 0; i < prev.items.length; i += 1) {
+    if (!areOutboxItemsEqual(prev.items[i]!, next.items[i]!)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function areAccountStatusesEqual(
+  prev: WebUntisAccountStatus | null,
+  next: WebUntisAccountStatus,
+): boolean {
+  if (prev === next) return true;
+  if (!prev) return false;
+  if (prev.connected !== next.connected) return false;
+  const prevAccount = prev.account;
+  const nextAccount = next.account;
+  if (prevAccount === nextAccount) return true;
+  if (!prevAccount || !nextAccount) return false;
+  return (
+    prevAccount.username === nextAccount.username &&
+    prevAccount.teacherShort === nextAccount.teacherShort &&
+    prevAccount.school === nextAccount.school &&
+    prevAccount.server === nextAccount.server &&
+    prevAccount.authMethod === nextAccount.authMethod &&
+    prevAccount.lastVerifiedAt === nextAccount.lastVerifiedAt
+  );
 }
 
 interface ToastLike {
@@ -82,8 +153,10 @@ export function useWebUntisOutbox(
   const trailingRefreshPromiseRef = useRef<Promise<WebUntisOutboxResponse | null> | null>(null);
   const lastPassiveRefreshAtRef = useRef<number | null>(null);
   const outboxRef = useRef<WebUntisOutboxResponse | null>(null);
+  const accountStatusRef = useRef<WebUntisAccountStatus | null>(null);
   const retryPollTimerRef = useRef<number | null>(null);
   outboxRef.current = outbox;
+  accountStatusRef.current = accountStatus;
 
   const clearRetryPoll = useCallback(() => {
     if (retryPollTimerRef.current !== null) {
@@ -123,8 +196,14 @@ export function useWebUntisOutbox(
         outboxResult.value &&
         typeof outboxResult.value.failedCount === 'number'
       ) {
-        nextOutbox = outboxResult.value;
-        setOutbox(nextOutbox);
+        const incomingOutbox = outboxResult.value;
+        nextOutbox = incomingOutbox;
+        if (!areOutboxResponsesEqual(outboxRef.current, incomingOutbox)) {
+          outboxRef.current = incomingOutbox;
+          setOutbox((prev) =>
+            areOutboxResponsesEqual(prev, incomingOutbox) ? prev : incomingOutbox,
+          );
+        }
       }
 
       if (
@@ -132,7 +211,13 @@ export function useWebUntisOutbox(
         accountResult.value &&
         typeof accountResult.value.connected === 'boolean'
       ) {
-        setAccountStatus(accountResult.value);
+        const incomingAccount = accountResult.value;
+        if (!areAccountStatusesEqual(accountStatusRef.current, incomingAccount)) {
+          accountStatusRef.current = incomingAccount;
+          setAccountStatus((prev) =>
+            areAccountStatusesEqual(prev, incomingAccount) ? prev : incomingAccount,
+          );
+        }
       }
 
       return nextOutbox;
@@ -207,6 +292,8 @@ export function useWebUntisOutbox(
     lastPassiveRefreshAtRef.current = null;
 
     if (!isEligible || !userId) {
+      outboxRef.current = null;
+      accountStatusRef.current = null;
       setOutbox(null);
       setAccountStatus(null);
       setRetrying(false);
@@ -215,6 +302,8 @@ export function useWebUntisOutbox(
       return;
     }
 
+    outboxRef.current = null;
+    accountStatusRef.current = null;
     setOutbox(null);
     setAccountStatus(null);
     setRetrying(false);
