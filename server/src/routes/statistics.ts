@@ -1,8 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '../db/index.js';
 import {
-  assessmentRubrics,
   behaviorCards,
   behaviorTags,
   evaluationItems,
@@ -11,7 +10,6 @@ import {
   observationRounds,
   pupilBehaviorActions,
   pupils,
-  rubricCriteria,
   schoolClasses,
   teachers,
   teachingAssignments,
@@ -155,9 +153,14 @@ function groupBy<T, K>(items: readonly T[], keyFn: (item: T) => K): Map<K, T[]> 
   return map;
 }
 
+function formatLocalTimestampSql(date: Date): string {
+  const pad = (n: number, width: number) => String(n).padStart(width, '0');
+  return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1, 2)}-${pad(date.getDate(), 2)} ${pad(date.getHours(), 2)}:${pad(date.getMinutes(), 2)}:${pad(date.getSeconds(), 2)}.${pad(date.getMilliseconds(), 3)}`;
+}
+
 /**
- * 14-day trend: incident count in the last 14 days vs. the 14 days before that.
- * `delta > 0` means more cards/time-outs accumulated recently.
+ * 14-day trend: negative incident count (yellow, red, time-out) in the last 14 days
+ * vs. the 14 days before that. `delta > 0` means more negative incidents accumulated recently.
  */
 function computeTrend14d(timestamps: number[], now = Date.now()) {
   const curr = timestamps.filter((t) => t > now - 14 * DAY_MS && t <= now).length;
@@ -319,6 +322,15 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
 
     // Wave 2 (4 or 6 concurrent queries): class-scoped reads plus teaching assignments and teachers when evaluations are requested.
     const shouldLoadEvaluations = Boolean(round && includeEvaluations);
+    const trendWindowStartMs = trendAnchorMs - 28 * DAY_MS;
+    // Expand the SQL lower bound to 28 days before trendAnchorMs when the selected date range
+    // is shorter than 28 days so trend14d still compares against the preceding 14-day window.
+    // KPI totals and breakdowns remain strictly bounded to [startBound, endBound] in JS below.
+    const queryStartSql =
+      startBound && startBound.getTime() > trendWindowStartMs
+        ? formatLocalTimestampSql(new Date(trendWindowStartMs))
+        : startSql;
+
     const cardPredicates = [
       inArray(behaviorCards.classId, targetClassIds),
       isNull(behaviorCards.revokedAt),
@@ -326,11 +338,11 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     // Compare against the local wall-clock string, never the `Date`: Drizzle serializes a
     // Date with `toISOString()` and PostgreSQL drops the offset when casting to `timestamp`,
     // which would shift the window by the server's UTC offset. See `parseLocalDateBound`.
-    if (startSql) cardPredicates.push(sql`${behaviorCards.createdAt} >= ${startSql}`);
+    if (queryStartSql) cardPredicates.push(sql`${behaviorCards.createdAt} >= ${queryStartSql}`);
     if (endSql) cardPredicates.push(sql`${behaviorCards.createdAt} <= ${endSql}`);
 
     const timeoutPredicates = [inArray(timeoutIncidents.classId, targetClassIds)];
-    if (startSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${startSql}`);
+    if (queryStartSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${queryStartSql}`);
     if (endSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} <= ${endSql}`);
 
     const [classPupils, rawActiveCards, rawClassTimeouts, classAssignments, allTeachers, allBehaviorTags] = await Promise.all([
@@ -420,9 +432,17 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       updatedAt: Date;
     };
 
-    // Wave 3 (1 or 4 concurrent queries, only when pupilIds is non-empty):
-    // latest behavior action per pupil, confirmed ranks, evaluations, and evaluation items.
-    const [behaviorActions, confirmedRanks, allEvals, allItems] = pupilIds.length > 0
+    // Wave 3 (2 or 5 concurrent queries, only when pupilIds is non-empty):
+    // latest behavior action per pupil, date-filtered tagged actions for tagBreakdown,
+    // confirmed ranks, evaluations, and evaluation items.
+    const periodActionPredicates = [
+      inArray(pupilBehaviorActions.pupilId, pupilIds),
+      isNotNull(pupilBehaviorActions.tagId),
+    ];
+    if (startSql) periodActionPredicates.push(sql`${pupilBehaviorActions.actionDate} >= ${startSql}`);
+    if (endSql) periodActionPredicates.push(sql`${pupilBehaviorActions.actionDate} <= ${endSql}`);
+
+    const [behaviorActions, rawPeriodTaggedActions, confirmedRanks, allEvals, allItems] = pupilIds.length > 0
       ? await Promise.all([
           // Latest behavior action (pädagogische Maßnahme) per pupil.
           db
@@ -443,6 +463,15 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
               desc(pupilBehaviorActions.actionDate),
               desc(pupilBehaviorActions.createdAt),
             ),
+          // All tagged behavior actions within the active date range for TagBreakdownPanel.
+          db
+            .select({
+              pupilId: pupilBehaviorActions.pupilId,
+              tagId: pupilBehaviorActions.tagId,
+              actionDate: pupilBehaviorActions.actionDate,
+            })
+            .from(pupilBehaviorActions)
+            .where(and(...periodActionPredicates)),
           // Fetch confirmed ranks from finalRanks (synced with actual conference decisions)
           round
             ? db
@@ -473,7 +502,15 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
                 .where(and(inArray(evaluations.pupilId, pupilIds), eq(evaluations.roundId, round.id)))
             : Promise.resolve([] as ItemRow[]),
         ])
-      : [[], [], [], [] as ItemRow[]];
+      : [[], [], [], [], [] as ItemRow[]];
+
+    const pupilIdSet = new Set(pupilIds);
+    const periodTaggedActions = rawPeriodTaggedActions.filter(
+      (a) =>
+        pupilIdSet.has(a.pupilId) &&
+        Boolean(a.tagId) &&
+        isWithinDateBounds(a.actionDate, startBound, endBound),
+    );
 
     const tagById = new Map(allBehaviorTags.map((t) => [t.id, t]));
 
@@ -493,6 +530,25 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     const cardsByPupil = groupBy(activeCards, (c) => c.pupilId);
     const timeoutsByPupil = groupBy(classTimeouts, (t) => t.pupilId);
 
+    // Pre-group 28-day negative incidents (yellow, red, timeout only — excluding green and cooldown)
+    // from rawActiveCards / rawClassTimeouts so short date ranges still have a full prior 14-day window.
+    const trendCardsByPupil = groupBy(
+      rawActiveCards.filter(
+        (c) =>
+          targetClassSet.has(c.classId) &&
+          (c.cardType === 'yellow' || c.cardType === 'red'),
+      ),
+      (c) => c.pupilId,
+    );
+    const trendTimeoutsByPupil = groupBy(
+      rawClassTimeouts.filter(
+        (t) =>
+          targetClassSet.has(t.classId) &&
+          (t.kind === 'timeout' || t.kind == null),
+      ),
+      (t) => t.pupilId,
+    );
+
     // Calculate individual pupil factual card stats
     const pupilCardStats = classPupils.map((p) => {
       const cards = cardsByPupil.get(p.id) ?? [];
@@ -500,10 +556,13 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       const { green, yellow, red, cooldown, timeout } = tallyBehaviorCounts(cards, timeouts);
       const total = green + yellow + red + cooldown + timeout;
 
-      // 14-day trend over all active cards and time-outs of this pupil.
+      // 14-day trend over negative incidents only (yellow cards, red cards, time-outs).
+      // Excludes green cards and Cool-Down rows (both behavior_cards and timeout_incidents).
+      const trendCards = trendCardsByPupil.get(p.id) ?? [];
+      const trendTimeouts = trendTimeoutsByPupil.get(p.id) ?? [];
       const incidentTimes = [
-        ...cards.map((c) => new Date(c.createdAt).getTime()),
-        ...timeouts.map((t) => new Date(t.recordedAt ?? t.sentAt).getTime()),
+        ...trendCards.map((c) => new Date(c.createdAt).getTime()),
+        ...trendTimeouts.map((t) => new Date(t.recordedAt ?? t.sentAt).getTime()),
       ];
 
       const lastAction = lastActionByPupil.get(p.id);
@@ -539,7 +598,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     });
 
     const cardsSummary = computeCardsSummary(activeCards, classTimeouts);
-    const tagBreakdown = computeTagBreakdown(activeCards, classTimeouts, behaviorActions, tagById);
+    const tagBreakdown = computeTagBreakdown(activeCards, classTimeouts, periodTaggedActions, tagById);
     const classBreakdown = computeClassBreakdown(
       allClasses.filter((c) => targetClassIds.includes(c.id)),
       classPupils,
@@ -687,7 +746,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     if (!parsedRange.ok) {
       return reply.status(400).send({ error: parsedRange.error });
     }
-    const { startBound, endBound, startSql, endSql } = parsedRange.range;
+    const { startSql, endSql } = parsedRange.range;
 
     // Validate optional weekday (1=Mo..5=Fr)
     let weekdayFilter: number | null = null;
@@ -712,10 +771,12 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     }
 
     // Validate optional cardType (single or comma-separated)
-    const VALID_TYPES = new Set(['green', 'yellow', 'red', 'timeout', 'cooldown']);
+    const VALID_TYPES = new Set(['green', 'yellow', 'red', 'timeout', 'cooldown', 'stage_action']);
+    const DEFAULT_TYPES = ['green', 'yellow', 'red', 'timeout', 'cooldown'];
+    const hasExplicitCardType = query.cardType !== undefined && query.cardType.trim() !== '';
     let allowedTypes: Set<string>;
-    if (query.cardType !== undefined && query.cardType.trim() !== '') {
-      const parts = query.cardType
+    if (hasExplicitCardType) {
+      const parts = query.cardType!
         .split(',')
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean);
@@ -727,7 +788,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       // Match computeCardsSummary temporal charts (yellow + red + timeout)
       allowedTypes = new Set(['yellow', 'red', 'timeout']);
     } else {
-      allowedTypes = new Set(VALID_TYPES);
+      allowedTypes = new Set(DEFAULT_TYPES);
     }
 
     // Validate limit (default 50, max 200) and offset (default 0)
@@ -765,11 +826,18 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       .orderBy(schoolClasses.grade, schoolClasses.name)
       .then((rows) => rows);
 
-    const [rawClasses, global] = await Promise.all([
+    const [rawClasses, global, tagTargetRows] = await Promise.all([
       schoolClassesPromise,
       schoolWide
         ? Promise.resolve({ classIds: null as number[] | null })
         : getGlobalAccess(user, { schoolClassesPromise }),
+      tagIdFilter && !hasExplicitCardType
+        ? db
+            .select({ targetType: behaviorTags.targetType })
+            .from(behaviorTags)
+            .where(eq(behaviorTags.id, tagIdFilter))
+            .limit(1)
+        : Promise.resolve([] as Array<{ targetType: string }>),
     ]);
 
     const visibleClasses =
@@ -797,85 +865,254 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       return reply.send({ items: [], total: 0, limit, offset, hasMore: false });
     }
 
-    const needCards =
-      allowedTypes.has('green') || allowedTypes.has('yellow') || allowedTypes.has('red');
-    const needTimeouts = allowedTypes.has('timeout') || allowedTypes.has('cooldown');
+    const tagMatchesStageAction = Boolean(tagTargetRows[0]?.targetType === 'stage_action');
+    if (tagMatchesStageAction && !hasExplicitCardType) {
+      allowedTypes.add('stage_action');
+    }
 
-    const cardPredicates = [
-      inArray(behaviorCards.classId, targetClassIds),
-      isNull(behaviorCards.revokedAt),
-    ];
-    if (startSql) cardPredicates.push(sql`${behaviorCards.createdAt} >= ${startSql}`);
-    if (endSql) cardPredicates.push(sql`${behaviorCards.createdAt} <= ${endSql}`);
-    if (tagIdFilter) cardPredicates.push(eq(behaviorCards.tagId, tagIdFilter));
+    const allowedCardTypes = (['green', 'yellow', 'red'] as const).filter((t) =>
+      allowedTypes.has(t),
+    );
+    const allowedTimeoutKinds = (['timeout', 'cooldown'] as const).filter((k) =>
+      allowedTypes.has(k),
+    );
+    const needCards = allowedCardTypes.length > 0;
+    const needTimeouts = allowedTimeoutKinds.length > 0;
+    const needActions = allowedTypes.has('stage_action');
+    const activeSourceCount = (needCards ? 1 : 0) + (needTimeouts ? 1 : 0) + (needActions ? 1 : 0);
+    const singleSource = activeSourceCount === 1;
+    const windowLimit = singleSource ? limit : offset + limit;
+    const periodInfo =
+      periodFilter !== null ? (PERIOD_TIMES.find((p) => p.period === periodFilter) ?? null) : null;
+    const escapeLikePattern = (input: string) => input.replace(/[\\%_]/g, '\\$&');
+    const likePattern = searchQ ? `%${escapeLikePattern(searchQ)}%` : null;
 
-    const timeoutPredicates = [inArray(timeoutIncidents.classId, targetClassIds)];
-    if (startSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${startSql}`);
-    if (endSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} <= ${endSql}`);
-    if (tagIdFilter) timeoutPredicates.push(eq(timeoutIncidents.tagId, tagIdFilter));
+    const cardPredicates = needCards
+      ? [
+          inArray(behaviorCards.classId, targetClassIds),
+          isNull(behaviorCards.revokedAt),
+          inArray(behaviorCards.cardType, allowedCardTypes),
+        ]
+      : [];
+    if (needCards) {
+      if (startSql) cardPredicates.push(sql`${behaviorCards.createdAt} >= ${startSql}`);
+      if (endSql) cardPredicates.push(sql`${behaviorCards.createdAt} <= ${endSql}`);
+      if (tagIdFilter) cardPredicates.push(eq(behaviorCards.tagId, tagIdFilter));
+      if (weekdayFilter !== null) {
+        cardPredicates.push(
+          sql`EXTRACT(ISODOW FROM ${behaviorCards.createdAt}) = ${weekdayFilter}`,
+        );
+      }
+      if (periodInfo) {
+        cardPredicates.push(
+          sql`(EXTRACT(HOUR FROM ${behaviorCards.createdAt})::int * 60 + EXTRACT(MINUTE FROM ${behaviorCards.createdAt})::int) BETWEEN ${periodInfo.startMin} AND ${periodInfo.endMin}`,
+        );
+      }
+      if (likePattern) {
+        cardPredicates.push(
+          sql`(COALESCE(${pupils.fullName}, 'Schüler #' || ${behaviorCards.pupilId}::text) || ' ' || COALESCE(${schoolClasses.name}, ${behaviorCards.classId}::text) || ' ' || COALESCE(${behaviorCards.note}, '') || ' ' || COALESCE(${behaviorTags.label}, '') || ' ' || COALESCE(${teachers.shortName}, '')) ILIKE ${likePattern} ESCAPE '\\'`,
+        );
+      }
+    }
 
-    const [classPupils, rawCards, rawTimeouts, allTeachers, allBehaviorTags] = await Promise.all([
-      db
+    const timeoutPredicates = needTimeouts
+      ? [inArray(timeoutIncidents.classId, targetClassIds)]
+      : [];
+    if (needTimeouts) {
+      if (allowedTimeoutKinds.length === 1) {
+        timeoutPredicates.push(eq(timeoutIncidents.kind, allowedTimeoutKinds[0]!));
+      }
+      if (startSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} >= ${startSql}`);
+      if (endSql) timeoutPredicates.push(sql`${timeoutIncidents.sentAt} <= ${endSql}`);
+      if (tagIdFilter) timeoutPredicates.push(eq(timeoutIncidents.tagId, tagIdFilter));
+      if (weekdayFilter !== null) {
+        timeoutPredicates.push(
+          sql`EXTRACT(ISODOW FROM ${timeoutIncidents.sentAt}) = ${weekdayFilter}`,
+        );
+      }
+      if (periodInfo) {
+        timeoutPredicates.push(
+          sql`(EXTRACT(HOUR FROM ${timeoutIncidents.sentAt})::int * 60 + EXTRACT(MINUTE FROM ${timeoutIncidents.sentAt})::int) BETWEEN ${periodInfo.startMin} AND ${periodInfo.endMin}`,
+        );
+      }
+      if (likePattern) {
+        timeoutPredicates.push(
+          sql`(COALESCE(${pupils.fullName}, 'Schüler #' || ${timeoutIncidents.pupilId}::text) || ' ' || COALESCE(${schoolClasses.name}, ${timeoutIncidents.classId}::text) || ' ' || COALESCE(${timeoutIncidents.taskAssignment}, '') || ' ' || COALESCE(${behaviorTags.label}, '') || ' ' || COALESCE(${teachers.shortName}, '')) ILIKE ${likePattern} ESCAPE '\\'`,
+        );
+      }
+    }
+
+    const actionPredicates = needActions
+      ? [inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false)]
+      : [];
+    if (needActions) {
+      if (startSql) actionPredicates.push(sql`${pupilBehaviorActions.actionDate} >= ${startSql}`);
+      if (endSql) actionPredicates.push(sql`${pupilBehaviorActions.actionDate} <= ${endSql}`);
+      if (tagIdFilter) actionPredicates.push(eq(pupilBehaviorActions.tagId, tagIdFilter));
+      if (weekdayFilter !== null) {
+        actionPredicates.push(
+          sql`EXTRACT(ISODOW FROM ${pupilBehaviorActions.actionDate}) = ${weekdayFilter}`,
+        );
+      }
+      if (periodInfo) {
+        actionPredicates.push(
+          sql`(EXTRACT(HOUR FROM ${pupilBehaviorActions.actionDate})::int * 60 + EXTRACT(MINUTE FROM ${pupilBehaviorActions.actionDate})::int) BETWEEN ${periodInfo.startMin} AND ${periodInfo.endMin}`,
+        );
+      }
+      if (likePattern) {
+        actionPredicates.push(
+          sql`(COALESCE(${pupils.fullName}, 'Schüler #' || ${pupilBehaviorActions.pupilId}::text) || ' ' || COALESCE(${schoolClasses.name}, ${pupils.classId}::text) || ' ' || COALESCE(${pupilBehaviorActions.stageTitle}, '') || ' ' || COALESCE(${pupilBehaviorActions.notes}, '') || ' ' || COALESCE(${behaviorTags.label}, '') || ' ' || COALESCE(${teachers.shortName}, '')) ILIKE ${likePattern} ESCAPE '\\'`,
+        );
+      }
+    }
+
+    const buildCardsPageQuery = () => {
+      const base = db
         .select({
-          id: pupils.id,
-          fullName: pupils.fullName,
-          classId: pupils.classId,
+          id: behaviorCards.id,
+          pupilId: behaviorCards.pupilId,
+          classId: behaviorCards.classId,
+          teacherId: behaviorCards.teacherId,
+          cardType: behaviorCards.cardType,
+          tagId: behaviorCards.tagId,
+          note: behaviorCards.note,
+          createdAt: behaviorCards.createdAt,
+          pupilName: pupils.fullName,
           className: schoolClasses.name,
+          teacherShort: teachers.shortName,
+          tagLabel: behaviorTags.label,
         })
-        .from(pupils)
-        .innerJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
-        .where(and(inArray(pupils.classId, targetClassIds), eq(pupils.isArchived, false))),
-      needCards
-        ? db
-            .select({
-              id: behaviorCards.id,
-              pupilId: behaviorCards.pupilId,
-              classId: behaviorCards.classId,
-              teacherId: behaviorCards.teacherId,
-              cardType: behaviorCards.cardType,
-              tagId: behaviorCards.tagId,
-              note: behaviorCards.note,
-              createdAt: behaviorCards.createdAt,
-              revokedAt: behaviorCards.revokedAt,
-            })
-            .from(behaviorCards)
-            .where(and(...cardPredicates))
-        : Promise.resolve([]),
-      needTimeouts
-        ? db
-            .select({
-              id: timeoutIncidents.id,
-              pupilId: timeoutIncidents.pupilId,
-              classId: timeoutIncidents.classId,
-              sentByTeacherId: timeoutIncidents.sentByTeacherId,
-              kind: timeoutIncidents.kind,
-              tagId: timeoutIncidents.tagId,
-              taskAssignment: timeoutIncidents.taskAssignment,
-              sentAt: timeoutIncidents.sentAt,
-              status: timeoutIncidents.status,
-            })
-            .from(timeoutIncidents)
-            .where(and(...timeoutPredicates))
-        : Promise.resolve([]),
-      db
-        .select({
-          id: teachers.id,
-          shortName: teachers.shortName,
-        })
-        .from(teachers),
-      db
-        .select({
-          id: behaviorTags.id,
-          label: behaviorTags.label,
-        })
-        .from(behaviorTags),
-    ]);
+        .from(behaviorCards)
+        .leftJoin(pupils, and(eq(pupils.id, behaviorCards.pupilId), eq(pupils.isArchived, false)))
+        .leftJoin(schoolClasses, eq(schoolClasses.id, behaviorCards.classId))
+        .leftJoin(teachers, eq(teachers.id, behaviorCards.teacherId))
+        .leftJoin(behaviorTags, eq(behaviorTags.id, behaviorCards.tagId))
+        .where(and(...cardPredicates))
+        .orderBy(desc(behaviorCards.createdAt), desc(behaviorCards.id))
+        .limit(windowLimit);
+      return singleSource ? base.offset(offset) : base;
+    };
 
-    const targetClassSet = new Set(targetClassIds);
+    const buildCardsCountQuery = () => {
+      if (likePattern) {
+        return db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(behaviorCards)
+          .leftJoin(
+            pupils,
+            and(eq(pupils.id, behaviorCards.pupilId), eq(pupils.isArchived, false)),
+          )
+          .leftJoin(schoolClasses, eq(schoolClasses.id, behaviorCards.classId))
+          .leftJoin(teachers, eq(teachers.id, behaviorCards.teacherId))
+          .leftJoin(behaviorTags, eq(behaviorTags.id, behaviorCards.tagId))
+          .where(and(...cardPredicates));
+      }
+      return db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(behaviorCards)
+        .where(and(...cardPredicates));
+    };
+
+    const buildTimeoutsPageQuery = () => {
+      const base = db
+        .select({
+          id: timeoutIncidents.id,
+          pupilId: timeoutIncidents.pupilId,
+          classId: timeoutIncidents.classId,
+          sentByTeacherId: timeoutIncidents.sentByTeacherId,
+          kind: timeoutIncidents.kind,
+          tagId: timeoutIncidents.tagId,
+          taskAssignment: timeoutIncidents.taskAssignment,
+          sentAt: timeoutIncidents.sentAt,
+          status: timeoutIncidents.status,
+          pupilName: pupils.fullName,
+          className: schoolClasses.name,
+          teacherShort: teachers.shortName,
+          tagLabel: behaviorTags.label,
+        })
+        .from(timeoutIncidents)
+        .leftJoin(
+          pupils,
+          and(eq(pupils.id, timeoutIncidents.pupilId), eq(pupils.isArchived, false)),
+        )
+        .leftJoin(schoolClasses, eq(schoolClasses.id, timeoutIncidents.classId))
+        .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
+        .leftJoin(behaviorTags, eq(behaviorTags.id, timeoutIncidents.tagId))
+        .where(and(...timeoutPredicates))
+        .orderBy(desc(timeoutIncidents.sentAt), desc(timeoutIncidents.id))
+        .limit(windowLimit);
+      return singleSource ? base.offset(offset) : base;
+    };
+
+    const buildTimeoutsCountQuery = () => {
+      if (likePattern) {
+        return db
+          .select({ count: sql<number>`count(*)::int` })
+          .from(timeoutIncidents)
+          .leftJoin(
+            pupils,
+            and(eq(pupils.id, timeoutIncidents.pupilId), eq(pupils.isArchived, false)),
+          )
+          .leftJoin(schoolClasses, eq(schoolClasses.id, timeoutIncidents.classId))
+          .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
+          .leftJoin(behaviorTags, eq(behaviorTags.id, timeoutIncidents.tagId))
+          .where(and(...timeoutPredicates));
+      }
+      return db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(timeoutIncidents)
+        .where(and(...timeoutPredicates));
+    };
+
+    const buildActionsPageQuery = () => {
+      const base = db
+        .select({
+          id: pupilBehaviorActions.id,
+          pupilId: pupilBehaviorActions.pupilId,
+          classId: pupils.classId,
+          teacherId: pupilBehaviorActions.teacherId,
+          stageTitle: pupilBehaviorActions.stageTitle,
+          status: pupilBehaviorActions.status,
+          actionDate: pupilBehaviorActions.actionDate,
+          tagId: pupilBehaviorActions.tagId,
+          notes: pupilBehaviorActions.notes,
+          pupilName: pupils.fullName,
+          className: schoolClasses.name,
+          teacherShort: teachers.shortName,
+          tagLabel: behaviorTags.label,
+        })
+        .from(pupilBehaviorActions)
+        .innerJoin(pupils, and(eq(pupils.id, pupilBehaviorActions.pupilId), eq(pupils.isArchived, false)))
+        .leftJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
+        .leftJoin(teachers, eq(teachers.id, pupilBehaviorActions.teacherId))
+        .leftJoin(behaviorTags, eq(behaviorTags.id, pupilBehaviorActions.tagId))
+        .where(and(...actionPredicates))
+        .orderBy(desc(pupilBehaviorActions.actionDate), desc(pupilBehaviorActions.id))
+        .limit(windowLimit);
+      return singleSource ? base.offset(offset) : base;
+    };
+
+    const buildActionsCountQuery = () =>
+      db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(pupilBehaviorActions)
+        .innerJoin(pupils, and(eq(pupils.id, pupilBehaviorActions.pupilId), eq(pupils.isArchived, false)))
+        .leftJoin(schoolClasses, eq(schoolClasses.id, pupils.classId))
+        .leftJoin(teachers, eq(teachers.id, pupilBehaviorActions.teacherId))
+        .leftJoin(behaviorTags, eq(behaviorTags.id, pupilBehaviorActions.tagId))
+        .where(and(...actionPredicates));
+
+    const [rawCards, rawCardsCount, rawTimeouts, rawTimeoutsCount, rawActions, rawActionsCount] =
+      await Promise.all([
+        needCards ? buildCardsPageQuery() : Promise.resolve([]),
+        needCards ? buildCardsCountQuery() : Promise.resolve([{ count: 0 }]),
+        needTimeouts ? buildTimeoutsPageQuery() : Promise.resolve([]),
+        needTimeouts ? buildTimeoutsCountQuery() : Promise.resolve([{ count: 0 }]),
+        needActions ? buildActionsPageQuery() : Promise.resolve([]),
+        needActions ? buildActionsCountQuery() : Promise.resolve([{ count: 0 }]),
+      ]);
+
     const classNameById = new Map(rawClasses.map((c) => [c.id, c.name]));
-    const pupilById = new Map(classPupils.map((p) => [p.id, p]));
-    const teacherShortById = new Map(allTeachers.map((t) => [t.id, t.shortName]));
-    const tagLabelById = new Map(allBehaviorTags.map((t) => [t.id, t.label]));
 
     const resolveSlot = (ts: Date): { weekday: number | null; period: number | null } => {
       const day = ts.getDay();
@@ -893,8 +1130,8 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
 
     interface DrilldownIncident {
       id: string;
-      source: 'card' | 'timeout';
-      type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
+      source: 'card' | 'timeout' | 'action';
+      type: 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown' | 'stage_action';
       pupilId: number;
       pupilName: string;
       classId: number;
@@ -902,6 +1139,7 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       teacherShort: string | null;
       tagId: string | null;
       tagLabel: string | null;
+      stageTitle?: string;
       note: string | null;
       timestamp: string;
       weekday: number | null;
@@ -913,30 +1151,10 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
     const combined: DrilldownIncident[] = [];
 
     for (const c of rawCards) {
-      // Cooldowns are represented via timeout_incidents to avoid double counting.
-      if (c.cardType === 'cooldown' || c.revokedAt) continue;
-      if (!targetClassSet.has(c.classId)) continue;
-      if (!allowedTypes.has(c.cardType)) continue;
-      if (tagIdFilter && c.tagId !== tagIdFilter) continue;
-      if (!isWithinDateBounds(c.createdAt, startBound, endBound)) continue;
-
       const ts = new Date(c.createdAt);
       const { weekday, period } = resolveSlot(ts);
-      if (weekdayFilter !== null && weekday !== weekdayFilter) continue;
-      if (periodFilter !== null && period !== periodFilter) continue;
-
-      const pupil = pupilById.get(c.pupilId);
-      const pupilName = pupil?.fullName ?? `Schüler #${c.pupilId}`;
-      const className = pupil?.className ?? classNameById.get(c.classId) ?? String(c.classId);
-      const teacherShort = c.teacherId ? (teacherShortById.get(c.teacherId) ?? null) : null;
-      const tagLabel = c.tagId ? (tagLabelById.get(c.tagId) ?? null) : null;
-
-      if (searchQ) {
-        const haystack = [pupilName, className, c.note ?? '', tagLabel ?? '', teacherShort ?? '']
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(searchQ)) continue;
-      }
+      const pupilName = c.pupilName ?? `Schüler #${c.pupilId}`;
+      const className = c.className ?? classNameById.get(c.classId) ?? String(c.classId);
 
       combined.push({
         id: c.id,
@@ -946,9 +1164,9 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupilName,
         classId: c.classId,
         className,
-        teacherShort,
+        teacherShort: c.teacherShort ?? null,
         tagId: c.tagId ?? null,
-        tagLabel,
+        tagLabel: c.tagLabel ?? null,
         note: c.note ?? null,
         timestamp: ts.toISOString(),
         weekday,
@@ -959,34 +1177,10 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
 
     for (const t of rawTimeouts) {
       const incidentType = t.kind === 'cooldown' ? 'cooldown' : 'timeout';
-      if (!targetClassSet.has(t.classId)) continue;
-      if (!allowedTypes.has(incidentType)) continue;
-      if (tagIdFilter && t.tagId !== tagIdFilter) continue;
-      if (!isWithinDateBounds(t.sentAt, startBound, endBound)) continue;
-
       const ts = new Date(t.sentAt);
       const { weekday, period } = resolveSlot(ts);
-      if (weekdayFilter !== null && weekday !== weekdayFilter) continue;
-      if (periodFilter !== null && period !== periodFilter) continue;
-
-      const pupil = pupilById.get(t.pupilId);
-      const pupilName = pupil?.fullName ?? `Schüler #${t.pupilId}`;
-      const className = pupil?.className ?? classNameById.get(t.classId) ?? String(t.classId);
-      const teacherShort = t.sentByTeacherId ? (teacherShortById.get(t.sentByTeacherId) ?? null) : null;
-      const tagLabel = t.tagId ? (tagLabelById.get(t.tagId) ?? null) : null;
-
-      if (searchQ) {
-        const haystack = [
-          pupilName,
-          className,
-          t.taskAssignment ?? '',
-          tagLabel ?? '',
-          teacherShort ?? '',
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(searchQ)) continue;
-      }
+      const pupilName = t.pupilName ?? `Schüler #${t.pupilId}`;
+      const className = t.className ?? classNameById.get(t.classId) ?? String(t.classId);
 
       combined.push({
         id: t.id,
@@ -996,9 +1190,9 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
         pupilName,
         classId: t.classId,
         className,
-        teacherShort,
+        teacherShort: t.teacherShort ?? null,
         tagId: t.tagId ?? null,
-        tagLabel,
+        tagLabel: t.tagLabel ?? null,
         note: t.taskAssignment ?? null,
         timestamp: ts.toISOString(),
         weekday,
@@ -1008,9 +1202,52 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       });
     }
 
-    combined.sort((a, b) => b._tsMs - a._tsMs);
-    const total = combined.length;
-    const pageItems = combined.slice(offset, offset + limit).map(({ _tsMs: _, ...rest }) => rest);
+    for (const a of rawActions) {
+      const ts = new Date(a.actionDate);
+      const { weekday, period } = resolveSlot(ts);
+      const resolvedClassId = a.classId ?? 0;
+      const pupilName = a.pupilName ?? `Schüler #${a.pupilId}`;
+      const className = a.className ?? classNameById.get(resolvedClassId) ?? String(resolvedClassId);
+
+      combined.push({
+        id: a.id,
+        source: 'action',
+        type: 'stage_action',
+        pupilId: a.pupilId,
+        pupilName,
+        classId: resolvedClassId,
+        className,
+        teacherShort: a.teacherShort ?? null,
+        tagId: a.tagId ?? null,
+        tagLabel: a.tagLabel ?? null,
+        stageTitle: a.stageTitle,
+        status: a.status,
+        note: a.notes ?? null,
+        timestamp: ts.toISOString(),
+        weekday,
+        period,
+        _tsMs: ts.getTime(),
+      });
+    }
+
+    const cardsCount = Number(rawCardsCount[0]?.count ?? 0);
+    const timeoutsCount = Number(rawTimeoutsCount[0]?.count ?? 0);
+    const actionsCount = Number(rawActionsCount[0]?.count ?? 0);
+    const total = cardsCount + timeoutsCount + actionsCount;
+
+    let sliced: DrilldownIncident[];
+    if (singleSource) {
+      sliced = combined;
+    } else {
+      combined.sort((a, b) => {
+        if (b._tsMs !== a._tsMs) return b._tsMs - a._tsMs;
+        if (a.source !== b.source) return a.source < b.source ? -1 : 1;
+        return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+      });
+      sliced = combined.slice(offset, offset + limit);
+    }
+
+    const pageItems = sliced.map(({ _tsMs: _, ...rest }) => rest);
 
     return reply.send({
       items: pageItems,
@@ -1019,25 +1256,6 @@ export const statisticsRoutes: FastifyPluginAsync = async (fastify) => {
       offset,
       hasMore: offset + pageItems.length < total,
     });
-  });
-
-  /** GET /api/statistics/rubric — the active rubric definition. */
-  fastify.get('/rubric', { preValidation: [fastify.authenticate] }, async (request, reply) => {
-    requireAuth(request);
-    const [rubric] = await db
-      .select()
-      .from(assessmentRubrics)
-      .where(eq(assessmentRubrics.isDefault, true))
-      .limit(1);
-    if (!rubric) return reply.status(404).send({ error: 'Kein Bewertungsraster gefunden' });
-
-    const criteria = await db
-      .select()
-      .from(rubricCriteria)
-      .where(eq(rubricCriteria.rubricId, rubric.id))
-      .orderBy(rubricCriteria.position);
-
-    return reply.send({ rubric, criteria });
   });
 };
 

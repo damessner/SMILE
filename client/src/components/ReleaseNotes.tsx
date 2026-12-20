@@ -1,5 +1,16 @@
 import React from 'react';
-import { ChevronRight, GraduationCap, History, Sparkles, X } from 'lucide-react';
+import {
+  BookOpen,
+  ChevronRight,
+  ClipboardCheck,
+  ExternalLink,
+  GraduationCap,
+  HelpCircle,
+  History,
+  Mail,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import type { User } from '../types';
 import { Button, Dialog } from './ui';
 import {
@@ -9,6 +20,43 @@ import {
   type Release,
   type ReleaseNoteKind,
 } from '../lib/releases';
+
+const HELP_LINKS: Array<{
+  title: string;
+  subtitle: string;
+  href: string;
+  external: boolean;
+  icon: React.ComponentType<{ className?: string; 'aria-hidden'?: boolean }>;
+}> = [
+  {
+    title: 'Benutzerhandbuch (PDF)',
+    subtitle: 'Bedienung & Schulalltag',
+    href: '/docs/SMILE_Benutzerhandbuch.pdf',
+    external: true,
+    icon: BookOpen,
+  },
+  {
+    title: 'Bewertungs-Guide (PDF)',
+    subtitle: 'Beurteilung & Export',
+    href: '/docs/SMILE_Bewertungs_Guide.pdf',
+    external: true,
+    icon: ClipboardCheck,
+  },
+  {
+    title: 'FAQ & Support-Seite',
+    subtitle: 'WLAN, Login & Face ID',
+    href: '/docs/support.html',
+    external: true,
+    icon: HelpCircle,
+  },
+  {
+    title: 'Support per E-Mail',
+    subtitle: 'smile@ms-telfs.at',
+    href: 'mailto:smile@ms-telfs.at',
+    external: false,
+    icon: Mail,
+  },
+];
 
 const KIND_META: Record<ReleaseNoteKind, { label: string; className: string }> = {
   feature: { label: 'Neu', className: 'bg-emerald-500/15 text-positive border-emerald-500/30' },
@@ -96,7 +144,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
         </p>
         <p className="text-sm leading-relaxed text-on-surface-variant">{release.summary}</p>
         <ReleaseNoteList release={release} />
-        <p className="text-2xs leading-relaxed text-on-surface-muted/80">
+        <p className="text-2xs leading-relaxed text-on-surface-muted">
           Dieser Hinweis erscheint nur einmal pro Update. Den vollständigen Versionsverlauf findest
           du jederzeit über das Fragezeichen (?) in der Kopfzeile.
         </p>
@@ -167,10 +215,49 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
     </div>
 
     <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
-      <p className="rounded-2xl border border-sky-500/25 bg-sky-500/10 px-3.5 py-2.5 text-sm leading-relaxed text-info">
-        Tipp: Das Fragezeichen (?) oben rechts öffnet diesen Verlauf jederzeit. Die Einführungstour
-        startest du unten.
-      </p>
+      <section
+        aria-labelledby="help-support-heading"
+        className="rounded-2xl border border-hairline-strong bg-surface-0/50 p-4"
+      >
+        <div className="mb-3">
+          <h3 id="help-support-heading" className="text-base font-bold leading-tight text-on-surface">
+            Hilfe &amp; Support
+          </h3>
+          <p className="mt-0.5 text-sm text-on-surface-muted">
+            Handbücher, häufige Fragen und direkter Kontakt
+          </p>
+        </div>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          {HELP_LINKS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <a
+                key={item.href}
+                href={item.href}
+                target={item.external ? '_blank' : undefined}
+                rel={item.external ? 'noopener noreferrer' : undefined}
+                className="group pressable focus-ring flex items-center justify-between gap-3 rounded-xl border border-hairline bg-surface-2/70 p-3 transition hover:border-hairline-strong hover:bg-surface-2"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-hairline bg-surface-1 text-on-surface-variant">
+                    <Icon className="h-4 w-4" aria-hidden={true} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-on-surface">{item.title}</div>
+                    <div className="mt-0.5 truncate text-2xs text-on-surface-muted">
+                      {item.subtitle}
+                    </div>
+                  </div>
+                </div>
+                <ExternalLink
+                  className="h-4 w-4 shrink-0 text-on-surface-muted transition group-hover:text-on-surface"
+                  aria-hidden={true}
+                />
+              </a>
+            );
+          })}
+        </div>
+      </section>
 
       {RELEASES.map((release, index) => (
         <section

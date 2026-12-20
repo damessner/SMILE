@@ -6,6 +6,7 @@ import {
   isAbsenceActiveAt,
   parseAbsenceTimeToMinutes,
   useClassAbsences,
+  useSchoolAbsences,
 } from './useClassAbsences';
 import * as api from '../services/api';
 import type { WebUntisAbsenceItem } from '../services/api';
@@ -98,12 +99,21 @@ describe('useClassAbsences time-window helpers', () => {
   });
 });
 
+function setDocumentVisibility(state: DocumentVisibilityState) {
+  Object.defineProperty(document, 'visibilityState', {
+    configurable: true,
+    value: state,
+  });
+}
+
 describe('useClassAbsences hook', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    setDocumentVisibility('visible');
   });
 
   afterEach(() => {
+    setDocumentVisibility('visible');
     vi.useRealTimers();
   });
 
@@ -210,5 +220,142 @@ describe('useClassAbsences hook', () => {
 
     expect(result.current.activeAbsenceByPupilId.has(99)).toBe(true);
     expect(result.current.activeAbsenceByPupilId.has(11)).toBe(false);
+  });
+
+  it('reloads absences automatically when WebUntis account connection changes', async () => {
+    vi.mocked(api.getWebUntisAbsences)
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Nicht verbunden'), {
+          status: 409,
+          code: 'WEBUNTIS_NOT_CONNECTED',
+        }),
+      )
+      .mockResolvedValueOnce({ absences: [] });
+
+    const { result } = renderHook(() => useClassAbsences(3));
+    await waitFor(() => expect(result.current.status).toBe('disconnected'));
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('smile:webuntis-account-changed'));
+    });
+
+    await waitFor(() => expect(result.current.status).toBe('loaded'));
+    expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(2);
+  });
+
+  it('pauses clockTick while hidden and immediately updates active absences when visible again', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 11, 11, 8, 59, 0));
+
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+      absences: [
+        absence({
+          id: 1,
+          studentId: 10,
+          startDate: '2026-12-11',
+          endDate: '2026-12-11',
+          startTime: '0800',
+          endTime: '0859',
+          excused: true,
+        }),
+        absence({
+          id: 2,
+          studentId: 20,
+          startDate: '2026-12-11',
+          endDate: '2026-12-11',
+          startTime: '0900',
+          endTime: '1000',
+          excused: false,
+        }),
+      ],
+    });
+
+    const { result, unmount } = renderHook(() => useClassAbsences(3));
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.status).toBe('loaded');
+    expect(result.current.activeAbsenceByPupilId.has(10)).toBe(true);
+    expect(result.current.activeAbsenceByPupilId.has(20)).toBe(false);
+
+    const mapBeforeHidden = result.current.activeAbsenceByPupilId;
+
+    // Hide tab and advance by 60 seconds (now 09:00): clockTick must not advance
+    setDocumentVisibility('hidden');
+    await act(async () => {
+      vi.advanceTimersByTime(60_000);
+      await Promise.resolve();
+    });
+
+    expect(result.current.activeAbsenceByPupilId).toBe(mapBeforeHidden);
+    expect(result.current.activeAbsenceByPupilId.has(10)).toBe(true);
+    expect(result.current.activeAbsenceByPupilId.has(20)).toBe(false);
+
+    // Return tab to visible: clockTick updates immediately to 09:00
+    setDocumentVisibility('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await Promise.resolve();
+    });
+
+    expect(result.current.activeAbsenceByPupilId).not.toBe(mapBeforeHidden);
+    expect(result.current.activeAbsenceByPupilId.has(10)).toBe(false);
+    expect(result.current.activeAbsenceByPupilId.has(20)).toBe(true);
+
+    unmount();
+  });
+});
+
+describe('useSchoolAbsences hook', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('fetches school-wide absences without classId when enabled and stays idle when disabled', async () => {
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+      absences: [
+        absence({
+          id: 10,
+          studentId: 42,
+          classId: 4,
+          startDate: today,
+          endDate: today,
+          startTime: '0000',
+          endTime: '2359',
+          excused: false,
+        }),
+      ],
+    });
+
+    const { result, rerender } = renderHook(({ enabled }) => useSchoolAbsences(enabled), {
+      initialProps: { enabled: false },
+    });
+
+    expect(result.current.status).toBe('idle');
+    expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+
+    rerender({ enabled: true });
+
+    await waitFor(() => expect(result.current.status).toBe('loaded'));
+    expect(api.getWebUntisAbsences).toHaveBeenCalledWith(today);
+    expect(result.current.activeAbsenceByPupilId.has(42)).toBe(true);
+  });
+
+  it('fails open with disconnected status on 409 WEBUNTIS_NOT_CONNECTED', async () => {
+    vi.mocked(api.getWebUntisAbsences).mockRejectedValueOnce(
+      Object.assign(new Error('WebUntis nicht verbunden'), {
+        status: 409,
+        code: 'WEBUNTIS_NOT_CONNECTED',
+      }),
+    );
+
+    const { result } = renderHook(() => useSchoolAbsences(true));
+
+    await waitFor(() => expect(result.current.status).toBe('disconnected'));
+    expect(result.current.activeAbsenceByPupilId.size).toBe(0);
   });
 });

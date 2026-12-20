@@ -421,8 +421,8 @@ describe('deployment configuration fields', () => {
 
     it('does not change HttpOnly or SameSite behaviour (session cookie options unchanged)', async () => {
       const fs = await import('node:fs');
-      const { fileURLToPath } = await import('node:url');
-      const source = fs.readFileSync(fileURLToPath(new URL('./lib/session.ts', import.meta.url)), 'utf8');
+      const path = await import('node:path');
+      const source = fs.readFileSync(path.resolve(import.meta.dirname, 'lib/session.ts'), 'utf8');
       expect(source).toContain('httpOnly: true');
       expect(source).toContain("sameSite: 'strict'");
     });
