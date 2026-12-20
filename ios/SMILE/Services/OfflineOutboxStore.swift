@@ -25,7 +25,7 @@ enum OutboxEntryStatus: String, Codable, Equatable, Sendable {
     case failed
 }
 
-struct OutboxEntry: Codable, Identifiable, Equatable {
+struct OutboxEntry: Codable, Identifiable, Equatable, Sendable {
     let id: String
     let kind: OutboxKind
     let method: String
@@ -133,13 +133,92 @@ enum OutboxFlushResult: Equatable {
     case clientError(String)
 }
 
+enum OutboxPersistenceOperation: Sendable {
+    case write([OutboxEntry])
+    case clear
+}
+
+struct OutboxPersistenceIO: Sendable {
+    let load: @Sendable (URL) -> [OutboxEntry]
+    let write: @Sendable ([OutboxEntry], URL) -> Void
+    let clear: @Sendable (URL) -> Void
+    let beforeLoad: (@Sendable () async -> Void)?
+
+    init(
+        load: @escaping @Sendable (URL) -> [OutboxEntry],
+        write: @escaping @Sendable ([OutboxEntry], URL) -> Void,
+        clear: @escaping @Sendable (URL) -> Void,
+        beforeLoad: (@Sendable () async -> Void)? = nil
+    ) {
+        self.load = load
+        self.write = write
+        self.clear = clear
+        self.beforeLoad = beforeLoad
+    }
+
+    static let live = OutboxPersistenceIO(
+        load: { url in
+            guard let data = try? Data(contentsOf: url) else { return [] }
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return (try? decoder.decode([OutboxEntry].self, from: data)) ?? []
+        },
+        write: { entries, url in
+            let dir = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            if let data = try? encoder.encode(entries) {
+                try? data.write(to: url, options: [.atomic])
+            }
+        },
+        clear: { url in
+            try? FileManager.default.removeItem(at: url)
+        }
+    )
+}
+
+/// Dedicated serial background worker for outbox JSON encoding, atomic disk writes,
+/// reads, and deletes so no file I/O executes on `@MainActor`.
+actor OutboxPersistenceWorker {
+    private let fileURL: URL
+    private let io: OutboxPersistenceIO
+    private var lastAppliedGeneration: UInt64 = 0
+
+    init(fileURL: URL, io: OutboxPersistenceIO = .live) {
+        self.fileURL = fileURL
+        self.io = io
+    }
+
+    func load() async -> [OutboxEntry] {
+        if let beforeLoad = io.beforeLoad {
+            await beforeLoad()
+        }
+        return io.load(fileURL)
+    }
+
+    func perform(_ operation: OutboxPersistenceOperation, generation: UInt64) {
+        guard generation > lastAppliedGeneration else { return }
+        switch operation {
+        case .write(let entries):
+            io.write(entries, fileURL)
+        case .clear:
+            io.clear(fileURL)
+        }
+        lastAppliedGeneration = generation
+    }
+}
+
 /// Persistent FIFO offline outbox mirroring `client/src/services/offlineOutbox.ts`.
 ///
 /// Queues safe teacher write mutations across cards, notes, timeouts, and ratings when
-/// school Wi-Fi drops, persists them to Application Support, and replays them sequentially
-/// with `Idempotency-Key` once `NWPathMonitor` reports connectivity again.
+/// school Wi-Fi drops, persists them to Application Support on a serial background worker,
+/// and replays them sequentially with `Idempotency-Key` once `NWPathMonitor` reports
+/// connectivity again.
 @MainActor
 final class OfflineOutboxStore: ObservableObject {
+    static let defaultFlushCheckpointInterval = 10
+
     @Published private(set) var entries: [OutboxEntry] = []
     @Published private(set) var isFlushing = false
     @Published private(set) var isOnline = true
@@ -171,8 +250,27 @@ final class OfflineOutboxStore: ObservableObject {
     var executor: ((OutboxEntry) async -> OutboxFlushResult)?
 
     private let fileURL: URL
+    private let checkpointInterval: Int
+    private let persistenceWorker: OutboxPersistenceWorker
     private let monitor: NWPathMonitor?
     private let monitorQueue = DispatchQueue(label: "at.ac.mstelfs.smile.outbox.network")
+
+    // Hydration state (isolated to @MainActor).
+    private var isHydrated = false
+    private var clearedBeforeHydration = false
+    private var clearFailedBeforeHydration = false
+    private var removedIdsBeforeHydration: Set<String> = []
+    private var dirtyBeforeHydration = false
+    private var hydrationTask: Task<Void, Never>?
+
+    // Flush checkpoint state (isolated to @MainActor).
+    private var outcomesSinceLastCheckpoint = 0
+    private var hasUncheckpointedFlushChanges = false
+
+    // Coalesced serial persistence state (isolated to @MainActor).
+    private var persistenceGeneration: UInt64 = 0
+    private var pendingPersistence: (generation: UInt64, operation: OutboxPersistenceOperation)?
+    private var persistenceTask: Task<Void, Never>?
 
     private nonisolated static let disallowedPrefixes = [
         "/auth/login",
@@ -199,9 +297,17 @@ final class OfflineOutboxStore: ObservableObject {
         kind == .rating && (status == 423 || code == "CLASS_CONFERENCE_LOCKED")
     }
 
-    init(fileURL: URL? = nil, enableNetworkMonitoring: Bool = true) {
-        self.fileURL = fileURL ?? Self.defaultFileURL()
-        self.entries = Self.loadEntries(from: self.fileURL)
+    init(
+        fileURL: URL? = nil,
+        enableNetworkMonitoring: Bool = true,
+        flushCheckpointInterval: Int = OfflineOutboxStore.defaultFlushCheckpointInterval,
+        persistenceIO: OutboxPersistenceIO = .live
+    ) {
+        let resolvedURL = fileURL ?? Self.defaultFileURL()
+        self.fileURL = resolvedURL
+        self.checkpointInterval = max(1, flushCheckpointInterval)
+        let worker = OutboxPersistenceWorker(fileURL: resolvedURL, io: persistenceIO)
+        self.persistenceWorker = worker
 
         if enableNetworkMonitoring {
             let pathMonitor = NWPathMonitor()
@@ -212,7 +318,7 @@ final class OfflineOutboxStore: ObservableObject {
                     guard let self else { return }
                     let wasOffline = !self.isOnline
                     self.isOnline = satisfied
-                    if satisfied && (wasOffline || self.pendingCount > 0) {
+                    if satisfied && (wasOffline || !self.isHydrated || self.pendingCount > 0) {
                         await self.flush()
                     }
                 }
@@ -221,10 +327,33 @@ final class OfflineOutboxStore: ObservableObject {
         } else {
             self.monitor = nil
         }
+
+        self.hydrationTask = Task { [weak self] in
+            let loaded = await worker.load()
+            self?.finishHydration(loadedEntries: loaded)
+        }
     }
 
     deinit {
         monitor?.cancel()
+    }
+
+    func ensureHydrated() async {
+        await hydrationTask?.value
+    }
+
+    func awaitPendingPersistence() async {
+        await ensureHydrated()
+        while let task = persistenceTask {
+            await task.value
+        }
+    }
+
+    func checkpointIfNeeded() {
+        guard isHydrated, hasUncheckpointedFlushChanges else { return }
+        hasUncheckpointedFlushChanges = false
+        outcomesSinceLastCheckpoint = 0
+        schedulePersist(.write(entries))
     }
 
     @discardableResult
@@ -260,18 +389,38 @@ final class OfflineOutboxStore: ObservableObject {
             lastError: nil
         )
         entries.append(entry)
-        persist()
+        if !isHydrated {
+            dirtyBeforeHydration = true
+        } else {
+            hasUncheckpointedFlushChanges = false
+            outcomesSinceLastCheckpoint = 0
+            schedulePersist(.write(entries))
+        }
         return true
     }
 
     @discardableResult
     func remove(id: String) -> Bool {
-        guard let idx = entries.firstIndex(where: { $0.id == id }) else {
-            return false
+        let removed: Bool
+        if let idx = entries.firstIndex(where: { $0.id == id }) {
+            entries.remove(at: idx)
+            removed = true
+        } else {
+            removed = false
         }
-        entries.remove(at: idx)
-        persist()
-        return true
+        if !isHydrated {
+            removedIdsBeforeHydration.insert(id)
+            if removed {
+                dirtyBeforeHydration = true
+            }
+            return removed
+        }
+        if removed {
+            hasUncheckpointedFlushChanges = false
+            outcomesSinceLastCheckpoint = 0
+            schedulePersist(.write(entries))
+        }
+        return removed
     }
 
     @discardableResult
@@ -279,8 +428,17 @@ final class OfflineOutboxStore: ObservableObject {
         let before = entries.count
         entries.removeAll { $0.status == .failed }
         let removed = before - entries.count
+        if !isHydrated {
+            clearFailedBeforeHydration = true
+            if removed > 0 {
+                dirtyBeforeHydration = true
+            }
+            return removed
+        }
         if removed > 0 {
-            persist()
+            hasUncheckpointedFlushChanges = false
+            outcomesSinceLastCheckpoint = 0
+            schedulePersist(.write(entries))
         }
         return removed
     }
@@ -288,20 +446,33 @@ final class OfflineOutboxStore: ObservableObject {
     func clear() {
         entries.removeAll()
         lastError = nil
-        try? FileManager.default.removeItem(at: fileURL)
+        if !isHydrated {
+            clearedBeforeHydration = true
+            clearFailedBeforeHydration = false
+            removedIdsBeforeHydration.removeAll()
+            dirtyBeforeHydration = true
+            return
+        }
+        hasUncheckpointedFlushChanges = false
+        outcomesSinceLastCheckpoint = 0
+        schedulePersist(.clear)
     }
 
     func retryEntry(id: String) async {
+        await ensureHydrated()
         guard let idx = entries.firstIndex(where: { $0.id == id }) else {
             return
         }
         entries[idx].status = .pending
         entries[idx].lastError = nil
-        persist()
+        hasUncheckpointedFlushChanges = false
+        outcomesSinceLastCheckpoint = 0
+        schedulePersist(.write(entries))
         await flush()
     }
 
     func retryAll() async {
+        await ensureHydrated()
         var changed = false
         for idx in entries.indices where entries[idx].status == .failed {
             entries[idx].status = .pending
@@ -309,17 +480,29 @@ final class OfflineOutboxStore: ObservableObject {
             changed = true
         }
         if changed {
-            persist()
+            hasUncheckpointedFlushChanges = false
+            outcomesSinceLastCheckpoint = 0
+            schedulePersist(.write(entries))
         }
         await flush()
     }
 
     func flush() async {
+        await ensureHydrated()
         guard !isFlushing, pendingCount > 0, let executor = executor else {
             return
         }
         isFlushing = true
-        defer { isFlushing = false }
+        outcomesSinceLastCheckpoint = 0
+        hasUncheckpointedFlushChanges = false
+        defer {
+            isFlushing = false
+            if hasUncheckpointedFlushChanges {
+                hasUncheckpointedFlushChanges = false
+                outcomesSinceLastCheckpoint = 0
+                schedulePersist(.write(entries))
+            }
+        }
 
         var flushedAny = false
 
@@ -339,12 +522,12 @@ final class OfflineOutboxStore: ObservableObject {
                 entries.remove(at: idx)
                 lastError = nil
                 flushedAny = true
-                persist()
+                recordFlushOutcome()
 
             case .drop(let reason):
                 entries.remove(at: idx)
                 lastError = reason
-                persist()
+                recordFlushOutcome()
 
             case .unauthorized:
                 clear()
@@ -356,7 +539,9 @@ final class OfflineOutboxStore: ObservableObject {
                 entries[idx].attempts += 1
                 entries[idx].lastError = message
                 lastError = message
-                persist()
+                hasUncheckpointedFlushChanges = false
+                outcomesSinceLastCheckpoint = 0
+                schedulePersist(.write(entries))
                 return
 
             case .clientError(let message):
@@ -366,7 +551,7 @@ final class OfflineOutboxStore: ObservableObject {
                 entries[idx].attempts += 1
                 entries[idx].lastError = message.isEmpty ? "Eintrag konnte nicht gesendet werden." : message
                 lastError = entries[idx].lastError
-                persist()
+                recordFlushOutcome()
             }
         }
 
@@ -375,21 +560,78 @@ final class OfflineOutboxStore: ObservableObject {
         }
     }
 
-    private func persist() {
-        let dir = fileURL.deletingLastPathComponent()
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        let encoder = JSONEncoder()
-        encoder.dateEncodingStrategy = .iso8601
-        if let data = try? encoder.encode(entries) {
-            try? data.write(to: fileURL, options: [.atomic])
+    private func recordFlushOutcome() {
+        hasUncheckpointedFlushChanges = true
+        outcomesSinceLastCheckpoint += 1
+        if outcomesSinceLastCheckpoint >= checkpointInterval {
+            outcomesSinceLastCheckpoint = 0
+            hasUncheckpointedFlushChanges = false
+            schedulePersist(.write(entries))
         }
     }
 
-    private static func loadEntries(from url: URL) -> [OutboxEntry] {
-        guard let data = try? Data(contentsOf: url) else { return [] }
-        let decoder = JSONDecoder()
-        decoder.dateDecodingStrategy = .iso8601
-        return (try? decoder.decode([OutboxEntry].self, from: data)) ?? []
+    private func finishHydration(loadedEntries: [OutboxEntry]) {
+        let bufferedBeforeHydration = entries
+        let hydratedDiskEntries: [OutboxEntry]
+        if clearedBeforeHydration {
+            hydratedDiskEntries = []
+        } else {
+            hydratedDiskEntries = loadedEntries.filter { entry in
+                if removedIdsBeforeHydration.contains(entry.id) {
+                    return false
+                }
+                if clearFailedBeforeHydration && entry.status == .failed {
+                    return false
+                }
+                return true
+            }
+        }
+
+        let diskModifiedByPreHydration =
+            (clearedBeforeHydration && !loadedEntries.isEmpty)
+            || hydratedDiskEntries.count != loadedEntries.count
+
+        var merged = hydratedDiskEntries
+        if !bufferedBeforeHydration.isEmpty {
+            var existingIds = Set(hydratedDiskEntries.map(\.id))
+            for buffered in bufferedBeforeHydration where existingIds.insert(buffered.id).inserted {
+                merged.append(buffered)
+            }
+        }
+
+        let shouldClearDisk = clearedBeforeHydration && merged.isEmpty
+        let shouldPersist = dirtyBeforeHydration || diskModifiedByPreHydration
+
+        entries = merged
+        isHydrated = true
+        clearedBeforeHydration = false
+        clearFailedBeforeHydration = false
+        removedIdsBeforeHydration.removeAll()
+        dirtyBeforeHydration = false
+
+        if shouldClearDisk {
+            schedulePersist(.clear)
+        } else if shouldPersist {
+            schedulePersist(.write(entries))
+        }
+    }
+
+    private func schedulePersist(_ operation: OutboxPersistenceOperation) {
+        persistenceGeneration &+= 1
+        pendingPersistence = (persistenceGeneration, operation)
+        if persistenceTask == nil {
+            persistenceTask = Task { [weak self] in
+                await self?.runPersistenceLoop()
+            }
+        }
+    }
+
+    private func runPersistenceLoop() async {
+        while let next = pendingPersistence {
+            pendingPersistence = nil
+            await persistenceWorker.perform(next.operation, generation: next.generation)
+        }
+        persistenceTask = nil
     }
 
     private static func defaultFileURL() -> URL {
