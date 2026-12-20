@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -41,7 +43,6 @@ import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +52,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -76,9 +78,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +93,7 @@ import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.LiveSyncAlert
 import at.ac.mstelfs.smile.data.LiveSyncAlertKind
 import at.ac.mstelfs.smile.data.LiveSyncClient
+import at.ac.mstelfs.smile.data.OutboxSnapshot
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.data.User
@@ -109,6 +115,22 @@ internal fun buildSessionKey(user: User, baseURL: String): String =
 
 internal fun shouldRefreshActiveBadgeOnManualRefresh(selectedTab: AppTab): Boolean =
     selectedTab == AppTab.Statistik
+
+internal fun shouldShowOutboxBanner(snapshot: OutboxSnapshot): Boolean =
+    snapshot.totalCount > 0 || snapshot.isFlushing
+
+internal fun formatOutboxBannerLabel(snapshot: OutboxSnapshot): String {
+    if (!shouldShowOutboxBanner(snapshot)) return ""
+    val hasFailed = snapshot.failedCount > 0
+    return when {
+        snapshot.isFlushing -> "Synchronisiere…"
+        hasFailed && snapshot.pendingCount > 0 ->
+            "${snapshot.failedCount} fehlgeschl. · ${snapshot.pendingCount}"
+        hasFailed -> "${snapshot.failedCount} fehlgeschlagen"
+        snapshot.pendingCount > 0 -> "${snapshot.pendingCount} ausstehend"
+        else -> "${snapshot.totalCount} ausstehend"
+    }
+}
 
 internal suspend fun dispatchMainPollingTick(
     selectedTab: AppTab,
@@ -309,122 +331,88 @@ fun MainScreen(api: ApiClient, user: User) {
     Scaffold(
         containerColor = SmileBackground,
         topBar = {
-            CenterAlignedTopAppBar(
-                title = { Text(selectedTab.label) },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+            TopAppBar(
+                title = {
+                    Text(
+                        text = selectedTab.label,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = SmileSurfaceCard,
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    if (outboxSnapshot.totalCount > 0 || outboxSnapshot.isFlushing) {
-                        val hasFailed = outboxSnapshot.failedCount > 0
-                        val pillBg = if (hasFailed) {
-                            Color(0xFF93000A).copy(alpha = 0.45f)
-                        } else {
-                            Color(0xFFCA8100).copy(alpha = 0.22f)
+                    IconButton(onClick = {
+                        refreshTrigger++
+                        if (shouldRefreshActiveBadgeOnManualRefresh(selectedTab)) {
+                            scope.launch { refreshActiveBadge() }
                         }
-                        val pillTint = if (hasFailed) Color(0xFFFFB4AB) else Color(0xFFFFB95F)
-                        val pillText = when {
-                            outboxSnapshot.isFlushing -> "Synchronisiere…"
-                            hasFailed && outboxSnapshot.pendingCount > 0 ->
-                                "${outboxSnapshot.failedCount} fehlgeschl. · ${outboxSnapshot.pendingCount}"
-                            hasFailed -> "${outboxSnapshot.failedCount} fehlgeschlagen"
-                            else -> "${outboxSnapshot.pendingCount} ausstehend"
-                        }
-                        Row(
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .clip(CircleShape)
-                                .background(pillBg, CircleShape)
-                                .clickable { showOutboxSheet = true }
-                                .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        ) {
-                            Icon(
-                                if (hasFailed) Icons.Default.ErrorOutline else Icons.Default.CloudSync,
-                                contentDescription = "Offline-Warteschlange öffnen",
-                                tint = pillTint,
-                                modifier = Modifier.padding(0.dp),
-                            )
-                            Text(
-                                pillText,
-                                color = pillTint,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    } else {
-                        IconButton(onClick = {
-                            refreshTrigger++
-                            if (shouldRefreshActiveBadgeOnManualRefresh(selectedTab)) {
-                                scope.launch { refreshActiveBadge() }
-                            }
-                        }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
-                        }
+                    }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
                     }
                 },
                 actions = {
                     if (canShowEscalations) {
-                        Row(
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFF93000A), CircleShape)
-                                .clickable { showEscalationsSheet = true }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        IconButton(
+                            onClick = { showEscalationsSheet = true },
                         ) {
-                            Text(
-                                text = "Mahnungen",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFFDAD6),
-                            )
-                            if (pendingEscalationCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .background(Color(0xFFFF5451), CircleShape)
-                                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = pendingEscalationCount.toString(),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF5C0008),
-                                    )
-                                }
+                            BadgedBox(
+                                badge = {
+                                    if (pendingEscalationCount > 0) {
+                                        Badge(
+                                            containerColor = Color(0xFFFF5451),
+                                            contentColor = Color(0xFF5C0008),
+                                        ) {
+                                            Text(
+                                                text = pendingEscalationCount.toString(),
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                            )
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Warning,
+                                    contentDescription = if (pendingEscalationCount > 0) {
+                                        "Mahnungen ($pendingEscalationCount offen)"
+                                    } else {
+                                        "Mahnungen"
+                                    },
+                                    tint = Color(0xFFFFDAD6),
+                                )
                             }
                         }
                     }
-                    // Account chip
-                    Row(
+                    // Compact account chip with >=48dp touch target
+                    Box(
                         modifier = Modifier
-                            .padding(end = 8.dp)
+                            .padding(end = 4.dp)
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
                             .clickable { showAccountSheet = true }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            .semantics {
+                                contentDescription = "Konto (${user.shortBadge})"
+                            },
+                        contentAlignment = Alignment.Center,
                     ) {
                         Box(
                             modifier = Modifier
                                 .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
-                                .padding(4.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                user.shortBadge.take(3),
-                                fontSize = 10.sp,
+                                text = user.shortBadge,
+                                fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF60A5FA),
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
                     }
                 },
             )
@@ -464,18 +452,27 @@ fun MainScreen(api: ApiClient, user: User) {
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(Color(0xFFFB923C).copy(alpha = 0.30f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.padding(0.dp))
+                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                     Text(
                         "Ansicht als ${user.actUsername ?: user.username} — schreibgeschützt.",
                         color = Color.White,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+            }
+            // Offline outbox status banner (tap to open outbox sheet)
+            if (shouldShowOutboxBanner(outboxSnapshot)) {
+                OutboxStatusBanner(
+                    snapshot = outboxSnapshot,
+                    onClick = { showOutboxSheet = true },
+                )
             }
             // Floating live-sync alert banner (TIMEOUT_NO_SHOW, TIMEOUT_RESOLVED, TIMEOUT_OVERDUE)
             currentAlert?.let { alert ->
@@ -685,6 +682,54 @@ private fun roleLabel(role: String): String = when (role) {
 }
 
 @Composable
+private fun OutboxStatusBanner(
+    snapshot: OutboxSnapshot,
+    onClick: () -> Unit,
+) {
+    val hasFailed = snapshot.failedCount > 0
+    val bannerBg = if (hasFailed) {
+        Color(0xFF93000A).copy(alpha = 0.45f)
+    } else {
+        Color(0xFFCA8100).copy(alpha = 0.22f)
+    }
+    val bannerTint = if (hasFailed) Color(0xFFFFB4AB) else Color(0xFFFFB95F)
+    val label = formatOutboxBannerLabel(snapshot)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .background(bannerBg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = if (hasFailed) Icons.Default.ErrorOutline else Icons.Default.CloudSync,
+            contentDescription = "Offline-Warteschlange öffnen",
+            tint = bannerTint,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = label,
+            color = bannerTint,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "Öffnen",
+            color = bannerTint.copy(alpha = 0.85f),
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+
+@Composable
 private fun LiveSyncAlertBanner(
     alert: LiveSyncAlert,
     onDismiss: () -> Unit,
@@ -718,11 +763,11 @@ private fun LiveSyncAlertBanner(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(containerColor)
             .border(BorderStroke(1.dp, borderColor), RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.Top,
     ) {

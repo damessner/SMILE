@@ -622,11 +622,14 @@ private fun ActiveEscalationCard(
                             color = SheetMutedText,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         // Attempt counter with +/- stepper
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(0.dp),
                         ) {
                             IconButton(
                                 onClick = {
@@ -638,7 +641,6 @@ private fun ActiveEscalationCard(
                                     }
                                 },
                                 enabled = !isReadOnly && !isSubmitting && draft.contactAttempts > 0,
-                                modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(Icons.Default.Remove, contentDescription = "Versuch verringern", tint = SheetMutedText, modifier = Modifier.size(16.dp))
                             }
@@ -647,6 +649,7 @@ private fun ActiveEscalationCard(
                                 color = SheetOnSurface,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
+                                maxLines = 1,
                             )
                             IconButton(
                                 onClick = {
@@ -658,7 +661,6 @@ private fun ActiveEscalationCard(
                                     }
                                 },
                                 enabled = !isReadOnly && !isSubmitting && draft.contactAttempts < 100,
-                                modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = "Versuch hinzufügen", tint = SheetPrimaryText, modifier = Modifier.size(16.dp))
                             }
@@ -711,6 +713,7 @@ private fun ActiveEscalationCard(
                 }
 
                 // Follow-up Date Row (Vienna timezone)
+                val showClearScheduledDate = draft.scheduledForVienna != null && !isReadOnly && !isSubmitting
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -719,7 +722,12 @@ private fun ActiveEscalationCard(
                         .background(SheetSurface)
                         .border(1.dp, SheetOutline, RoundedCornerShape(10.dp))
                         .clickable(enabled = !isReadOnly && !isSubmitting) { onOpenDatePicker() }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .padding(
+                            start = 12.dp,
+                            end = if (showClearScheduledDate) 0.dp else 12.dp,
+                            top = 2.dp,
+                            bottom = 2.dp,
+                        ),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
@@ -744,10 +752,10 @@ private fun ActiveEscalationCard(
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
                         )
-                        if (draft.scheduledForVienna != null && !isReadOnly && !isSubmitting) {
+                        if (showClearScheduledDate) {
                             IconButton(
                                 onClick = { onUpdateDraft { it.copy(scheduledForVienna = null) } },
-                                modifier = Modifier.size(28.dp),
+                                enabled = !isReadOnly && !isSubmitting,
                             ) {
                                 Icon(
                                     Icons.Default.Close,

@@ -6,6 +6,7 @@ import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
 import at.ac.mstelfs.smile.data.ClassPupilsResponse
+import at.ac.mstelfs.smile.data.OutboxSnapshot
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.SmileApi
@@ -794,6 +795,58 @@ class TabViewModelsTest {
         assertFalse(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Schulalltag))
         assertFalse(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Lernwerkstatt))
         assertTrue(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Statistik))
+    }
+
+    @Test
+    fun outboxBannerHelpersFormatVisibilityAndLabelsForAllStates() {
+        // Empty outbox: hidden, empty label
+        val empty = OutboxSnapshot()
+        assertFalse(shouldShowOutboxBanner(empty))
+        assertEquals("", formatOutboxBannerLabel(empty))
+
+        // Flushing state: visible even if counts are 0 or non-zero
+        val flushingEmpty = OutboxSnapshot(isFlushing = true)
+        assertTrue(shouldShowOutboxBanner(flushingEmpty))
+        assertEquals("Synchronisiere…", formatOutboxBannerLabel(flushingEmpty))
+
+        val flushingWithFailed = OutboxSnapshot(
+            pendingCount = 2,
+            failedCount = 1,
+            totalCount = 3,
+            isFlushing = true,
+        )
+        assertTrue(shouldShowOutboxBanner(flushingWithFailed))
+        assertEquals("Synchronisiere…", formatOutboxBannerLabel(flushingWithFailed))
+
+        // Failed + pending
+        val failedAndPending = OutboxSnapshot(
+            pendingCount = 3,
+            failedCount = 2,
+            totalCount = 5,
+            isFlushing = false,
+        )
+        assertTrue(shouldShowOutboxBanner(failedAndPending))
+        assertEquals("2 fehlgeschl. · 3", formatOutboxBannerLabel(failedAndPending))
+
+        // Failed only
+        val failedOnly = OutboxSnapshot(
+            pendingCount = 0,
+            failedCount = 2,
+            totalCount = 2,
+            isFlushing = false,
+        )
+        assertTrue(shouldShowOutboxBanner(failedOnly))
+        assertEquals("2 fehlgeschlagen", formatOutboxBannerLabel(failedOnly))
+
+        // Pending only
+        val pendingOnly = OutboxSnapshot(
+            pendingCount = 4,
+            failedCount = 0,
+            totalCount = 4,
+            isFlushing = false,
+        )
+        assertTrue(shouldShowOutboxBanner(pendingOnly))
+        assertEquals("4 ausstehend", formatOutboxBannerLabel(pendingOnly))
     }
 
     // MARK: - Fake SmileApi
