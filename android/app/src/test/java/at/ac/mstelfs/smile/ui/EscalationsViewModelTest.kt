@@ -1,6 +1,5 @@
 package at.ac.mstelfs.smile.ui
 
-import at.ac.mstelfs.smile.data.AcknowledgeTimeoutEscalationRequest
 import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.DemoReviewService
 import at.ac.mstelfs.smile.data.EscalationContactChannel
@@ -205,12 +204,6 @@ class EscalationsViewModelTest {
                 throw err
             }
             return demo.updateTimeoutEscalation(request)
-        }
-
-        override suspend fun acknowledgeTimeoutEscalation(
-            request: AcknowledgeTimeoutEscalationRequest,
-        ): EscalationMutationResponse {
-            return demo.acknowledgeTimeoutEscalation(request)
         }
     }
 }

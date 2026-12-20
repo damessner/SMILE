@@ -814,15 +814,6 @@ struct UpdateTimeoutEscalationRequest: Equatable {
     var includeReopenReason: Bool = false
 }
 
-struct AcknowledgeTimeoutEscalationRequest: Equatable {
-    let pupilId: Int
-    let milestoneCount: Int
-    var notes: String? = nil
-    var contactChannel: EscalationContactChannel? = nil
-    var scheduledFor: String? = nil
-    var parentContactedAt: String? = nil
-}
-
 struct EscalationMutationResponse: Codable, Equatable {
     let success: Bool?
 }

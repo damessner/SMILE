@@ -87,12 +87,15 @@ final class EscalationsTests: XCTestCase {
         XCTAssertEqual(updated?.resolvedAttempts, 1)
         XCTAssertEqual(updated?.notes, "Mutter angerufen")
 
-        _ = try demo.acknowledgeTimeoutEscalation(
-            AcknowledgeTimeoutEscalationRequest(
+        _ = try demo.updateTimeoutEscalation(
+            UpdateTimeoutEscalationRequest(
                 pupilId: openItem.pupilId,
                 milestoneCount: openItem.milestoneCount,
+                status: .completed,
+                contactChannel: .phone,
+                includeContactChannel: true,
                 notes: "Nachholtermin erledigt",
-                contactChannel: .phone
+                includeNotes: true
             )
         )
 

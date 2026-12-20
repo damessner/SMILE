@@ -96,7 +96,6 @@ interface SmileApi {
 interface EscalationsApi {
     suspend fun getTimeoutEscalations(): TimeoutEscalationsResponse
     suspend fun updateTimeoutEscalation(request: UpdateTimeoutEscalationRequest): EscalationMutationResponse
-    suspend fun acknowledgeTimeoutEscalation(request: AcknowledgeTimeoutEscalationRequest): EscalationMutationResponse
 }
 
 /**
@@ -1316,23 +1315,6 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             }
         }
         return request("/timeouts/escalations", method = "PATCH", bodyJson = body)
-    }
-
-    override suspend fun acknowledgeTimeoutEscalation(
-        request: AcknowledgeTimeoutEscalationRequest,
-    ): EscalationMutationResponse {
-        if (isDemoMode.value) return demoService.acknowledgeTimeoutEscalation(request)
-        val body = jsonBody {
-            put("pupilId", request.pupilId)
-            put("milestoneCount", request.milestoneCount)
-            request.notes?.trim()?.take(EscalationLimits.MAX_NOTES_LENGTH)?.takeIf { it.isNotEmpty() }?.let {
-                put("notes", it)
-            }
-            request.contactChannel?.let { put("contactChannel", it.wireValue) }
-            request.scheduledFor?.trim()?.takeIf { it.isNotEmpty() }?.let { put("scheduledFor", it) }
-            request.parentContactedAt?.trim()?.takeIf { it.isNotEmpty() }?.let { put("parentContactedAt", it) }
-        }
-        return request("/timeouts/escalations/acknowledge", method = "POST", bodyJson = body)
     }
 
     // MARK: - Schulstatistik

@@ -437,26 +437,6 @@ class DemoReviewService internal constructor(
         return EscalationMutationResponse(success = true)
     }
 
-    fun acknowledgeTimeoutEscalation(request: AcknowledgeTimeoutEscalationRequest): EscalationMutationResponse {
-        val notes = request.notes?.trim()?.take(EscalationLimits.MAX_NOTES_LENGTH)?.takeIf { it.isNotEmpty() }
-            ?: "Eltern verständigt & Nachholtermin am Nachmittag vereinbart"
-        return updateTimeoutEscalation(
-            UpdateTimeoutEscalationRequest(
-                pupilId = request.pupilId,
-                milestoneCount = request.milestoneCount,
-                status = EscalationStatus.Completed,
-                contactChannel = request.contactChannel,
-                includeContactChannel = request.contactChannel != null,
-                parentContactedAt = request.parentContactedAt ?: isoString(Instant.now()),
-                includeParentContactedAt = true,
-                scheduledFor = request.scheduledFor,
-                includeScheduledFor = request.scheduledFor != null,
-                notes = notes,
-                includeNotes = true,
-            )
-        )
-    }
-
     fun getBehaviorTags(targetType: String? = null): List<BehaviorTag> {
         if (targetType.isNullOrBlank()) return behaviorTags.filter { it.isActive }
         return behaviorTags.filter { it.isActive && it.targetType == targetType }

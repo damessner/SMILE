@@ -1071,28 +1071,6 @@ final class DemoReviewService {
         return EscalationMutationResponse(success: true)
     }
 
-    func acknowledgeTimeoutEscalation(_ payload: AcknowledgeTimeoutEscalationRequest) throws -> EscalationMutationResponse {
-        let trimmedNotes = payload.notes?.trimmingCharacters(in: .whitespacesAndNewlines)
-        let notes = (trimmedNotes?.isEmpty == false)
-            ? String(trimmedNotes!.prefix(EscalationLimits.maxNotesLength))
-            : "Eltern verständigt & Nachholtermin am Nachmittag vereinbart"
-        return try updateTimeoutEscalation(
-            UpdateTimeoutEscalationRequest(
-                pupilId: payload.pupilId,
-                milestoneCount: payload.milestoneCount,
-                status: .completed,
-                contactChannel: payload.contactChannel,
-                includeContactChannel: payload.contactChannel != nil,
-                parentContactedAt: payload.parentContactedAt ?? isoString(Date()),
-                includeParentContactedAt: true,
-                scheduledFor: payload.scheduledFor,
-                includeScheduledFor: payload.scheduledFor != nil,
-                notes: notes,
-                includeNotes: true
-            )
-        )
-    }
-
     // MARK: - Helpers
 
     private func buildPupilWithData(_ seed: DemoPupilSeed) -> PupilWithData {
