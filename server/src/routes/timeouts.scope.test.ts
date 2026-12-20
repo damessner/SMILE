@@ -491,6 +491,91 @@ describe('GET /api/timeouts/history/export — CSV export, escaping, scoping & c
     // 1 header line + 10,000 data rows
     expect(lines).toHaveLength(10_001);
   });
+
+  it('formats de-AT Europe/Vienna timestamps accurately across CET/CEST DST transitions and handles null or invalid dates', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    queryMock.mockResolvedValueOnce({
+      rows: [
+        {
+          pupil_name: 'Winter CET',
+          class_name: '2A',
+          kind: 'timeout',
+          sent_at: '2026-03-15T09:30:00.000Z',
+          sent_by_short: 'ME',
+          task_assignment: 'Mathe',
+          resolved_at: new Date('2026-01-15T09:05:00.000Z'),
+          resolved_by_short: 'KO',
+          resolution_note: 'Fertig',
+        },
+        {
+          pupil_name: 'Summer CEST',
+          class_name: '2A',
+          kind: 'cooldown',
+          sent_at: '2026-10-12T08:10:00.000Z',
+          sent_by_short: 'ME',
+          task_assignment: 'Pause',
+          resolved_at: '2026-07-15T09:30:00.000Z',
+          resolved_by_short: 'KO',
+          resolution_note: 'OK',
+        },
+        {
+          pupil_name: 'Invalid And Null',
+          class_name: '2A',
+          kind: 'timeout',
+          sent_at: 'not-a-valid-date',
+          sent_by_short: 'ME',
+          task_assignment: '',
+          resolved_at: null,
+          resolved_by_short: null,
+          resolution_note: null,
+        },
+      ],
+    });
+
+    const res = await getExport();
+    expect(res.statusCode).toBe(200);
+
+    const lines = res.body.slice(1).split('\r\n');
+    expect(lines).toHaveLength(4);
+    expect(lines[1]).toBe(
+      '"Winter CET";"2A";"Time-Out";"15.3.2026 10:30";"ME";"Mathe";"15.1.2026 10:05";"KO";"Fertig"',
+    );
+    expect(lines[2]).toBe(
+      '"Summer CEST";"2A";"Cool-Down";"12.10.2026 10:10";"ME";"Pause";"15.7.2026 11:30";"KO";"OK"',
+    );
+    expect(lines[3]).toBe('"Invalid And Null";"2A";"Time-Out";"";"ME";"";"";"";""');
+  });
+
+  it('reuses hoisted Intl.DateTimeFormat instances instead of creating formatters per row', async () => {
+    timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
+    const rows = Array.from({ length: 25 }, (_, idx) => ({
+      pupil_name: `Pupil ${idx}`,
+      class_name: '3B',
+      kind: idx % 2 === 0 ? 'timeout' : 'cooldown',
+      sent_at: '2026-03-15T09:30:00.000Z',
+      sent_by_short: 'ME',
+      task_assignment: 'Aufgabe',
+      resolved_at: '2026-10-12T08:10:00.000Z',
+      resolved_by_short: 'KO',
+      resolution_note: 'Erledigt',
+    }));
+    queryMock.mockResolvedValueOnce({ rows });
+
+    const toLocaleDateSpy = vi.spyOn(Date.prototype, 'toLocaleDateString');
+    const toLocaleTimeSpy = vi.spyOn(Date.prototype, 'toLocaleTimeString');
+    const intlCtorSpy = vi.spyOn(Intl, 'DateTimeFormat');
+    try {
+      const res = await getExport();
+      expect(res.statusCode).toBe(200);
+      expect(toLocaleDateSpy).not.toHaveBeenCalled();
+      expect(toLocaleTimeSpy).not.toHaveBeenCalled();
+      expect(intlCtorSpy).not.toHaveBeenCalled();
+    } finally {
+      toLocaleDateSpy.mockRestore();
+      toLocaleTimeSpy.mockRestore();
+      intlCtorSpy.mockRestore();
+    }
+  });
 });
 
 describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused', () => {

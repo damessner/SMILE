@@ -1,4 +1,5 @@
 import { Readable } from 'node:stream';
+import { setImmediate } from 'node:timers/promises';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
@@ -1308,6 +1309,15 @@ return reply.send(rows.rows);
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 const HISTORY_EXPORT_MAX_ROWS = 10_000;
+const HISTORY_EXPORT_YIELD_INTERVAL = 500;
+const CSV_DATE_FORMATTER_DE = new Intl.DateTimeFormat('de-AT', {
+  timeZone: 'Europe/Vienna',
+});
+const CSV_TIME_FORMATTER_DE = new Intl.DateTimeFormat('de-AT', {
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'Europe/Vienna',
+});
 const HISTORY_CSV_HEADERS = [
   'Schüler*in',
   'Klasse',
@@ -1338,13 +1348,7 @@ function formatCsvDateTimeDe(value: Date | string | null | undefined): string {
   if (!value) return '';
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
-  const formattedDate = date.toLocaleDateString('de-AT', { timeZone: 'Europe/Vienna' });
-  const formattedTime = date.toLocaleTimeString('de-AT', {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: 'Europe/Vienna',
-  });
-  return `${formattedDate} ${formattedTime}`;
+  return `${CSV_DATE_FORMATTER_DE.format(date)} ${CSV_TIME_FORMATTER_DE.format(date)}`;
 }
 
 interface ParsedHistoryFilters {
@@ -1679,9 +1683,13 @@ function buildHistoryWhereClause(
       reply.header('X-Export-Truncated', 'true');
     }
 
-    function* generateCsvLines() {
+    async function* generateCsvLines() {
       yield `\ufeff${headerLine}`;
-      for (const row of exportRows) {
+      for (let i = 0; i < exportRows.length; i += 1) {
+        if (i > 0 && i % HISTORY_EXPORT_YIELD_INTERVAL === 0) {
+          await setImmediate();
+        }
+        const row = exportRows[i]!;
         const line = [
           row.pupil_name ?? '',
           row.class_name ?? '',
