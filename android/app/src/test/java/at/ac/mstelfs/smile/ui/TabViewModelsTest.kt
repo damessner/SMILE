@@ -796,6 +796,88 @@ class TabViewModelsTest {
         assertTrue(shouldRefreshActiveBadgeOnManualRefresh(AppTab.Statistik))
     }
 
+    @Test
+    fun selectClassClearsStalePupilsImmediatelyAndMarksUncachedClassOfflineUnavailable() = runBlocking {
+        val api = FakeSmileApi(
+            delayMs = 10L,
+            cachedIds = setOf(2),
+            lastCachedId = 2,
+        )
+        val vm = SchulalltagViewModel(api)
+        vm.ensureInitialLoaded()
+
+        assertEquals(2, vm.uiState.value.selectedClassId)
+        assertEquals(1, vm.uiState.value.pupils.size)
+        assertEquals(1, vm.uiState.value.classCards.size)
+        assertEquals(1, vm.uiState.value.classTimeouts.size)
+        assertFalse(vm.uiState.value.pupilRowSummaries.isEmpty())
+
+        // Go offline: class 1 is uncached, so pupils/cards/timeouts all fail with NetworkError.
+        api.failPupilsForClasses = setOf(1)
+        api.failCardsWithNetworkError = true
+        api.failTimeoutsWithNetworkError = true
+
+        vm.selectClass(1)
+
+        val state = vm.uiState.value
+        assertEquals(1, state.selectedClassId)
+        assertTrue("Stale pupils must be cleared on offline class switch", state.pupils.isEmpty())
+        assertTrue(state.classCards.isEmpty())
+        assertTrue(state.classTimeouts.isEmpty())
+        assertTrue(state.pupilRowSummaries.isEmpty())
+        assertTrue(state.isOfflineClassUnavailable)
+        assertNull(state.errorMessage)
+        assertEquals(setOf(2), state.cachedClassIds)
+        assertEquals(2, state.lastCachedClassId)
+    }
+
+    @Test
+    fun selectClassOfflineToCachedClassRendersPupilsEvenWhenCardsAndTimeoutsFail() = runBlocking {
+        val api = FakeSmileApi(
+            delayMs = 10L,
+            cachedIds = setOf(1, 2),
+            lastCachedId = 2,
+        )
+        val vm = SchulalltagViewModel(api)
+        vm.ensureInitialLoaded()
+
+        // Offline: class 1 pupils served from cache, cards/timeouts fail with NetworkError.
+        api.failCardsWithNetworkError = true
+        api.failTimeoutsWithNetworkError = true
+
+        vm.selectClass(1)
+
+        val state = vm.uiState.value
+        assertEquals(1, state.selectedClassId)
+        assertEquals(1, state.pupils.size)
+        assertEquals(1, state.pupils.first().classId)
+        assertTrue(state.classCards.isEmpty())
+        assertTrue(state.classTimeouts.isEmpty())
+        assertFalse(state.isOfflineClassUnavailable)
+        assertNull(state.errorMessage)
+    }
+
+    @Test
+    fun initialLoadOfflinePrefersLastCachedClassWhenTimetableUnavailable() = runBlocking {
+        val api = FakeSmileApi(
+            delayMs = 10L,
+            failTimetable = true,
+            failActiveTimeouts = true,
+            cachedIds = setOf(2),
+            lastCachedId = 2,
+        )
+        api.failCardsWithNetworkError = true
+        api.failTimeoutsWithNetworkError = true
+        val vm = SchulalltagViewModel(api)
+
+        vm.ensureInitialLoaded()
+
+        val state = vm.uiState.value
+        assertEquals(2, state.selectedClassId)
+        assertEquals(1, state.pupils.size)
+        assertFalse(state.isOfflineClassUnavailable)
+    }
+
     // MARK: - Fake SmileApi
 
     private class FakeSmileApi(
@@ -809,6 +891,11 @@ class TabViewModelsTest {
         private val absencesByClass: Map<Int, List<WebUntisAbsenceItem>> = emptyMap(),
         val cardsByClass: MutableMap<Int, List<ClassCardItem>>? = null,
         val timeoutsByClass: MutableMap<Int, List<TimeoutIncident>>? = null,
+        var cachedIds: Set<Int> = emptySet(),
+        var lastCachedId: Int? = null,
+        var failPupilsForClasses: Set<Int> = emptySet(),
+        var failCardsWithNetworkError: Boolean = false,
+        var failTimeoutsWithNetworkError: Boolean = false,
     ) : SmileApi {
         val classesCalls = AtomicInteger(0)
         val timetableCalls = AtomicInteger(0)
@@ -888,12 +975,17 @@ class TabViewModelsTest {
         override suspend fun getClassPupils(classId: Int): ClassPupilsResponse {
             classPupilsCalls.incrementAndGet()
             if (delayMs > 0) delay(delayMs)
+            if (classId in failPupilsForClasses) throw ApiException.NetworkError("Offline")
             return ClassPupilsResponse(
                 pupils = listOf(
                     PupilWithData(id = 101, classId = classId, fullName = "Max Mustermann"),
                 ),
             )
         }
+
+        override fun cachedClassIds(): Set<Int> = cachedIds
+
+        override fun lastCachedClassId(): Int? = lastCachedId
 
         override suspend fun getBehaviorTags(targetType: String?): List<BehaviorTag> {
             behaviorTagsCalls.incrementAndGet()
@@ -909,6 +1001,7 @@ class TabViewModelsTest {
         override suspend fun getClassCards(classId: Int): List<ClassCardItem> {
             classCardsCalls.incrementAndGet()
             if (delayMs > 0) delay(delayMs)
+            if (failCardsWithNetworkError) throw ApiException.NetworkError("Offline")
             cardsByClass?.get(classId)?.let { return it }
             return listOf(
                 ClassCardItem(
@@ -924,6 +1017,7 @@ class TabViewModelsTest {
         override suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident> {
             classTimeoutsCalls.incrementAndGet()
             if (delayMs > 0) delay(delayMs)
+            if (failTimeoutsWithNetworkError) throw ApiException.NetworkError("Offline")
             timeoutsByClass?.get(classId)?.let { return it }
             return listOf(
                 TimeoutIncident(

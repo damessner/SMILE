@@ -116,10 +116,17 @@ final class APIClient: ObservableObject {
     @Published var currentUser: User?
     @Published var isAuthenticated = false
     @Published private(set) var isDemoMode = false
+    @Published private(set) var isOfflineSession = false
+    @Published private(set) var lastCacheTimestamp: Date?
     /// Non-nil when a previously persisted server URL (e.g. http:// DDNS) was rejected on startup.
     @Published private(set) var migratedInsecureServerURL: String?
 
     private let demoService = DemoReviewService()
+    private let localCache = LocalSessionCache()
+    private lazy var sessionCacheCoordinator = SessionCacheCoordinator(
+        cache: localCache,
+        hasPersistedSessionCookie: { Self.hasPersistedSessionCookie(for: $0) }
+    )
     private let session: URLSession
     private let wsSession: URLSession
     private let trustDelegate: InternalCATrustDelegate
@@ -263,6 +270,7 @@ final class APIClient: ObservableObject {
         if resolution.rejectedURL != nil {
             UserDefaults.standard.set(resolution.url, forKey: Self.serverURLKey)
             clearCookies()
+            localCache.clearAll()
         }
 
         self.outbox.executor = { [weak self] entry in
@@ -288,8 +296,26 @@ final class APIClient: ObservableObject {
             currentUser = nil
             isAuthenticated = false
             isDemoMode = false
+            isOfflineSession = false
+            lastCacheTimestamp = nil
             clearCookies()
             outbox.clear()
+            localCache.clearAll()
+        }
+    }
+
+    private nonisolated static func hasPersistedSessionCookie(for rawBaseURL: String) -> Bool {
+        guard let normalized = normalizeServerURL(rawBaseURL),
+              let url = URL(string: "\(normalized)/api/auth/me"),
+              let cookies = HTTPCookieStorage.shared.cookies(for: url) else {
+            return false
+        }
+        let now = Date()
+        return cookies.contains { cookie in
+            if let expires = cookie.expiresDate {
+                return expires > now
+            }
+            return true
         }
     }
 
@@ -409,7 +435,10 @@ final class APIClient: ObservableObject {
         if http.statusCode == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD" {
             self.currentUser = nil
             self.isAuthenticated = false
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
             self.outbox.clear()
+            self.localCache.clearAll()
             throw APIError.unauthorized(message)
         }
 
@@ -468,6 +497,8 @@ final class APIClient: ObservableObject {
         if DemoReviewService.matchesCredentials(username: username, password: password) {
             demoService.reset()
             self.isDemoMode = true
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
             self.currentUser = demoService.demoUser
             self.isAuthenticated = true
             return demoService.demoUser
@@ -480,6 +511,9 @@ final class APIClient: ObservableObject {
         )
         self.currentUser = res.user
         self.isAuthenticated = true
+        self.isOfflineSession = false
+        self.lastCacheTimestamp = nil
+        self.localCache.saveSession(user: res.user, serverURL: baseURL)
         return res.user
     }
 
@@ -490,28 +524,43 @@ final class APIClient: ObservableObject {
         if isDemoMode {
             self.currentUser = demoService.demoUser
             self.isAuthenticated = true
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
             return
         }
-        do {
-            let res: MeResponse = try await request("/auth/me")
-            self.currentUser = res.user
+        let outcome = await sessionCacheCoordinator.checkSession(serverURL: baseURL) {
+            let res: MeResponse = try await self.request("/auth/me")
+            return res.user
+        }
+        switch outcome {
+        case .online(let user):
+            self.currentUser = user
             self.isAuthenticated = true
-        } catch let error as APIError {
-            // Only an explicit 401 ends the session. A network or decoding failure
-            // (server unreachable, captive portal, …) must NOT sign the teacher out:
-            // the session cookie may still be perfectly valid.
-            if case .unauthorized = error {
-                self.currentUser = nil
-                self.isAuthenticated = false
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
+        case .offlineHydrated(let user, let cachedAt):
+            self.currentUser = user
+            self.isAuthenticated = true
+            self.isOfflineSession = true
+            if self.lastCacheTimestamp == nil {
+                self.lastCacheTimestamp = cachedAt
             }
-        } catch {
-            // Unknown error: keep the current state for the same reason.
+        case .unauthorized:
+            self.currentUser = nil
+            self.isAuthenticated = false
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
+            self.outbox.clear()
+        case .unchanged:
+            break
         }
     }
 
     func logout() async {
         if isDemoMode {
             self.isDemoMode = false
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
             self.currentUser = nil
             self.isAuthenticated = false
             self.outbox.clear()
@@ -521,6 +570,9 @@ final class APIClient: ObservableObject {
         _ = try? await request("/auth/logout", method: "POST") as EmptyResponse
         clearCookies()
         self.outbox.clear()
+        self.localCache.clearAll()
+        self.isOfflineSession = false
+        self.lastCacheTimestamp = nil
         self.currentUser = nil
         self.isAuthenticated = false
     }
@@ -536,9 +588,15 @@ final class APIClient: ObservableObject {
         )
         if let updated = res.user {
             self.currentUser = updated
+            if !isDemoMode {
+                self.localCache.saveSession(user: updated, serverURL: baseURL)
+            }
             return updated
         }
         self.currentUser?.mustChangePassword = false
+        if let updated = self.currentUser, !isDemoMode {
+            self.localCache.saveSession(user: updated, serverURL: baseURL)
+        }
         return self.currentUser!
     }
 
@@ -587,12 +645,47 @@ final class APIClient: ObservableObject {
 
     func getClasses() async throws -> [SchoolClass] {
         if isDemoMode { return demoService.getClasses() }
-        return try await request("/classes")
+        let outcome = try await sessionCacheCoordinator.getClasses(
+            serverURL: baseURL,
+            userId: currentUser?.id
+        ) {
+            try await self.request("/classes")
+        }
+        if outcome.fromCache {
+            self.lastCacheTimestamp = outcome.cachedAt
+        } else {
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
+        }
+        return outcome.data
     }
 
     func getClassPupils(classId: Int) async throws -> ClassPupilsResponse {
         if isDemoMode { return demoService.getClassPupils(classId: classId) }
-        return try await request("/classes/\(classId)/pupils")
+        let outcome = try await sessionCacheCoordinator.getClassPupils(
+            classId: classId,
+            serverURL: baseURL,
+            userId: currentUser?.id
+        ) {
+            try await self.request("/classes/\(classId)/pupils")
+        }
+        if outcome.fromCache {
+            self.lastCacheTimestamp = outcome.cachedAt
+        } else {
+            self.isOfflineSession = false
+            self.lastCacheTimestamp = nil
+        }
+        return outcome.data
+    }
+
+    func cachedClassIds() -> Set<Int> {
+        guard !isDemoMode, let userId = currentUser?.id else { return [] }
+        return localCache.cachedClassIds(serverURL: baseURL, userId: userId)
+    }
+
+    func lastCachedClassId() -> Int? {
+        guard !isDemoMode, let userId = currentUser?.id else { return nil }
+        return localCache.lastCachedClassId(serverURL: baseURL, userId: userId)
     }
 
     func getWebUntisAbsences(date: String, classId: Int? = nil) async throws -> WebUntisAbsencesResponse {
@@ -621,8 +714,18 @@ final class APIClient: ObservableObject {
         } else {
             query = ""
         }
-        let response: BehaviorTagsResponse = try await request("/behavior-tags\(query)")
-        return response.tags
+        let outcome = try await sessionCacheCoordinator.getBehaviorTags(
+            targetType: targetType,
+            serverURL: baseURL,
+            userId: currentUser?.id
+        ) {
+            let response: BehaviorTagsResponse = try await self.request("/behavior-tags\(query)")
+            return response.tags
+        }
+        if outcome.fromCache && self.lastCacheTimestamp == nil {
+            self.lastCacheTimestamp = outcome.cachedAt
+        }
+        return outcome.data
     }
 
     func getClassCards(classId: Int) async throws -> [ClassCardItem] {

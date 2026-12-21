@@ -46,6 +46,26 @@ func buildRowSummaries(
     return summaries
 }
 
+struct SchulalltagClassState: Equatable {
+    var pupils: [PupilWithData] = []
+    var classCards: [ClassCardItem] = []
+    var classTimeouts: [TimeoutIncident] = []
+    var rowSummaries: [Int: PupilRowSummary] = [:]
+    var classAbsences: [WebUntisAbsenceItem] = []
+    var absencesStatus: ClassAbsencesStatus = .idle
+    var isOfflineClassUnavailable: Bool = false
+
+    mutating func clearForClassSwitch(nextClassId: Int?) {
+        pupils = []
+        classCards = []
+        classTimeouts = []
+        rowSummaries = [:]
+        classAbsences = []
+        absencesStatus = nextClassId != nil ? .loading : .idle
+        isOfflineClassUnavailable = false
+    }
+}
+
 struct SchulalltagView: View {
     @EnvironmentObject var api: APIClient
     let user: User
@@ -73,6 +93,9 @@ struct SchulalltagView: View {
     @State private var absenceClockTick = Date()
     @State private var isLoading = false
     @State private var errorMessage: String?
+    @State private var isOfflineClassUnavailable = false
+    @State private var cachedClassIds: Set<Int> = []
+    @State private var lastCachedClassId: Int?
 
     @State private var pendingAction: PendingPupilAction?
     @State private var selectedPupilHistory: PupilWithData?
@@ -266,6 +289,8 @@ struct SchulalltagView: View {
                 Spacer()
                 ProgressView("Schülerliste wird geladen…")
                 Spacer()
+            } else if isOfflineClassUnavailable && pupils.isEmpty {
+                offlineClassUnavailableCard
             } else if filteredPupils.isEmpty {
                 ContentUnavailableView(
                     "Keine Schüler*innen gefunden",
@@ -334,7 +359,7 @@ struct SchulalltagView: View {
         .searchable(text: $searchQuery, prompt: "Schüler*in suchen…")
         .toolbar {
             ToolbarItem(placement: .topBarLeading) {
-                if !isReadOnly && !pupils.isEmpty {
+                if !isReadOnly && !pupils.isEmpty && !isOfflineClassUnavailable {
                     Button {
                         Haptics.impact(.light)
                         if isSelectionMode {
@@ -483,19 +508,42 @@ struct SchulalltagView: View {
             }
         }
         .onChange(of: selectedClassId) { _, newId in
-            // Switching classes always clears active multi-select, hide-absent toggle,
-            // and stale absence records so teachers never see stale class state.
+            // Switching classes immediately clears pupils, cards, timeouts, rowSummaries,
+            // absences, pending sheets, and selection state so teachers never queue writes
+            // under a mismatched (pupilId, classId) pair when offline.
             onSelectedClassChanged(newId)
             exitSelectionMode()
             hideAbsent = false
-            classAbsences = []
-            absencesStatus = newId != nil ? .loading : .idle
+            pendingAction = nil
+            pendingBulkCardType = nil
+            selectedPupilHistory = nil
+            errorMessage = nil
+
+            var nextState = SchulalltagClassState(
+                pupils: pupils,
+                classCards: classCards,
+                classTimeouts: classTimeouts,
+                rowSummaries: rowSummaries,
+                classAbsences: classAbsences,
+                absencesStatus: absencesStatus,
+                isOfflineClassUnavailable: isOfflineClassUnavailable
+            )
+            nextState.clearForClassSwitch(nextClassId: newId)
+            pupils = nextState.pupils
+            classCards = nextState.classCards
+            classTimeouts = nextState.classTimeouts
+            rowSummaries = nextState.rowSummaries
+            classAbsences = nextState.classAbsences
+            absencesStatus = nextState.absencesStatus
+            isOfflineClassUnavailable = nextState.isOfflineClassUnavailable
+
             if let suppressedId = suppressedClassChangeId, suppressedId == newId {
                 suppressedClassChangeId = nil
                 return
             }
             suppressedClassChangeId = nil
             if let cid = newId {
+                isLoading = true
                 Task { await loadClassDetails(classId: cid) }
             }
         }
@@ -1168,6 +1216,97 @@ struct SchulalltagView: View {
         .disabled(disabled)
     }
 
+    private var fallbackCachedClass: SchoolClass? {
+        if let preferred = lastCachedClassId,
+           preferred != selectedClassId,
+           cachedClassIds.contains(preferred),
+           let match = classes.first(where: { $0.id == preferred }) {
+            return match
+        }
+        return classes.first(where: { $0.id != selectedClassId && cachedClassIds.contains($0.id) })
+    }
+
+    private var offlineClassUnavailableCard: some View {
+        let amber = Color(red: 1.0, green: 0.73, blue: 0.37)
+        let headline: String = {
+            if let name = currentClass?.name, !name.isEmpty {
+                return "Klasse \(name) offline nicht verfügbar"
+            }
+            return "Klasse offline nicht verfügbar"
+        }()
+
+        return VStack {
+            Spacer()
+            VStack(spacing: 0) {
+                ZStack {
+                    Circle()
+                        .fill(amber.opacity(0.15))
+                        .overlay(Circle().stroke(amber.opacity(0.30), lineWidth: 1))
+                        .frame(width: 56, height: 56)
+                    Image(systemName: "icloud.slash")
+                        .font(.title2.weight(.semibold))
+                        .foregroundStyle(amber)
+                }
+                .padding(.bottom, 16)
+
+                Text(headline)
+                    .font(.headline)
+                    .foregroundStyle(Color(red: 0.86, green: 0.89, blue: 0.96))
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 8)
+
+                Text("Diese Klassenliste wurde noch nicht auf diesem Gerät zwischengespeichert. Sobald wieder WLAN besteht, wird sie automatisch geladen.")
+                    .font(.subheadline)
+                    .foregroundStyle(Color(red: 0.76, green: 0.78, blue: 0.84))
+                    .multilineTextAlignment(.center)
+                    .padding(.bottom, 24)
+
+                if let cached = fallbackCachedClass {
+                    Button {
+                        Haptics.impact(.light)
+                        selectedClassId = cached.id
+                    } label: {
+                        Text("Zur zwischengespeicherten Klasse \(cached.name)")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .foregroundStyle(Color(red: 0.0, green: 0.16, blue: 0.36))
+                            .background(Color(red: 0.30, green: 0.56, blue: 1.0), in: RoundedRectangle(cornerRadius: 10))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.bottom, 8)
+                }
+
+                Button {
+                    Haptics.impact(.light)
+                    Task {
+                        if api.isOfflineSession {
+                            await api.checkSession()
+                        }
+                        if let cid = selectedClassId {
+                            isLoading = true
+                            await loadClassDetails(classId: cid)
+                        }
+                    }
+                } label: {
+                    Text("Erneut versuchen")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .foregroundStyle(Color(red: 0.68, green: 0.78, blue: 1.0))
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(24)
+            .background(Color(red: 0.10, green: 0.13, blue: 0.18), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(Color(red: 0.26, green: 0.28, blue: 0.33).opacity(0.45), lineWidth: 1)
+            )
+            .padding(.horizontal, 16)
+            Spacer()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
     // MARK: - Data Loading
 
     private func loadInitialData() async {
@@ -1183,6 +1322,8 @@ struct SchulalltagView: View {
 
             self.classes = wave1.classes
             self.timetable = wave1.timetable
+            self.cachedClassIds = api.cachedClassIds()
+            self.lastCachedClassId = api.lastCachedClassId()
             if let tags = wave1.behaviorTags {
                 self.behaviorTags = tags
             }
@@ -1194,6 +1335,11 @@ struct SchulalltagView: View {
             if wave1.nextSelectedClassId != previousSelection {
                 suppressedClassChangeId = wave1.nextSelectedClassId
                 self.selectedClassId = wave1.nextSelectedClassId
+                self.pupils = []
+                self.classCards = []
+                self.classTimeouts = []
+                self.rowSummaries = [:]
+                self.isOfflineClassUnavailable = false
             }
 
             // Wave 2: load class-scoped details directly without repeating getActiveTimeouts().
@@ -1206,12 +1352,15 @@ struct SchulalltagView: View {
     }
 
     private func loadClassDetails(classId: Int, includeActiveTimeouts: Bool = true) async {
+        defer { isLoading = false }
         do {
             let details = try await SchulalltagLoader.loadClassDetails(
                 api: api,
                 classId: classId,
                 includeActiveTimeouts: includeActiveTimeouts
             )
+            self.cachedClassIds = api.cachedClassIds()
+            self.lastCachedClassId = api.lastCachedClassId()
             if self.selectedClassId == classId {
                 self.pupils = details.pupils
                 self.classCards = details.cards
@@ -1220,9 +1369,18 @@ struct SchulalltagView: View {
                 self.classAbsences = details.absences
                 self.absencesStatus = details.absencesStatus
                 self.absenceClockTick = Date()
+                self.isOfflineClassUnavailable = false
+                self.errorMessage = nil
             }
             if let active = details.activeTimeouts {
                 onActiveCountChanged(active.count)
+            }
+        } catch APIError.networkError {
+            self.cachedClassIds = api.cachedClassIds()
+            self.lastCachedClassId = api.lastCachedClassId()
+            if self.selectedClassId == classId {
+                self.isOfflineClassUnavailable = self.pupils.isEmpty
+                self.errorMessage = nil
             }
         } catch {
             errorMessage = error.localizedDescription
@@ -1292,6 +1450,13 @@ protocol SchulalltagAPI: AnyObject {
     func getClassCards(classId: Int) async throws -> [ClassCardItem]
     func getClassTimeouts(classId: Int) async throws -> [TimeoutIncident]
     func getWebUntisAbsences(date: String, classId: Int?) async throws -> WebUntisAbsencesResponse
+    func cachedClassIds() -> Set<Int>
+    func lastCachedClassId() -> Int?
+}
+
+extension SchulalltagAPI {
+    func cachedClassIds() -> Set<Int> { [] }
+    func lastCachedClassId() -> Int? { nil }
 }
 
 extension APIClient: SchulalltagAPI {}
@@ -1363,6 +1528,9 @@ enum SchulalltagLoader {
         } else if let current = currentSelectedClassId,
                   filteredClasses.contains(where: { $0.id == current }) {
             nextSelectedClassId = current
+        } else if let lastCached = api.lastCachedClassId(),
+                  filteredClasses.contains(where: { $0.id == lastCached }) {
+            nextSelectedClassId = lastCached
         } else {
             nextSelectedClassId = filteredClasses.first?.id
         }
@@ -1376,6 +1544,20 @@ enum SchulalltagLoader {
         )
     }
 
+    private static func fetchOptionalOnNetworkError<T>(
+        fallback: T,
+        _ operation: () async throws -> T
+    ) async throws -> T {
+        do {
+            return try await operation()
+        } catch let error as APIError {
+            if case .networkError = error {
+                return fallback
+            }
+            throw error
+        }
+    }
+
     static func loadClassDetails(
         api: any SchulalltagAPI,
         classId: Int,
@@ -1383,8 +1565,12 @@ enum SchulalltagLoader {
     ) async throws -> ClassDetailsResult {
         if includeActiveTimeouts {
             async let pupilsRes = api.getClassPupils(classId: classId)
-            async let cardsRes = api.getClassCards(classId: classId)
-            async let timeoutsRes = api.getClassTimeouts(classId: classId)
+            async let cardsRes = fetchOptionalOnNetworkError(fallback: []) {
+                try await api.getClassCards(classId: classId)
+            }
+            async let timeoutsRes = fetchOptionalOnNetworkError(fallback: []) {
+                try await api.getClassTimeouts(classId: classId)
+            }
             async let activeRes = try? api.getActiveTimeouts()
             async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
 
@@ -1405,8 +1591,12 @@ enum SchulalltagLoader {
             )
         } else {
             async let pupilsRes = api.getClassPupils(classId: classId)
-            async let cardsRes = api.getClassCards(classId: classId)
-            async let timeoutsRes = api.getClassTimeouts(classId: classId)
+            async let cardsRes = fetchOptionalOnNetworkError(fallback: []) {
+                try await api.getClassCards(classId: classId)
+            }
+            async let timeoutsRes = fetchOptionalOnNetworkError(fallback: []) {
+                try await api.getClassTimeouts(classId: classId)
+            }
             async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
 
             let (pData, cData, tData, absencesData) = try await (pupilsRes, cardsRes, timeoutsRes, absencesRes)
@@ -1441,8 +1631,12 @@ enum SchulalltagLoader {
         async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
         async let activeReq = try? api.getActiveTimeouts()
         async let pupilsRes = api.getClassPupils(classId: cid)
-        async let cardsRes = api.getClassCards(classId: cid)
-        async let timeoutsRes = api.getClassTimeouts(classId: cid)
+        async let cardsRes = fetchOptionalOnNetworkError(fallback: []) {
+            try await api.getClassCards(classId: cid)
+        }
+        async let timeoutsRes = fetchOptionalOnNetworkError(fallback: []) {
+            try await api.getClassTimeouts(classId: cid)
+        }
         async let absencesRes = fetchAbsencesResult(api: api, classId: cid)
 
         let (loadedTimetable, activeTimeouts, pData, cData, tData, absencesData) = try await (

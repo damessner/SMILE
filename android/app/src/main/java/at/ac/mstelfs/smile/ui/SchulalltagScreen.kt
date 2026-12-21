@@ -30,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
@@ -73,6 +74,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.AbsenceEvaluator
@@ -306,10 +308,13 @@ fun SchulalltagScreen(
         viewModel.ensureInitialLoaded()
     }
     LaunchedEffect(selectedClassId) {
-        // Switching classes always clears active multi-select and hide-absent toggle
+        // Switching classes always clears active multi-select, pending sheets, and hide-absent toggle
         // so teachers never issue cards to an unintended class or keep stale filters.
         exitSelectionMode()
         hideAbsent = false
+        pendingAction = null
+        pendingBulkCardKind = null
+        historyPupil = null
     }
     LaunchedEffect(uiState.absences) {
         if (uiState.absences.isEmpty()) return@LaunchedEffect
@@ -453,7 +458,7 @@ fun SchulalltagScreen(
                         }
                     }
 
-                    if (!isReadOnly && pupils.isNotEmpty()) {
+                    if (!isReadOnly && pupils.isNotEmpty() && !uiState.isOfflineClassUnavailable) {
                         Box(
                             modifier = Modifier
                                 .clip(CircleShape)
@@ -521,6 +526,27 @@ fun SchulalltagScreen(
                             Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
                         }
                     }
+                } else if (uiState.isOfflineClassUnavailable && pupils.isEmpty()) {
+                    val fallbackCachedClass = remember(classes, uiState.cachedClassIds, uiState.lastCachedClassId, selectedClassId) {
+                        val preferred = uiState.lastCachedClassId?.takeIf { it != selectedClassId && it in uiState.cachedClassIds }
+                        classes.firstOrNull { it.id == preferred }
+                            ?: classes.firstOrNull { it.id != selectedClassId && it.id in uiState.cachedClassIds }
+                    }
+                    OfflineClassUnavailableCard(
+                        className = currentClass?.name,
+                        fallbackCachedClass = fallbackCachedClass,
+                        onSwitchToCachedClass = { targetClassId ->
+                            scope.launch { viewModel.selectClass(targetClassId) }
+                        },
+                        onRetry = {
+                            scope.launch {
+                                if (api.isOfflineSession.value) {
+                                    api.checkSession()
+                                }
+                                selectedClassId?.let { viewModel.loadClassDetails(it) }
+                            }
+                        },
+                    )
                 } else if (filteredPupils.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2144,3 +2170,101 @@ private fun PupilHistoryContent(
         )
     }
 }
+
+@Composable
+private fun OfflineClassUnavailableCard(
+    className: String?,
+    fallbackCachedClass: SchoolClass?,
+    onSwitchToCachedClass: (Int) -> Unit,
+    onRetry: () -> Unit,
+) {
+    val headline = if (!className.isNullOrBlank()) {
+        "Klasse $className offline nicht verfügbar"
+    } else {
+        "Klasse offline nicht verfügbar"
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(SmileSurfaceCard)
+                .border(1.dp, Color(0xFF424754).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                .padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFFFB95F).copy(alpha = 0.15f))
+                    .border(1.dp, Color(0xFFFFB95F).copy(alpha = 0.30f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Default.CloudOff,
+                    contentDescription = null,
+                    tint = Color(0xFFFFB95F),
+                    modifier = Modifier.size(28.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
+            Text(
+                text = headline,
+                color = Color(0xFFDCE2F6),
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Diese Klassenliste wurde noch nicht auf diesem Gerät zwischengespeichert. Sobald wieder WLAN besteht, wird sie automatisch geladen.",
+                color = Color(0xFFC2C6D6),
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(modifier = Modifier.height(24.dp))
+            if (fallbackCachedClass != null) {
+                Button(
+                    onClick = { onSwitchToCachedClass(fallbackCachedClass.id) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF4D8EFF),
+                        contentColor = Color(0xFF00285D),
+                    ),
+                ) {
+                    Text(
+                        text = "Zur zwischengespeicherten Klasse ${fallbackCachedClass.name}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
+            TextButton(
+                onClick = onRetry,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp),
+                shape = RoundedCornerShape(10.dp),
+            ) {
+                Text(
+                    text = "Erneut versuchen",
+                    color = Color(0xFFADC6FF),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+

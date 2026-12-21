@@ -78,6 +78,9 @@ struct MainTabView: View {
         }
         .safeAreaInset(edge: .top) {
             VStack(spacing: 0) {
+                if !api.isDemoMode && (api.isOfflineSession || api.lastCacheTimestamp != nil) {
+                    OfflineModeBannerView(cachedAt: api.lastCacheTimestamp)
+                }
                 if user.viewAs == true {
                     HStack(spacing: 8) {
                         Image(systemName: "eye.fill")
@@ -149,6 +152,10 @@ struct MainTabView: View {
             if newPhase == .active {
                 liveSync.start(user: user, selectedClassId: selectedClassId)
                 Task {
+                    if api.isOfflineSession {
+                        await api.checkSession()
+                    }
+                    guard api.isAuthenticated else { return }
                     let previousFlush = api.outbox.lastFlushedAt
                     await api.flushOutbox()
                     let didFlushOutbox = api.outbox.lastFlushedAt != previousFlush
@@ -162,6 +169,16 @@ struct MainTabView: View {
                 liveSync.stop()
             }
         }
+        .onChange(of: api.outbox.isOnline) { _, isOnline in
+            guard isOnline, api.isOfflineSession else { return }
+            Task {
+                await api.checkSession()
+                guard api.isAuthenticated else { return }
+                await api.flushOutbox()
+                await dispatchRefresh(for: selectedTab)
+                await refreshActiveBadge()
+            }
+        }
         .onDisappear {
             liveSync.stop()
         }
@@ -170,7 +187,10 @@ struct MainTabView: View {
     @ToolbarContentBuilder
     private var accountToolbarItem: some ToolbarContent {
         ToolbarItem(placement: .topBarLeading) {
-            OutboxStatusPill(outbox: api.outbox) {
+            OutboxStatusPill(
+                outbox: api.outbox,
+                isOffline: !api.isDemoMode && (api.isOfflineSession || !api.outbox.isOnline)
+            ) {
                 showOutboxSheet = true
             }
         }
@@ -402,20 +422,21 @@ struct AccountSheetView: View {
 
 private struct OutboxStatusPill: View {
     @ObservedObject var outbox: OfflineOutboxStore
+    var isOffline: Bool = false
     let onTap: () -> Void
 
     var body: some View {
-        if outbox.totalCount > 0 || outbox.isFlushing {
+        if outbox.totalCount > 0 || outbox.isFlushing || isOffline {
             let hasFailed = outbox.failedCount > 0
             let foreground = hasFailed
                 ? Color(red: 1.0, green: 0.71, blue: 0.67)
-                : Color(red: 0.98, green: 0.75, blue: 0.14)
+                : Color(red: 1.0, green: 0.73, blue: 0.37)
             let background = hasFailed
                 ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.45)
-                : Color.orange.opacity(0.18)
+                : Color(red: 1.0, green: 0.73, blue: 0.37).opacity(0.15)
             let stroke = hasFailed
                 ? Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.55)
-                : Color.orange.opacity(0.45)
+                : Color(red: 1.0, green: 0.73, blue: 0.37).opacity(0.35)
             let labelText: String = {
                 if outbox.isFlushing {
                     return "Synchronisiere…"
@@ -425,6 +446,12 @@ private struct OutboxStatusPill: View {
                 }
                 if hasFailed {
                     return "\(outbox.failedCount) fehlgeschlagen"
+                }
+                if isOffline && outbox.pendingCount > 0 {
+                    return "Offline · \(outbox.pendingCount)"
+                }
+                if isOffline {
+                    return "Offline"
                 }
                 return "\(outbox.pendingCount) ausstehend"
             }()
@@ -436,7 +463,10 @@ private struct OutboxStatusPill: View {
                             .controlSize(.mini)
                             .tint(foreground)
                     } else {
-                        Image(systemName: hasFailed ? "exclamationmark.circle.fill" : "arrow.triangle.2.circlepath")
+                        let iconName = hasFailed
+                            ? "exclamationmark.circle.fill"
+                            : (isOffline ? "icloud.slash" : "arrow.triangle.2.circlepath")
+                        Image(systemName: iconName)
                             .font(.caption2.weight(.bold))
                     }
                     Text(labelText)
@@ -453,6 +483,45 @@ private struct OutboxStatusPill: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Offline-Warteschlange öffnen")
+        }
+    }
+}
+
+private struct OfflineModeBannerView: View {
+    let cachedAt: Date?
+
+    private var formattedText: String {
+        guard let cachedAt else { return "Offline-Modus" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "de_AT")
+        if Calendar.current.isDateInToday(cachedAt) {
+            formatter.dateFormat = "HH:mm"
+        } else {
+            formatter.dateFormat = "dd.MM., HH:mm"
+        }
+        return "Offline-Modus · Daten vom Stand \(formatter.string(from: cachedAt))"
+    }
+
+    var body: some View {
+        let amber = Color(red: 1.0, green: 0.73, blue: 0.37)
+        HStack(spacing: 8) {
+            Spacer(minLength: 0)
+            Image(systemName: "wifi.slash")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(amber)
+            Text(formattedText)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(amber)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(amber.opacity(0.15))
+        .overlay(alignment: .top) {
+            Rectangle().fill(amber.opacity(0.30)).frame(height: 0.5)
+        }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(amber.opacity(0.30)).frame(height: 0.5)
         }
     }
 }

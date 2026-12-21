@@ -20,12 +20,14 @@ import okhttp3.CacheControl
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.io.File
 import java.net.ConnectException
 import java.net.Socket
 import java.net.SocketTimeoutException
@@ -87,6 +89,8 @@ interface SmileApi {
         getStatistics(classId)
     suspend fun getWebUntisAbsences(date: String, classId: Int? = null): WebUntisAbsencesResponse =
         WebUntisAbsencesResponse()
+    fun cachedClassIds(): Set<Int> = emptySet()
+    fun lastCachedClassId(): Int? = null
 }
 
 /**
@@ -150,6 +154,12 @@ internal class PersistentCookieJar(private val prefs: SharedPreferences) : Cooki
             val now = System.currentTimeMillis()
             return store.values.filter { it.expiresAt > now && it.matches(url) }
         }
+    }
+
+    fun hasCookiesFor(baseUrl: String): Boolean {
+        val normalized = ServerAddress.normalizeServerURL(baseUrl) ?: return false
+        val httpUrl = "$normalized/api/auth/me".toHttpUrlOrNull() ?: return false
+        return loadForRequest(httpUrl).isNotEmpty()
     }
 
     fun clearAll() {
@@ -313,9 +323,16 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
     val currentUser = MutableStateFlow<User?>(null)
     val isAuthenticated = MutableStateFlow(false)
     val isDemoMode = MutableStateFlow(false)
+    val isOfflineSession = MutableStateFlow(false)
+    val lastCacheTimestamp = MutableStateFlow<Long?>(null)
 
     private val demoService = DemoReviewService()
     private val cookieJar = PersistentCookieJar(prefs)
+    private val localCache = LocalSessionCache(File(appContext.filesDir, "offline_cache"))
+    private val sessionCacheCoordinator = SessionCacheCoordinator(
+        cache = localCache,
+        hasPersistedSessionCookie = { url -> cookieJar.hasCookiesFor(url) },
+    )
     private val client: OkHttpClient
     private val wsClient: OkHttpClient
     val outbox: OfflineOutboxStore = OfflineOutboxStore.create(appContext)
@@ -324,6 +341,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         if (initialServerResolution.rejectedURL != null) {
             prefs.edit().putString(KEY_SERVER_URL, initialServerResolution.url).apply()
             cookieJar.clearAll()
+            localCache.clearAll()
         }
         val trustManager = buildTrustManager()
         val sslContext = SSLContext.getInstance("TLS").apply {
@@ -397,8 +415,11 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             currentUser.value = null
             isAuthenticated.value = false
             isDemoMode.value = false
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
             outbox.clear()
             clearCookies()
+            localCache.clearAll()
         }
     }
 
@@ -472,7 +493,10 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         if (response.code == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD") {
             currentUser.value = null
             isAuthenticated.value = false
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
             outbox.clear()
+            localCache.clearAll()
             throw ApiException.Unauthorized(message)
         }
 
@@ -538,6 +562,8 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         if (DemoReviewService.matchesCredentials(username, password)) {
             demoService.reset()
             isDemoMode.value = true
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
             return demoService.demoUser
@@ -553,6 +579,9 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         )
         currentUser.value = res.user
         isAuthenticated.value = true
+        isOfflineSession.value = false
+        lastCacheTimestamp.value = null
+        localCache.saveSession(user = res.user, serverUrl = baseURL)
         return res.user
     }
 
@@ -563,35 +592,55 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         if (isDemoMode.value) {
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
             return
         }
-        try {
-            val text = perform("/auth/me")
-            // /auth/me answers either { user: {...} } or the user object directly.
-            val obj = json.parseToJsonElement(text).jsonObject
-            val user = if (obj.containsKey("user")) {
-                json.decodeFromString<User>(obj["user"]!!.toString())
-            } else {
-                json.decodeFromString<User>(text)
+        when (
+            val outcome = sessionCacheCoordinator.checkSession(
+                serverUrl = baseURL,
+                fetchMe = {
+                    val text = perform("/auth/me")
+                    // /auth/me answers either { user: {...} } or the user object directly.
+                    val obj = json.parseToJsonElement(text).jsonObject
+                    if (obj.containsKey("user")) {
+                        json.decodeFromString<User>(obj["user"]!!.toString())
+                    } else {
+                        json.decodeFromString<User>(text)
+                    }
+                },
+            )
+        ) {
+            is SessionCacheCoordinator.CheckSessionOutcome.Online -> {
+                currentUser.value = outcome.user
+                isAuthenticated.value = true
+                isOfflineSession.value = false
+                lastCacheTimestamp.value = null
             }
-            currentUser.value = user
-            isAuthenticated.value = true
-        } catch (error: ApiException) {
-            // Only an explicit 401 ends the session. A network or decoding failure
-            // (server unreachable, captive portal, …) must NOT sign the teacher out:
-            // the session cookie may still be perfectly valid.
-            if (error is ApiException.Unauthorized) {
+            is SessionCacheCoordinator.CheckSessionOutcome.OfflineHydrated -> {
+                currentUser.value = outcome.user
+                isAuthenticated.value = true
+                isOfflineSession.value = true
+                if (lastCacheTimestamp.value == null) {
+                    lastCacheTimestamp.value = outcome.cachedAt
+                }
+            }
+            is SessionCacheCoordinator.CheckSessionOutcome.Unauthorized -> {
                 currentUser.value = null
                 isAuthenticated.value = false
+                isOfflineSession.value = false
+                lastCacheTimestamp.value = null
+                outbox.clear()
             }
-        } catch (_: Exception) {
-            // Unknown error: keep the current state for the same reason.
+            is SessionCacheCoordinator.CheckSessionOutcome.Unchanged -> Unit
         }
     }
 
     suspend fun logout() {
         if (isDemoMode.value) {
             isDemoMode.value = false
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
             currentUser.value = null
             isAuthenticated.value = false
             return
@@ -601,6 +650,9 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         } catch (_: Exception) { /* best effort */ }
         clearCookies()
         outbox.clear()
+        localCache.clearAll()
+        isOfflineSession.value = false
+        lastCacheTimestamp.value = null
         currentUser.value = null
         isAuthenticated.value = false
     }
@@ -617,9 +669,16 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         val updated = res.user
         if (updated != null) {
             currentUser.value = updated
+            if (!isDemoMode.value) {
+                localCache.saveSession(user = updated, serverUrl = baseURL)
+            }
             return updated
         }
-        currentUser.value = currentUser.value?.copy(mustChangePassword = false)
+        val nextUser = currentUser.value?.copy(mustChangePassword = false)
+        currentUser.value = nextUser
+        if (nextUser != null && !isDemoMode.value) {
+            localCache.saveSession(user = nextUser, serverUrl = baseURL)
+        }
         return currentUser.value!!
     }
 
@@ -670,12 +729,47 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
 
     override suspend fun getClasses(): List<SchoolClass> {
         if (isDemoMode.value) return demoService.getClasses()
-        return request("/classes")
+        val outcome = sessionCacheCoordinator.getClasses(
+            serverUrl = baseURL,
+            userId = currentUser.value?.id,
+            fetchLive = { request("/classes") },
+        )
+        if (outcome.fromCache) {
+            lastCacheTimestamp.value = outcome.cachedAt
+        } else {
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
+        }
+        return outcome.data
     }
 
     override suspend fun getClassPupils(classId: Int): ClassPupilsResponse {
         if (isDemoMode.value) return demoService.getClassPupils(classId)
-        return request("/classes/$classId/pupils")
+        val outcome = sessionCacheCoordinator.getClassPupils(
+            classId = classId,
+            serverUrl = baseURL,
+            userId = currentUser.value?.id,
+            fetchLive = { request("/classes/$classId/pupils") },
+        )
+        if (outcome.fromCache) {
+            lastCacheTimestamp.value = outcome.cachedAt
+        } else {
+            isOfflineSession.value = false
+            lastCacheTimestamp.value = null
+        }
+        return outcome.data
+    }
+
+    override fun cachedClassIds(): Set<Int> {
+        if (isDemoMode.value) return emptySet()
+        val userId = currentUser.value?.id ?: return emptySet()
+        return localCache.cachedClassIds(serverUrl = baseURL, userId = userId)
+    }
+
+    override fun lastCachedClassId(): Int? {
+        if (isDemoMode.value) return null
+        val userId = currentUser.value?.id ?: return null
+        return localCache.lastCachedClassId(serverUrl = baseURL, userId = userId)
     }
 
     override suspend fun getWebUntisAbsences(date: String, classId: Int?): WebUntisAbsencesResponse {
@@ -693,7 +787,16 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
     override suspend fun getBehaviorTags(targetType: String?): List<BehaviorTag> {
         if (isDemoMode.value) return demoService.getBehaviorTags(targetType)
         val suffix = targetType?.takeIf { it.isNotBlank() }?.let { "?targetType=$it" } ?: ""
-        return request<BehaviorTagsResponse>("/behavior-tags$suffix").tags
+        val outcome = sessionCacheCoordinator.getBehaviorTags(
+            targetType = targetType,
+            serverUrl = baseURL,
+            userId = currentUser.value?.id,
+            fetchLive = { request<BehaviorTagsResponse>("/behavior-tags$suffix").tags },
+        )
+        if (outcome.fromCache && lastCacheTimestamp.value == null) {
+            lastCacheTimestamp.value = outcome.cachedAt
+        }
+        return outcome.data
     }
 
     override suspend fun getClassCards(classId: Int): List<ClassCardItem> {

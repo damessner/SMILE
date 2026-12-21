@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -97,6 +99,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 internal enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
@@ -193,6 +199,9 @@ fun MainScreen(api: ApiClient, user: User) {
     var showOutboxSheet by remember { mutableStateOf(false) }
     val outboxSnapshot by api.outbox.snapshot.collectAsState()
     val isDemoMode by api.isDemoMode.collectAsState()
+    val isOfflineSession by api.isOfflineSession.collectAsState()
+    val lastCacheTimestamp by api.lastCacheTimestamp.collectAsState()
+    val isOfflineBannerVisible = !isDemoMode && (isOfflineSession || lastCacheTimestamp != null)
     val canShowEscalations = (user.isSchoolLeadership || isDemoMode) && !escalationsForbidden
     val schulalltagState by schulalltagViewModel.uiState.collectAsState()
     val selectedClassId = schulalltagState.selectedClassId
@@ -260,9 +269,14 @@ fun MainScreen(api: ApiClient, user: User) {
                 Lifecycle.Event.ON_START -> {
                     liveSync.start(user, schulalltagViewModel.uiState.value.selectedClassId)
                     scope.launch {
-                        api.outbox.flush()
-                        refreshActiveBadge()
-                        liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+                        if (api.isOfflineSession.value) {
+                            api.checkSession()
+                        }
+                        if (api.isAuthenticated.value) {
+                            api.outbox.flush()
+                            refreshActiveBadge()
+                            liveSync.reconcileMissedNoShows(user, schulalltagViewModel.uiState.value.selectedClassId)
+                        }
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
@@ -281,6 +295,17 @@ fun MainScreen(api: ApiClient, user: User) {
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
             liveSync.dispose()
+        }
+    }
+
+    LaunchedEffect(outboxSnapshot.isOnline) {
+        if (outboxSnapshot.isOnline && api.isOfflineSession.value) {
+            api.checkSession()
+            if (api.isAuthenticated.value) {
+                api.outbox.flush()
+                refreshTrigger++
+                refreshActiveBadge()
+            }
         }
     }
 
@@ -316,12 +341,18 @@ fun MainScreen(api: ApiClient, user: User) {
                     titleContentColor = Color.White,
                 ),
                 navigationIcon = {
-                    if (outboxSnapshot.totalCount > 0 || outboxSnapshot.isFlushing) {
+                    val isOffline = !isDemoMode && (isOfflineSession || !outboxSnapshot.isOnline)
+                    if (outboxSnapshot.totalCount > 0 || outboxSnapshot.isFlushing || isOffline) {
                         val hasFailed = outboxSnapshot.failedCount > 0
                         val pillBg = if (hasFailed) {
                             Color(0xFF93000A).copy(alpha = 0.45f)
                         } else {
-                            Color(0xFFCA8100).copy(alpha = 0.22f)
+                            Color(0xFFFFB95F).copy(alpha = 0.15f)
+                        }
+                        val pillBorder = if (hasFailed) {
+                            Color(0xFFFFB4AB).copy(alpha = 0.45f)
+                        } else {
+                            Color(0xFFFFB95F).copy(alpha = 0.35f)
                         }
                         val pillTint = if (hasFailed) Color(0xFFFFB4AB) else Color(0xFFFFB95F)
                         val pillText = when {
@@ -329,23 +360,31 @@ fun MainScreen(api: ApiClient, user: User) {
                             hasFailed && outboxSnapshot.pendingCount > 0 ->
                                 "${outboxSnapshot.failedCount} fehlgeschl. · ${outboxSnapshot.pendingCount}"
                             hasFailed -> "${outboxSnapshot.failedCount} fehlgeschlagen"
+                            isOffline && outboxSnapshot.pendingCount > 0 -> "Offline · ${outboxSnapshot.pendingCount}"
+                            isOffline -> "Offline"
                             else -> "${outboxSnapshot.pendingCount} ausstehend"
+                        }
+                        val pillIcon = when {
+                            hasFailed -> Icons.Default.ErrorOutline
+                            isOffline && !outboxSnapshot.isFlushing -> Icons.Default.CloudOff
+                            else -> Icons.Default.CloudSync
                         }
                         Row(
                             modifier = Modifier
                                 .padding(start = 8.dp)
                                 .clip(CircleShape)
                                 .background(pillBg, CircleShape)
+                                .border(1.dp, pillBorder, CircleShape)
                                 .clickable { showOutboxSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(
-                                if (hasFailed) Icons.Default.ErrorOutline else Icons.Default.CloudSync,
+                                pillIcon,
                                 contentDescription = "Offline-Warteschlange öffnen",
                                 tint = pillTint,
-                                modifier = Modifier.padding(0.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                             Text(
                                 pillText,
@@ -458,6 +497,9 @@ fun MainScreen(api: ApiClient, user: User) {
         },
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
+            if (isOfflineBannerVisible) {
+                OfflineModeBanner(cachedAtMs = lastCacheTimestamp)
+            }
             // "Ansicht als" banner (read-only view-as sessions)
             if (user.viewAs == true) {
                 Row(
@@ -760,3 +802,47 @@ private fun LiveSyncAlertBanner(
         }
     }
 }
+
+internal fun formatOfflineSnapshotTime(cachedAtMs: Long, zoneId: ZoneId = ZoneId.systemDefault()): String {
+    val zoned = Instant.ofEpochMilli(cachedAtMs).atZone(zoneId)
+    val today = LocalDate.now(zoneId)
+    val formatter = if (zoned.toLocalDate() == today) {
+        DateTimeFormatter.ofPattern("HH:mm")
+    } else {
+        DateTimeFormatter.ofPattern("dd.MM., HH:mm")
+    }
+    return zoned.format(formatter)
+}
+
+@Composable
+private fun OfflineModeBanner(cachedAtMs: Long?) {
+    val text = if (cachedAtMs != null) {
+        "Offline-Modus · Daten vom Stand ${formatOfflineSnapshotTime(cachedAtMs)}"
+    } else {
+        "Offline-Modus"
+    }
+    val amber = Color(0xFFFFB95F)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(amber.copy(alpha = 0.15f))
+            .border(BorderStroke(0.5.dp, amber.copy(alpha = 0.30f)))
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Default.WifiOff,
+            contentDescription = null,
+            tint = amber,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = text,
+            color = amber,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}
+

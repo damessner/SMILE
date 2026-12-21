@@ -4,6 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import at.ac.mstelfs.smile.data.AbsenceEvaluator
+import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.AssessmentRank
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
@@ -107,6 +108,9 @@ data class SchulalltagUiState(
     val selectedRankFilter: AssessmentRank? = null,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    val isOfflineClassUnavailable: Boolean = false,
+    val cachedClassIds: Set<Int> = emptySet(),
+    val lastCachedClassId: Int? = null,
     val hasLoadedInitialData: Boolean = false,
 )
 
@@ -150,49 +154,89 @@ class SchulalltagViewModel(
 
             val currentSelected = _uiState.value.selectedClassId
             val lessonClassId = wave1.timetable?.currentLesson?.classId
+            val cachedIds = api.cachedClassIds()
+            val lastCachedId = api.lastCachedClassId()
             val nextSelectedClassId = when {
                 lessonClassId != null && filteredClasses.any { it.id == lessonClassId } -> lessonClassId
                 currentSelected != null && filteredClasses.any { it.id == currentSelected } -> currentSelected
+                lastCachedId != null && filteredClasses.any { it.id == lastCachedId } -> lastCachedId
                 else -> filteredClasses.firstOrNull()?.id
             }
 
             _uiState.update { state ->
+                val classChanged = state.selectedClassId != nextSelectedClassId
                 state.copy(
                     classes = filteredClasses,
                     timetable = wave1.timetable,
                     behaviorTags = wave1.behaviorTags ?: state.behaviorTags,
                     selectedClassId = nextSelectedClassId,
+                    pupils = if (classChanged) emptyList() else state.pupils,
+                    classCards = if (classChanged) emptyList() else state.classCards,
+                    classTimeouts = if (classChanged) emptyList() else state.classTimeouts,
+                    pupilRowSummaries = if (classChanged) emptyMap() else state.pupilRowSummaries,
+                    isOfflineClassUnavailable = false,
+                    cachedClassIds = cachedIds,
+                    lastCachedClassId = lastCachedId,
                 )
             }
 
             // Wave 2: fetch class-scoped details concurrently without repeating getActiveTimeouts.
             if (nextSelectedClassId != null) {
-                val wave2 = coroutineScope {
-                    val pupilsDeferred = async { api.getClassPupils(nextSelectedClassId) }
-                    val cardsDeferred = async { api.getClassCards(nextSelectedClassId) }
-                    val timeoutsDeferred = async { api.getClassTimeouts(nextSelectedClassId) }
-                    val absencesDeferred = async { fetchAbsences(nextSelectedClassId) }
-                    InitialWave2Result(
-                        pupils = pupilsDeferred.await().pupils,
-                        cards = cardsDeferred.await(),
-                        timeouts = timeoutsDeferred.await(),
-                        absences = absencesDeferred.await(),
-                    )
-                }
-                val summaries = buildPupilRowSummaries(wave2.cards, wave2.timeouts)
-                _uiState.update { state ->
-                    if (state.selectedClassId == nextSelectedClassId) {
-                        state.copy(
-                            pupils = wave2.pupils,
-                            classCards = wave2.cards,
-                            classTimeouts = wave2.timeouts,
-                            absences = wave2.absences.absences,
-                            absencesStatus = wave2.absences.status,
-                            pupilRowSummaries = summaries,
-                            hasLoadedInitialData = true,
+                try {
+                    val wave2 = coroutineScope {
+                        val pupilsDeferred = async { api.getClassPupils(nextSelectedClassId) }
+                        val cardsDeferred = async { runOptionalOnNetworkError { api.getClassCards(nextSelectedClassId) } ?: emptyList() }
+                        val timeoutsDeferred = async { runOptionalOnNetworkError { api.getClassTimeouts(nextSelectedClassId) } ?: emptyList() }
+                        val absencesDeferred = async { fetchAbsences(nextSelectedClassId) }
+                        InitialWave2Result(
+                            pupils = pupilsDeferred.await().pupils,
+                            cards = cardsDeferred.await(),
+                            timeouts = timeoutsDeferred.await(),
+                            absences = absencesDeferred.await(),
                         )
-                    } else {
-                        state.copy(hasLoadedInitialData = true)
+                    }
+                    val summaries = buildPupilRowSummaries(wave2.cards, wave2.timeouts)
+                    val updatedCachedIds = api.cachedClassIds()
+                    val updatedLastCachedId = api.lastCachedClassId()
+                    _uiState.update { state ->
+                        if (state.selectedClassId == nextSelectedClassId) {
+                            state.copy(
+                                pupils = wave2.pupils,
+                                classCards = wave2.cards,
+                                classTimeouts = wave2.timeouts,
+                                absences = wave2.absences.absences,
+                                absencesStatus = wave2.absences.status,
+                                pupilRowSummaries = summaries,
+                                isOfflineClassUnavailable = false,
+                                cachedClassIds = updatedCachedIds,
+                                lastCachedClassId = updatedLastCachedId,
+                                hasLoadedInitialData = true,
+                            )
+                        } else {
+                            state.copy(hasLoadedInitialData = true)
+                        }
+                    }
+                } catch (_: ApiException.NetworkError) {
+                    val updatedCachedIds = api.cachedClassIds()
+                    val updatedLastCachedId = api.lastCachedClassId()
+                    _uiState.update { state ->
+                        if (state.selectedClassId == nextSelectedClassId) {
+                            state.copy(
+                                pupils = emptyList(),
+                                classCards = emptyList(),
+                                classTimeouts = emptyList(),
+                                pupilRowSummaries = emptyMap(),
+                                absences = emptyList(),
+                                absencesStatus = ClassAbsencesStatus.Unavailable,
+                                isOfflineClassUnavailable = true,
+                                errorMessage = null,
+                                cachedClassIds = updatedCachedIds,
+                                lastCachedClassId = updatedLastCachedId,
+                                hasLoadedInitialData = true,
+                            )
+                        } else {
+                            state.copy(hasLoadedInitialData = true)
+                        }
                     }
                 }
             } else {
@@ -200,6 +244,7 @@ class SchulalltagViewModel(
                     it.copy(
                         absences = emptyList(),
                         absencesStatus = ClassAbsencesStatus.Idle,
+                        isOfflineClassUnavailable = false,
                         hasLoadedInitialData = true,
                     )
                 }
@@ -244,8 +289,8 @@ class SchulalltagViewModel(
                 val timetableDeferred = async { runOptional { api.getCurrentTimetable() } }
                 val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
                 val pupilsDeferred = async { api.getClassPupils(classId) }
-                val cardsDeferred = async { api.getClassCards(classId) }
-                val timeoutsDeferred = async { api.getClassTimeouts(classId) }
+                val cardsDeferred = async { runOptionalOnNetworkError { api.getClassCards(classId) } ?: emptyList() }
+                val timeoutsDeferred = async { runOptionalOnNetworkError { api.getClassTimeouts(classId) } ?: emptyList() }
                 val absencesDeferred = async { fetchAbsences(classId) }
                 RefreshWaveResult(
                     timetable = timetableDeferred.await(),
@@ -259,6 +304,8 @@ class SchulalltagViewModel(
 
             result.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
             val summaries = buildPupilRowSummaries(result.cards, result.timeouts)
+            val updatedCachedIds = api.cachedClassIds()
+            val updatedLastCachedId = api.lastCachedClassId()
             _uiState.update { state ->
                 val updatedTimetable = result.timetable ?: state.timetable
                 if (state.selectedClassId == classId) {
@@ -270,6 +317,10 @@ class SchulalltagViewModel(
                         absences = result.absences.absences,
                         absencesStatus = result.absences.status,
                         pupilRowSummaries = summaries,
+                        isOfflineClassUnavailable = false,
+                        errorMessage = null,
+                        cachedClassIds = updatedCachedIds,
+                        lastCachedClassId = updatedLastCachedId,
                     )
                 } else {
                     state.copy(timetable = updatedTimetable)
@@ -277,6 +328,24 @@ class SchulalltagViewModel(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: ApiException.NetworkError) {
+            val updatedCachedIds = api.cachedClassIds()
+            val updatedLastCachedId = api.lastCachedClassId()
+            _uiState.update { state ->
+                if (state.selectedClassId == classId && state.pupils.isEmpty()) {
+                    state.copy(
+                        isOfflineClassUnavailable = true,
+                        errorMessage = null,
+                        cachedClassIds = updatedCachedIds,
+                        lastCachedClassId = updatedLastCachedId,
+                    )
+                } else {
+                    state.copy(
+                        cachedClassIds = updatedCachedIds,
+                        lastCachedClassId = updatedLastCachedId,
+                    )
+                }
+            }
         } catch (e: Exception) {
             _uiState.update { it.copy(errorMessage = e.localizedMessage) }
         }
@@ -290,8 +359,8 @@ class SchulalltagViewModel(
         try {
             val result = coroutineScope {
                 val pupilsDeferred = async { api.getClassPupils(classId) }
-                val cardsDeferred = async { api.getClassCards(classId) }
-                val timeoutsDeferred = async { api.getClassTimeouts(classId) }
+                val cardsDeferred = async { runOptionalOnNetworkError { api.getClassCards(classId) } ?: emptyList() }
+                val timeoutsDeferred = async { runOptionalOnNetworkError { api.getClassTimeouts(classId) } ?: emptyList() }
                 val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
                 val absencesDeferred = async { fetchAbsences(classId) }
                 ClassDetailsResult(
@@ -304,6 +373,8 @@ class SchulalltagViewModel(
             }
             result.activeTimeouts?.let { _activeTimeoutCountUpdates.tryEmit(it.size) }
             val summaries = buildPupilRowSummaries(result.cards, result.timeouts)
+            val updatedCachedIds = api.cachedClassIds()
+            val updatedLastCachedId = api.lastCachedClassId()
             _uiState.update { state ->
                 if (state.selectedClassId == classId) {
                     state.copy(
@@ -313,6 +384,10 @@ class SchulalltagViewModel(
                         absences = result.absences.absences,
                         absencesStatus = result.absences.status,
                         pupilRowSummaries = summaries,
+                        isOfflineClassUnavailable = false,
+                        errorMessage = null,
+                        cachedClassIds = updatedCachedIds,
+                        lastCachedClassId = updatedLastCachedId,
                     )
                 } else {
                     state
@@ -320,8 +395,25 @@ class SchulalltagViewModel(
             }
         } catch (e: CancellationException) {
             throw e
+        } catch (_: ApiException.NetworkError) {
+            val updatedCachedIds = api.cachedClassIds()
+            val updatedLastCachedId = api.lastCachedClassId()
+            _uiState.update { state ->
+                if (state.selectedClassId == classId) {
+                    state.copy(
+                        isOfflineClassUnavailable = state.pupils.isEmpty(),
+                        errorMessage = null,
+                        cachedClassIds = updatedCachedIds,
+                        lastCachedClassId = updatedLastCachedId,
+                    )
+                } else {
+                    state
+                }
+            }
         } catch (e: Exception) {
             _uiState.update { it.copy(errorMessage = e.localizedMessage) }
+        } finally {
+            _uiState.update { it.copy(isLoading = false) }
         }
     }
 
@@ -330,8 +422,15 @@ class SchulalltagViewModel(
         _uiState.update {
             it.copy(
                 selectedClassId = classId,
+                pupils = emptyList(),
+                classCards = emptyList(),
+                classTimeouts = emptyList(),
+                pupilRowSummaries = emptyMap(),
                 absences = emptyList(),
                 absencesStatus = ClassAbsencesStatus.Loading,
+                isOfflineClassUnavailable = false,
+                errorMessage = null,
+                isLoading = true,
             )
         }
         loadClassDetails(classId)
@@ -357,6 +456,15 @@ class SchulalltagViewModel(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            null
+        }
+
+    private suspend inline fun <T> runOptionalOnNetworkError(block: () -> T): T? =
+        try {
+            block()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: ApiException.NetworkError) {
             null
         }
 
