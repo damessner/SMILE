@@ -6,6 +6,7 @@ import {
   FileText,
   Footprints,
   Pencil,
+  Plus,
   RefreshCw,
   Snowflake,
   Trash2,
@@ -25,7 +26,8 @@ export interface LernwerkstattPanelProps {
   loadingTimeouts: boolean;
   timeoutsError: string | null;
   onRefresh: (options?: RunRefreshOptions) => void;
-  onResolveTimeout: (id: string, pupilName: string, kind?: 'timeout' | 'cooldown') => void;
+  onOpenIntake?: () => void;
+  onResolveTimeout?: (id: string, pupilName: string, kind?: 'timeout' | 'cooldown') => void;
   onCheckInTimeout?: (id: string, pupilName: string) => void;
   onNoShowTimeout?: (id: string, pupilName: string) => void;
   canDeleteTimeout: (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) => boolean;
@@ -41,7 +43,7 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
   loadingTimeouts,
   timeoutsError,
   onRefresh,
-  onResolveTimeout,
+  onOpenIntake,
   onCheckInTimeout,
   onNoShowTimeout,
   canDeleteTimeout,
@@ -78,6 +80,16 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
               <span className="w-2 h-2 rounded-full bg-positive-dim" aria-hidden="true" />
               <span>Im Raum: {activeTimeouts.filter((t) => Boolean(t.arrived_at)).length}</span>
             </span>
+            {onOpenIntake && (
+              <button
+                type="button"
+                onClick={onOpenIntake}
+                className="pressable focus-ring inline-flex items-center gap-1.5 min-h-[44px] px-3.5 py-1.5 rounded-xl bg-caution-dim hover:brightness-110 text-surface-lowest text-sm font-bold transition shadow-sm"
+              >
+                <Plus className="w-4 h-4" aria-hidden="true" />
+                <span>Schüler*in eintragen</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onRefresh({ rerunIfInFlight: true })}
@@ -290,7 +302,15 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
                       </div>
 
                       <div className="flex items-center gap-2">
-                        {!isArrived && onCheckInTimeout && onNoShowTimeout ? (
+                        {isArrived ? (
+                          <div
+                            data-testid="lw-arrived-badge"
+                            className="flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-positive-dim/20 border border-positive-dim/45 text-positive font-bold text-sm flex items-center justify-center gap-2"
+                          >
+                            <Check className="w-4 h-4" aria-hidden="true" />
+                            <span>Angekommen</span>
+                          </div>
+                        ) : onCheckInTimeout && onNoShowTimeout ? (
                           <>
                             <button
                               type="button"
@@ -309,20 +329,7 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
                               <span>Nicht erschienen</span>
                             </button>
                           </>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => onResolveTimeout(item.id, item.pupil_name, item.kind)}
-                            className="pressable focus-ring flex-1 min-h-[44px] py-2.5 px-4 rounded-xl bg-positive-dim hover:brightness-110 text-surface-lowest font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm"
-                          >
-                            <Check className="w-4 h-4" aria-hidden="true" />
-                            <span>
-                              {item.kind === 'cooldown'
-                                ? 'Cool-Down beenden / Zurück in die Klasse'
-                                : 'Arbeitsauftrag erledigt / Zurück in die Klasse'}
-                            </span>
-                          </button>
-                        )}
+                        ) : null}
                         {canDeleteTimeout(item) && (
                           <button
                             type="button"
