@@ -227,7 +227,12 @@ describe('WebUntisView', () => {
 
     // Clicking missing attendance navigates to absences tab
     fireEvent.click(missingAttendanceBadge);
-    expect(await screen.findByText(new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`))).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`),
+      }),
+    ).toBeInTheDocument();
   });
 
   it('switches to absences tab and displays absent pupils', async () => {
