@@ -31,6 +31,22 @@ vi.mock('../services/api', () => ({
   revokeCard: vi.fn().mockResolvedValue({ success: true }),
   revokeBulkCards: vi.fn().mockResolvedValue({ success: true, cards: [], revokedCount: 2 }),
   updateCardNote: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1', note: '' } }),
+  getTimeoutIntakeContext: vi.fn().mockResolvedValue({
+    date: '2026-12-18',
+    dayOfWeek: 5,
+    period: 3,
+    periodInfo: { period: 3, start: '09:45', end: '10:35' },
+    isSchoolHours: true,
+    canSelectSender: true,
+    pupils: [],
+    teachers: [],
+    dayLessons: [],
+  }),
+  getPupilDayTimeouts: vi.fn().mockResolvedValue({
+    date: '2026-12-18',
+    pupilId: 1,
+    incidents: [],
+  }),
   sendToTimeout: vi.fn().mockResolvedValue({ success: true }),
   sendToCooldown: vi.fn().mockResolvedValue({ success: true }),
   checkInTimeout: vi.fn().mockResolvedValue({ success: true }),
@@ -1457,7 +1473,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
     });
 
-    it('uses plain German Lernwerkstatt copy and opens the Zurück in die Klasse modal with preset chips and optional feedback', async () => {
+    it('keeps Angekommen in green in LW view and opens Zurück in die Klasse modal via Rückkehr', async () => {
       const api = await import('../services/api');
       vi.mocked(api.resolveTimeout).mockClear();
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([
@@ -1482,17 +1498,22 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         },
       ]);
 
-      renderLwView(1);
+      const { unmount } = renderLwView(1);
 
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
       expect(
         await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/),
       ).toBeInTheDocument();
+      expect(await screen.findByTestId('lw-arrived-badge')).toHaveTextContent('Angekommen');
+      expect(screen.queryByRole('button', { name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i })).toBeNull();
+      unmount();
 
-      const returnBtn = await screen.findByRole('button', {
-        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
-      });
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([
+        { ...activeItem(1), arrived_at: new Date().toISOString() },
+      ]);
+      renderSchulalltag([pupil(1, 'Anna Multi')]);
+      const returnBtn = await screen.findByRole('button', { name: 'Rückkehr' });
       await userEvent.click(returnBtn);
 
       await screen.findByText('Zurück in die Klasse');
@@ -1520,17 +1541,14 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
     it('keeps the resolution modal open with an inline error when resolveTimeout fails', async () => {
       const api = await import('../services/api');
-      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([
         { ...activeItem(1), arrived_at: new Date().toISOString() },
       ]);
-      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
       vi.mocked(api.resolveTimeout).mockRejectedValueOnce(new Error('Keine Aufsichtsberechtigung'));
 
-      renderLwView(1);
+      renderSchulalltag([pupil(1, 'Anna Multi')]);
 
-      const returnBtn = await screen.findByRole('button', {
-        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
-      });
+      const returnBtn = await screen.findByRole('button', { name: 'Rückkehr' });
       fireEvent.click(returnBtn);
 
       const dialog = await screen.findByRole('dialog');
@@ -4397,7 +4415,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
     });
 
-    it('uses plain German Lernwerkstatt copy and opens the Zurück in die Klasse modal with preset chips and optional feedback', async () => {
+    it('uses plain German Lernwerkstatt copy, keeps Angekommen in green, and opens Zurück in die Klasse via Rückkehr', async () => {
       const api = await import('../services/api');
       vi.mocked(api.resolveTimeout).mockClear();
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([
@@ -4422,17 +4440,22 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         },
       ]);
 
-      renderLwView(1);
+      const { unmount } = renderLwView(1);
 
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
       expect(
         await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/),
       ).toBeInTheDocument();
+      expect(await screen.findByTestId('lw-arrived-badge')).toHaveTextContent('Angekommen');
+      expect(screen.queryByRole('button', { name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i })).toBeNull();
+      unmount();
 
-      const returnBtn = await screen.findByRole('button', {
-        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
-      });
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([
+        { ...activeItem(1), arrived_at: new Date().toISOString() },
+      ]);
+      renderSchulalltag([pupil(1, 'Anna Multi')]);
+      const returnBtn = await screen.findByRole('button', { name: 'Rückkehr' });
       await userEvent.click(returnBtn);
 
       const dialog = await screen.findByRole('dialog');
@@ -4457,19 +4480,16 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       });
     });
 
-    it('keeps the resolution modal open with an inline error when resolveTimeout fails', async () => {
+    it('keeps the resolution modal open with an inline error when resolveTimeout fails via Rückkehr', async () => {
       const api = await import('../services/api');
-      vi.mocked(api.getActiveTimeouts).mockResolvedValue([
+      vi.mocked(api.getClassTimeouts).mockResolvedValue([
         { ...activeItem(1), arrived_at: new Date().toISOString() },
       ]);
-      vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
       vi.mocked(api.resolveTimeout).mockRejectedValueOnce(new Error('Keine Aufsichtsberechtigung'));
 
-      renderLwView(1);
+      renderSchulalltag([pupil(1, 'Anna Multi')]);
 
-      const returnBtn = await screen.findByRole('button', {
-        name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i,
-      });
+      const returnBtn = await screen.findByRole('button', { name: 'Rückkehr' });
       fireEvent.click(returnBtn);
 
       const dialog = await screen.findByRole('dialog');
@@ -5307,6 +5327,65 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
       } finally {
         tagSpy.mockRestore();
       }
+    });
+  });
+
+  it('prompts on retroactive Time-Out when pupil already has a Time-Out on that day', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilDayTimeouts).mockResolvedValueOnce({
+      date: '2026-12-18',
+      pupilId: 1,
+      incidents: [
+        {
+          id: 'to-901',
+          pupilId: 1,
+          classId: CLASS_ID,
+          status: 'resolved',
+          sentAt: '2026-12-18T08:45:00.000Z',
+          retroactive: false,
+          taskAssignment: 'Vorfall bereits in LW eingetragen',
+          sentByTeacherId: 1,
+          sentByTeacherShort: 'LW1',
+          sentByTeacherName: 'LW Aufsicht',
+        },
+      ],
+    });
+    const anna = pupil(1, 'Anna Doppelt');
+    renderSchulalltag([anna]);
+
+    const row = (await screen.findByText('Anna Doppelt')).closest<HTMLElement>('div.cursor-pointer')!;
+    await userEvent.click(row);
+    await userEvent.click(
+      screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/),
+    );
+    await userEvent.click(
+      await screen.findByLabelText(/Time-Out nachträglich erfassen/),
+    );
+    await userEvent.type(
+      screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
+      'Zweiter Nachtrag',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /Time-Out nachtragen/i }),
+    );
+
+    expect(
+      await screen.findByText(/ist für den .* bereits für ein Time-Out gemeldet .* Handelt es sich um denselben Vorfall\?/i),
+    ).toBeInTheDocument();
+
+    await userEvent.click(
+      screen.getByRole('button', { name: /Nein, weiterer Vorfall/i }),
+    );
+
+    await waitFor(() => {
+      expect(api.sendToTimeout).toHaveBeenCalledWith(
+        1,
+        CLASS_ID,
+        'Zweiter Nachtrag',
+        expect.objectContaining({ period: expect.any(Number), date: expect.any(String) }),
+        undefined,
+        { confirmDuplicateDay: true },
+      );
     });
   });
 });

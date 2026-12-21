@@ -61,6 +61,7 @@ import { useClassAbsences } from '../hooks/useClassAbsences';
 import { canEditCardNote } from './schulalltag/cardNotePermissions';
 import { ElapsedMinutes } from './schulalltag/ElapsedMinutes';
 import { QuickInlineNoteBar } from './schulalltag/QuickInlineNoteBar';
+import { formatSameDayIncidentsPrompt } from './schulalltag/dateHelpers';
 import type {
   ActiveCardModalState,
   CardConfirmPayload,
@@ -76,6 +77,7 @@ import {
   revokeBulkCards,
   sendToTimeout,
   sendToCooldown,
+  getPupilDayTimeouts,
   resolveTimeout,
   checkInTimeout,
   noShowTimeout,
@@ -83,6 +85,7 @@ import {
   getBehaviorOverview,
   type BehaviorOverview,
   type BehaviorOverviewPupil,
+  type SameDayTimeoutIncident,
 } from '../services/api';
 import type { AllClassesAction } from './AllClassesBehaviorPanel';
 import { ChunkErrorBoundary } from './ChunkErrorBoundary';
@@ -102,6 +105,11 @@ const AllClassesBehaviorPanel = lazyWithRetry(() =>
 );
 const LernwerkstattPanel = lazyWithRetry(() =>
   import('./schulalltag/LernwerkstattPanel').then((m) => ({ default: m.LernwerkstattPanel })),
+);
+const LernwerkstattIntakeModal = lazyWithRetry(() =>
+  import('./schulalltag/LernwerkstattIntakeModal').then((m) => ({
+    default: m.LernwerkstattIntakeModal,
+  })),
 );
 const LernwerkstattHistoryPanel = lazyWithRetry(() =>
   import('./schulalltag/LernwerkstattHistoryPanel').then((m) => ({
@@ -288,6 +296,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   // TIMEOUT Modal
   const [timeoutTarget, setTimeoutTarget] = useState<TimeoutTargetState | null>(null);
   const [submittingTimeout, setSubmittingTimeout] = useState(false);
+  const [lwIntakeOpen, setLwIntakeOpen] = useState(false);
 
   // Resolve Time-Out / Cool-Down modal state
   const [resolveTarget, setResolveTarget] = useState<TimeoutItem | null>(null);
@@ -1172,6 +1181,46 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       return;
     }
 
+    let confirmDuplicateDay = false;
+    if (isRetroactive && retroPayload && typeof getPupilDayTimeouts === 'function') {
+      try {
+        const dayCheck = await getPupilDayTimeouts(target.pupilId, retroPayload.date);
+        if (dayCheck.incidents.length > 0) {
+          const prompt = formatSameDayIncidentsPrompt(
+            target.pupilName,
+            retroPayload.date,
+            dayCheck.incidents,
+          );
+          const createAdditional = await confirm({
+            title: prompt.title,
+            message: prompt.message,
+            confirmLabel: 'Nein, weiterer Vorfall — neu eintragen',
+            cancelLabel: 'Ja, derselbe Vorfall (kein Doppeleintrag)',
+          });
+          if (!createAdditional) return;
+          confirmDuplicateDay = true;
+        }
+      } catch {
+        // Server enforces the same-day guard in transaction too (409 TIMEOUT_SAME_DAY_EXISTS).
+      }
+    }
+
+    const executeTimeoutSubmit = async (confirmDuplicate: boolean) => {
+      if (isCooldown) {
+        return tagId
+          ? sendToCooldown(target.pupilId, target.classId, task || undefined, tagId)
+          : sendToCooldown(target.pupilId, target.classId, task || undefined);
+      }
+      if (confirmDuplicate) {
+        return sendToTimeout(target.pupilId, target.classId, task, retroPayload, tagId ?? undefined, {
+          confirmDuplicateDay: true,
+        });
+      }
+      return tagId
+        ? sendToTimeout(target.pupilId, target.classId, task, retroPayload, tagId)
+        : sendToTimeout(target.pupilId, target.classId, task, retroPayload);
+    };
+
     setSubmittingTimeout(true);
     const mutation = coordinator.beginLocalMutation(
       isCooldown ? ['TIMEOUT_ISSUED', 'CARD_ISSUED'] : ['TIMEOUT_ISSUED'],
@@ -1182,13 +1231,34 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       },
     );
     try {
-      const res = isCooldown
-        ? tagId
-          ? await sendToCooldown(target.pupilId, target.classId, task || undefined, tagId)
-          : await sendToCooldown(target.pupilId, target.classId, task || undefined)
-        : tagId
-          ? await sendToTimeout(target.pupilId, target.classId, task, retroPayload, tagId)
-          : await sendToTimeout(target.pupilId, target.classId, task, retroPayload);
+      let res;
+      try {
+        res = await executeTimeoutSubmit(confirmDuplicateDay);
+      } catch (innerErr: any) {
+        if (innerErr?.code === 'TIMEOUT_SAME_DAY_EXISTS' && isRetroactive && retroPayload) {
+          const existingIncidents = Array.isArray(innerErr?.details?.existingIncidents)
+            ? (innerErr.details.existingIncidents as SameDayTimeoutIncident[])
+            : [];
+          const prompt = formatSameDayIncidentsPrompt(
+            target.pupilName,
+            retroPayload.date,
+            existingIncidents,
+          );
+          const createAdditional = await confirm({
+            title: prompt.title,
+            message: prompt.message,
+            confirmLabel: 'Nein, weiterer Vorfall — neu eintragen',
+            cancelLabel: 'Ja, derselbe Vorfall (kein Doppeleintrag)',
+          });
+          if (!createAdditional) {
+            setTimeoutTarget(null);
+            return;
+          }
+          res = await executeTimeoutSubmit(true);
+        } else {
+          throw innerErr;
+        }
+      }
       mutation.recordEntityId(res.incident?.id);
       mutation.recordEntityId(res.cooldownCard?.id);
       await refreshAfterBehaviourAction(target.classId, {
@@ -2783,6 +2853,19 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
               activeTimeouts={activeTimeouts}
               loadingTimeouts={loadingTimeouts}
               timeoutsError={timeoutsError}
+              onOpenIntake={
+                !currentUser.viewAs &&
+                (isSchoolLeadershipUser(currentUser) ||
+                  Boolean(currentUser.schoolWideBehaviour) ||
+                  Boolean(
+                    timetableData?.isSchoolHours &&
+                      (timetableData?.currentLesson?.classId === 999 ||
+                        timetableData?.currentLesson?.className === 'LW' ||
+                        timetableData?.currentLesson?.subjectCode === 'LW'),
+                  ))
+                  ? () => setLwIntakeOpen(true)
+                  : undefined
+              }
               onRefresh={(options) => {
                 void loadTimeoutsData(options);
                 setHistoryRefreshKey((k) => k + 1);
@@ -3733,6 +3816,22 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             />
           }
         >
+        {lwIntakeOpen && (
+          <LernwerkstattIntakeModal
+            currentUser={currentUser}
+            behaviorTags={behaviorTags}
+            canManageTags={canManageBehaviorTags}
+            onManageTags={onManageBehaviorTags}
+            onClose={() => setLwIntakeOpen(false)}
+            onCreated={async () => {
+              await Promise.all([
+                loadTimeoutsData({ rerunIfInFlight: true }),
+                currentClass ? refreshAfterBehaviourAction(currentClass.id, { domain: 'timeout' }) : Promise.resolve(),
+              ]);
+              setHistoryRefreshKey((k) => k + 1);
+            }}
+          />
+        )}
         {resolveTarget && (
           <ResolveTimeoutModal
             target={resolveTarget}
