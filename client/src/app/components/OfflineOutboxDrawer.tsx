@@ -1,4 +1,5 @@
 import { AlertCircle, RefreshCw, Trash2, X } from 'lucide-react';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { useDialogA11y } from '../../components/ui';
 import type { OutboxEntry } from '../../services/offlineOutbox';
 
@@ -130,6 +131,7 @@ export function OfflineOutboxDrawer({
   onSendAll,
   onClearFailed,
 }: OfflineOutboxDrawerProps) {
+  const confirm = useConfirm();
   const { dialogRef, handleKeyDown } = useDialogA11y({
     onClose,
     labelledBy: 'outbox-drawer-title',
@@ -139,6 +141,26 @@ export function OfflineOutboxDrawer({
   if (!isOpen) return null;
 
   const failedCount = entries.filter((e) => e.status === 'failed').length;
+
+  const handleClearFailedClick = async () => {
+    if (failedCount === 0) return;
+    const confirmed = await confirm({
+      title:
+        failedCount === 1
+          ? '1 fehlgeschlagenen Eintrag entfernen?'
+          : `${failedCount} fehlgeschlagene Einträge entfernen?`,
+      message:
+        failedCount === 1
+          ? 'Dieser fehlgeschlagene Eintrag wird dauerhaft aus der lokalen Warteschlange entfernt und kann nicht wiederhergestellt werden.'
+          : `Alle ${failedCount} fehlgeschlagenen Einträge werden dauerhaft aus der lokalen Warteschlange entfernt und können nicht wiederhergestellt werden.`,
+      confirmLabel: 'Entfernen',
+      cancelLabel: 'Abbrechen',
+      tone: 'danger',
+    });
+    if (confirmed) {
+      onClearFailed();
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -303,7 +325,7 @@ export function OfflineOutboxDrawer({
           {failedCount > 0 && (
             <button
               type="button"
-              onClick={onClearFailed}
+              onClick={() => void handleClearFailedClick()}
               disabled={isFlushing}
               className="pressable focus-ring w-full py-2 px-4 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-2 text-xs font-medium transition disabled:opacity-50"
             >

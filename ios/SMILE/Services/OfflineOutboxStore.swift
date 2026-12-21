@@ -140,7 +140,10 @@ enum OutboxFlushResult: Equatable {
 /// with `Idempotency-Key` once `NWPathMonitor` reports connectivity again.
 @MainActor
 final class OfflineOutboxStore: ObservableObject {
+    static let defaultUndoWindowSeconds: TimeInterval = 7.0
+
     @Published private(set) var entries: [OutboxEntry] = []
+    @Published private(set) var pendingDiscard: OutboxEntry?
     @Published private(set) var isFlushing = false
     @Published private(set) var isOnline = true
     @Published private(set) var lastError: String?
@@ -173,6 +176,8 @@ final class OfflineOutboxStore: ObservableObject {
     private let fileURL: URL
     private let monitor: NWPathMonitor?
     private let monitorQueue = DispatchQueue(label: "at.ac.mstelfs.smile.outbox.network")
+    private var pendingDiscardIndex: Int = 0
+    private var pendingDiscardTask: Task<Void, Never>?
 
     private nonisolated static let disallowedPrefixes = [
         "/auth/login",
@@ -224,6 +229,7 @@ final class OfflineOutboxStore: ObservableObject {
     }
 
     deinit {
+        pendingDiscardTask?.cancel()
         monitor?.cancel()
     }
 
@@ -266,6 +272,10 @@ final class OfflineOutboxStore: ObservableObject {
 
     @discardableResult
     func remove(id: String) -> Bool {
+        if pendingDiscard?.id == id {
+            commitPendingDiscard()
+            return true
+        }
         guard let idx = entries.firstIndex(where: { $0.id == id }) else {
             return false
         }
@@ -275,7 +285,62 @@ final class OfflineOutboxStore: ObservableObject {
     }
 
     @discardableResult
+    func discardWithUndo(
+        id: String,
+        undoWindow: TimeInterval = OfflineOutboxStore.defaultUndoWindowSeconds
+    ) -> OutboxEntry? {
+        if pendingDiscard != nil {
+            commitPendingDiscard()
+        }
+        guard let idx = entries.firstIndex(where: { $0.id == id }),
+              entries[idx].status != .sending else {
+            return nil
+        }
+        let entry = entries.remove(at: idx)
+        pendingDiscard = entry
+        pendingDiscardIndex = idx
+        let clampedSeconds = max(0, undoWindow)
+        pendingDiscardTask = Task { [weak self] in
+            let nanos = UInt64(clampedSeconds * 1_000_000_000)
+            try? await Task.sleep(nanoseconds: nanos)
+            guard !Task.isCancelled else { return }
+            self?.commitPendingDiscard(expectedId: entry.id)
+        }
+        return entry
+    }
+
+    @discardableResult
+    func undoPendingDiscard() -> OutboxEntry? {
+        guard let entry = pendingDiscard else { return nil }
+        pendingDiscardTask?.cancel()
+        pendingDiscardTask = nil
+        pendingDiscard = nil
+        let savedIndex = pendingDiscardIndex
+        pendingDiscardIndex = 0
+
+        if !entries.contains(where: { $0.id == entry.id }) {
+            let minIdx = entries.firstIndex(where: { $0.createdAt >= entry.createdAt }) ?? entries.count
+            let maxIdx = entries.firstIndex(where: { $0.createdAt > entry.createdAt }) ?? entries.count
+            let insertIdx = min(max(savedIndex, minIdx), maxIdx)
+            entries.insert(entry, at: insertIdx)
+        }
+        persist()
+        return entry
+    }
+
+    func commitPendingDiscard(expectedId: String? = nil) {
+        guard let pending = pendingDiscard else { return }
+        if let expectedId, pending.id != expectedId { return }
+        pendingDiscardTask?.cancel()
+        pendingDiscardTask = nil
+        pendingDiscard = nil
+        pendingDiscardIndex = 0
+        persist()
+    }
+
+    @discardableResult
     func clearFailed() -> Int {
+        commitPendingDiscard()
         let before = entries.count
         entries.removeAll { $0.status == .failed }
         let removed = before - entries.count
@@ -286,6 +351,10 @@ final class OfflineOutboxStore: ObservableObject {
     }
 
     func clear() {
+        pendingDiscardTask?.cancel()
+        pendingDiscardTask = nil
+        pendingDiscard = nil
+        pendingDiscardIndex = 0
         entries.removeAll()
         lastError = nil
         try? FileManager.default.removeItem(at: fileURL)

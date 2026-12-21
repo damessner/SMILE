@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import { ConfirmProvider } from '../../components/ConfirmDialog';
 import type { WebUntisOutboxItem } from '../../services/api';
 import { WebUntisOutboxDrawer } from './WebUntisOutboxDrawer';
 
@@ -28,20 +29,22 @@ function makeItem(overrides: Partial<WebUntisOutboxItem> = {}): WebUntisOutboxIt
 describe('WebUntisOutboxDrawer', () => {
   it('renders nothing when closed', () => {
     const { container } = render(
-      <WebUntisOutboxDrawer
-        isOpen={false}
-        items={[makeItem()]}
-        canRetryAny={true}
-        accountConnected={false}
-        retryingAll={false}
-        clearingFailed={false}
-        busyItemIds={new Set()}
-        onClose={vi.fn()}
-        onRetryItem={vi.fn()}
-        onDiscardItem={vi.fn()}
-        onRetryAll={vi.fn()}
-        onClearFailed={vi.fn()}
-      />,
+      <ConfirmProvider>
+        <WebUntisOutboxDrawer
+          isOpen={false}
+          items={[makeItem()]}
+          canRetryAny={true}
+          accountConnected={false}
+          retryingAll={false}
+          clearingFailed={false}
+          busyItemIds={new Set()}
+          onClose={vi.fn()}
+          onRetryItem={vi.fn()}
+          onDiscardItem={vi.fn()}
+          onRetryAll={vi.fn()}
+          onClearFailed={vi.fn()}
+        />
+      </ConfirmProvider>,
     );
     expect(container.firstChild).toBeNull();
   });
@@ -56,21 +59,23 @@ describe('WebUntisOutboxDrawer', () => {
     ];
 
     render(
-      <WebUntisOutboxDrawer
-        isOpen={true}
-        items={items}
-        canRetryAny={true}
-        accountConnected={false}
-        retryingAll={false}
-        clearingFailed={false}
-        busyItemIds={new Set()}
-        onClose={vi.fn()}
-        onRetryItem={vi.fn()}
-        onDiscardItem={vi.fn()}
-        onRetryAll={vi.fn()}
-        onClearFailed={vi.fn()}
-        onOpenConnect={vi.fn()}
-      />,
+      <ConfirmProvider>
+        <WebUntisOutboxDrawer
+          isOpen={true}
+          items={items}
+          canRetryAny={true}
+          accountConnected={false}
+          retryingAll={false}
+          clearingFailed={false}
+          busyItemIds={new Set()}
+          onClose={vi.fn()}
+          onRetryItem={vi.fn()}
+          onDiscardItem={vi.fn()}
+          onRetryAll={vi.fn()}
+          onClearFailed={vi.fn()}
+          onOpenConnect={vi.fn()}
+        />
+      </ConfirmProvider>,
     );
 
     expect(screen.getByRole('dialog')).toHaveAttribute('aria-modal', 'true');
@@ -90,7 +95,7 @@ describe('WebUntisOutboxDrawer', () => {
     expect(screen.getByText('Wird gesendet… (2/8)')).toBeInTheDocument();
   });
 
-  it('triggers per-item retry, per-item discard, bulk retry, clear failed, connect, and Escape close', () => {
+  it('triggers per-item retry, guarded per-item discard (pending & failed), bulk retry, guarded clear failed, connect, and Escape close', async () => {
     const onClose = vi.fn();
     const onRetryItem = vi.fn();
     const onDiscardItem = vi.fn();
@@ -99,24 +104,27 @@ describe('WebUntisOutboxDrawer', () => {
     const onOpenConnect = vi.fn();
 
     render(
-      <WebUntisOutboxDrawer
-        isOpen={true}
-        items={[
-          makeItem({ id: 'ob-1', canRetry: true }),
-          makeItem({ id: 'ob-2', canRetry: false, pupilName: 'Lukas Berger' }),
-        ]}
-        canRetryAny={true}
-        accountConnected={false}
-        retryingAll={false}
-        clearingFailed={false}
-        busyItemIds={new Set()}
-        onClose={onClose}
-        onRetryItem={onRetryItem}
-        onDiscardItem={onDiscardItem}
-        onRetryAll={onRetryAll}
-        onClearFailed={onClearFailed}
-        onOpenConnect={onOpenConnect}
-      />,
+      <ConfirmProvider>
+        <WebUntisOutboxDrawer
+          isOpen={true}
+          items={[
+            makeItem({ id: 'ob-1', canRetry: true }),
+            makeItem({ id: 'ob-2', canRetry: false, pupilName: 'Lukas Berger' }),
+            makeItem({ id: 'ob-3', status: 'pending', pupilName: 'Felix Steiner', lastError: null, attempts: 0 }),
+          ]}
+          canRetryAny={true}
+          accountConnected={false}
+          retryingAll={false}
+          clearingFailed={false}
+          busyItemIds={new Set()}
+          onClose={onClose}
+          onRetryItem={onRetryItem}
+          onDiscardItem={onDiscardItem}
+          onRetryAll={onRetryAll}
+          onClearFailed={onClearFailed}
+          onOpenConnect={onOpenConnect}
+        />
+      </ConfirmProvider>,
     );
 
     const retryButtons = screen.getAllByRole('button', { name: 'Erneut senden' });
@@ -126,15 +134,41 @@ describe('WebUntisOutboxDrawer', () => {
     fireEvent.click(retryButtons[0]!);
     expect(onRetryItem).toHaveBeenCalledWith('ob-1');
 
+    // Pending trash icon opens danger ConfirmDialog with focus on Abbrechen
+    fireEvent.click(screen.getByRole('button', { name: 'Eintrag verwerfen: Felix Steiner · 3a' }));
+    expect(onDiscardItem).not.toHaveBeenCalled();
+    const pendingConfirm = await screen.findByRole('alertdialog');
+    expect(within(pendingConfirm).getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+    fireEvent.click(within(pendingConfirm).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(onDiscardItem).not.toHaveBeenCalled();
+
+    // Failed Verwerfen button opens danger ConfirmDialog and calls onDiscardItem only after confirm
     const discardButtons = screen.getAllByRole('button', { name: 'Verwerfen' });
     fireEvent.click(discardButtons[1]!);
-    expect(onDiscardItem).toHaveBeenCalledWith('ob-2');
+    expect(onDiscardItem).not.toHaveBeenCalled();
+    const failedConfirm = await screen.findByRole('alertdialog');
+    expect(within(failedConfirm).getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+    fireEvent.click(within(failedConfirm).getByRole('button', { name: 'Verwerfen' }));
+    await waitFor(() => {
+      expect(onDiscardItem).toHaveBeenCalledWith('ob-2');
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'Alle erneut senden' }));
     expect(onRetryAll).toHaveBeenCalledTimes(1);
 
+    // Bulk Fehlgeschlagene entfernen opens danger ConfirmDialog naming exact failed count (2)
     fireEvent.click(screen.getByRole('button', { name: 'Fehlgeschlagene entfernen' }));
-    expect(onClearFailed).toHaveBeenCalledTimes(1);
+    expect(onClearFailed).not.toHaveBeenCalled();
+    const bulkConfirm = await screen.findByRole('alertdialog');
+    expect(within(bulkConfirm).getByText('2 fehlgeschlagene WebUntis-Einträge entfernen?')).toBeInTheDocument();
+    expect(within(bulkConfirm).getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+    fireEvent.click(within(bulkConfirm).getByRole('button', { name: 'Entfernen' }));
+    await waitFor(() => {
+      expect(onClearFailed).toHaveBeenCalledTimes(1);
+    });
 
     fireEvent.click(screen.getByRole('button', { name: 'WebUntis verknüpfen' }));
     expect(onOpenConnect).toHaveBeenCalledTimes(1);

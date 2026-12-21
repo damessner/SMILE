@@ -6,7 +6,9 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -190,6 +192,7 @@ data class OutboxSnapshot(
     val isFlushing: Boolean = false,
     val isOnline: Boolean = true,
     val lastFlushedAt: Long = 0L,
+    val pendingDiscard: OutboxEntry? = null,
 )
 
 data class OutboxFlushResult(
@@ -215,6 +218,7 @@ class OfflineOutboxStore(
 ) {
     companion object {
         const val DEFAULT_FILE_NAME = "smile_offline_outbox.json"
+        const val DEFAULT_UNDO_WINDOW_MS = 7_000L
 
         private val DISALLOWED_PATH_PREFIXES = listOf(
             "/auth/login",
@@ -267,6 +271,9 @@ class OfflineOutboxStore(
     private val lock = Any()
     private val flushMutex = Mutex()
     private val entries = mutableListOf<OutboxEntry>()
+    private var pendingDiscard: OutboxEntry? = null
+    private var pendingDiscardIndex: Int = 0
+    private var pendingDiscardJob: Job? = null
     private var isFlushing = false
     private var isOnline = onlineProvider()
     private var lastFlushedAt = 0L
@@ -365,6 +372,10 @@ class OfflineOutboxStore(
     }
 
     fun remove(id: String): Boolean = synchronized(lock) {
+        if (pendingDiscard?.id == id) {
+            commitPendingDiscardLocked()
+            return true
+        }
         val removed = entries.removeAll { it.id == id }
         if (removed) {
             persistLocked()
@@ -373,7 +384,73 @@ class OfflineOutboxStore(
         removed
     }
 
+    fun discardWithUndo(
+        id: String,
+        undoWindowMs: Long = DEFAULT_UNDO_WINDOW_MS,
+    ): OutboxEntry? = synchronized(lock) {
+        if (pendingDiscard != null) {
+            commitPendingDiscardLocked()
+        }
+        val idx = entries.indexOfFirst { it.id == id }
+        if (idx == -1) return null
+        if (entries[idx].status == OutboxEntryStatus.Sending) return null
+
+        val removed = entries.removeAt(idx)
+        pendingDiscard = removed
+        pendingDiscardIndex = idx
+        val delayMs = undoWindowMs.coerceAtLeast(0L)
+        pendingDiscardJob = scope.launch {
+            delay(delayMs)
+            commitPendingDiscard(expectedId = removed.id)
+        }
+        emitLocked()
+        removed
+    }
+
+    fun undoPendingDiscard(expectedId: String? = null): OutboxEntry? = synchronized(lock) {
+        val entry = pendingDiscard ?: return null
+        if (expectedId != null && entry.id != expectedId) return null
+
+        pendingDiscardJob?.cancel()
+        pendingDiscardJob = null
+        pendingDiscard = null
+        val savedIndex = pendingDiscardIndex
+        pendingDiscardIndex = 0
+
+        if (entries.none { it.id == entry.id }) {
+            val firstSameOrAfter = entries.indexOfFirst { it.createdAt >= entry.createdAt }
+            val firstStrictlyAfter = entries.indexOfFirst { it.createdAt > entry.createdAt }
+            val minIdx = if (firstSameOrAfter == -1) entries.size else firstSameOrAfter
+            val maxIdx = if (firstStrictlyAfter == -1) entries.size else firstStrictlyAfter
+            val insertIdx = savedIndex.coerceIn(minIdx, maxIdx)
+            entries.add(insertIdx, entry)
+        }
+        persistLocked()
+        emitLocked()
+        entry
+    }
+
+    fun commitPendingDiscard(expectedId: String? = null): OutboxEntry? = synchronized(lock) {
+        val current = pendingDiscard ?: return null
+        if (expectedId != null && current.id != expectedId) return null
+        commitPendingDiscardLocked()
+    }
+
+    private fun commitPendingDiscardLocked(): OutboxEntry? {
+        val current = pendingDiscard ?: return null
+        pendingDiscardJob?.cancel()
+        pendingDiscardJob = null
+        pendingDiscard = null
+        pendingDiscardIndex = 0
+        persistLocked()
+        emitLocked()
+        return current
+    }
+
     fun clearFailed(): Int = synchronized(lock) {
+        if (pendingDiscard != null) {
+            commitPendingDiscardLocked()
+        }
         val before = entries.size
         entries.removeAll { it.status == OutboxEntryStatus.Failed }
         val removedCount = before - entries.size
@@ -386,6 +463,10 @@ class OfflineOutboxStore(
 
     fun clear() {
         synchronized(lock) {
+            pendingDiscardJob?.cancel()
+            pendingDiscardJob = null
+            pendingDiscard = null
+            pendingDiscardIndex = 0
             if (entries.isEmpty() && !isFlushing) return
             entries.clear()
             persistLocked()
@@ -648,6 +729,7 @@ class OfflineOutboxStore(
             isFlushing = isFlushing,
             isOnline = isOnline,
             lastFlushedAt = lastFlushedAt,
+            pendingDiscard = pendingDiscard,
         )
     }
 }

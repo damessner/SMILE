@@ -337,4 +337,90 @@ class OfflineOutboxStoreTest {
         )
         assertEquals(null, withoutKey.header("Idempotency-Key"))
     }
+
+    @Test
+    fun discardWithUndoRestoresChronologicalPositionAndPreservesStatusAndError() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(file, onlineProvider = { true })
+        val e1 = store.enqueue(
+            kind = OutboxMutationKind.Card,
+            label = "Karte 1",
+            path = "/cards",
+            payload = OutboxPayload.IssueCard(101, 1, "green"),
+        )
+        val e2 = store.enqueue(
+            kind = OutboxMutationKind.Note,
+            label = "Notiz 2",
+            path = "/cards/c1/note",
+            payload = OutboxPayload.UpdateCardNote("c1", "Text"),
+        )
+        val e3 = store.enqueue(
+            kind = OutboxMutationKind.Card,
+            label = "Karte 3",
+            path = "/cards",
+            payload = OutboxPayload.IssueCard(103, 1, "yellow"),
+        )
+
+        // Fail e1 and e2, keep e3 pending via network error
+        store.flush { entry ->
+            when (entry.id) {
+                e1.id -> throw ApiException.ServerError(400, "Fehler 1", null)
+                e2.id -> throw ApiException.ServerError(400, "Validierungsfehler", null)
+                else -> throw ApiException.NetworkError("Offline")
+            }
+        }
+        assertEquals(listOf(e1.id, e2.id, e3.id), store.getEntries().map { it.id })
+
+        // Soft-delete e2 -> hidden immediately and exposed in snapshot.pendingDiscard
+        val discarded = store.discardWithUndo(e2.id, undoWindowMs = 7_000L)
+        assertEquals(e2.id, discarded?.id)
+        assertEquals(e2.id, store.snapshot.value.pendingDiscard?.id)
+        assertEquals(listOf(e1.id, e3.id), store.getEntries().map { it.id })
+
+        // Undo restores e2 to middle with Failed status and lastError preserved
+        val restored = store.undoPendingDiscard()
+        assertEquals(e2.id, restored?.id)
+        assertEquals(null, store.snapshot.value.pendingDiscard)
+        assertEquals(listOf(e1.id, e2.id, e3.id), store.getEntries().map { it.id })
+        assertEquals(OutboxEntryStatus.Failed, store.getEntries()[1].status)
+        assertEquals("Validierungsfehler", store.getEntries()[1].lastError)
+
+        // Persisted across restart
+        val reloaded = OfflineOutboxStore(file)
+        assertEquals(listOf(e1.id, e2.id, e3.id), reloaded.getEntries().map { it.id })
+        assertEquals("Validierungsfehler", reloaded.getEntries()[1].lastError)
+    }
+
+    @Test
+    fun secondDiscardCommitsFirstAndExpiryCommitsDeletion() = runBlocking {
+        val file = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(file, onlineProvider = { false })
+        val e1 = store.enqueue(
+            kind = OutboxMutationKind.Card,
+            label = "Eintrag 1",
+            path = "/cards",
+            payload = OutboxPayload.IssueCard(101, 1, "green"),
+        )
+        val e2 = store.enqueue(
+            kind = OutboxMutationKind.Card,
+            label = "Eintrag 2",
+            path = "/cards",
+            payload = OutboxPayload.IssueCard(102, 1, "yellow"),
+        )
+
+        // Soft-delete e1 then replace with e2 -> e1 commits immediately
+        assertTrue(store.discardWithUndo(e1.id, undoWindowMs = 7_000L) != null)
+        assertTrue(store.discardWithUndo(e2.id, undoWindowMs = 50L) != null)
+        assertEquals(e2.id, store.snapshot.value.pendingDiscard?.id)
+        assertEquals(null, store.undoPendingDiscard(expectedId = e1.id))
+
+        // Wait for short undo window to expire -> e2 commits permanently
+        kotlinx.coroutines.delay(200L)
+        assertEquals(null, store.snapshot.value.pendingDiscard)
+        assertEquals(null, store.undoPendingDiscard())
+        assertEquals(0, store.getTotalCount())
+
+        val reloaded = OfflineOutboxStore(file)
+        assertEquals(0, reloaded.getTotalCount())
+    }
 }

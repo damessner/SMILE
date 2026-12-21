@@ -1,4 +1,5 @@
 import { AlertCircle, RefreshCw, Trash2, X } from 'lucide-react';
+import { useConfirm } from '../../components/ConfirmDialog';
 import { useDialogA11y } from '../../components/ui';
 import { localDateKey } from '../../components/schulalltag/dateHelpers';
 import type { WebUntisOutboxItem } from '../../services/api';
@@ -114,6 +115,7 @@ export function WebUntisOutboxDrawer({
   onClearFailed,
   onOpenConnect,
 }: WebUntisOutboxDrawerProps) {
+  const confirm = useConfirm();
   const { dialogRef, handleKeyDown } = useDialogA11y({
     onClose,
     labelledBy: 'webuntis-outbox-drawer-title',
@@ -127,6 +129,39 @@ export function WebUntisOutboxDrawer({
   const hasAuthError = failedItems.some((item) => isWebUntisAuthError(item.lastError));
   const showConnectAction = Boolean(onOpenConnect && (!accountConnected || hasAuthError));
   const bulkBusy = retryingAll || clearingFailed;
+
+  const handleDiscardItemClick = async (id: string, title: string) => {
+    const confirmed = await confirm({
+      title: 'WebUntis-Eintrag verwerfen?',
+      message: `Der Eintrag „${title}“ wird dauerhaft aus der WebUntis-Warteschlange auf dem Server entfernt und nicht an WebUntis übertragen.`,
+      confirmLabel: 'Verwerfen',
+      cancelLabel: 'Abbrechen',
+      tone: 'danger',
+    });
+    if (confirmed) {
+      onDiscardItem(id);
+    }
+  };
+
+  const handleClearFailedClick = async () => {
+    if (failedCount === 0) return;
+    const confirmed = await confirm({
+      title:
+        failedCount === 1
+          ? '1 fehlgeschlagenen WebUntis-Eintrag entfernen?'
+          : `${failedCount} fehlgeschlagene WebUntis-Einträge entfernen?`,
+      message:
+        failedCount === 1
+          ? 'Dieser fehlgeschlagene WebUntis-Eintrag wird dauerhaft vom Server entfernt und nicht an WebUntis übertragen.'
+          : `Alle ${failedCount} fehlgeschlagenen WebUntis-Einträge werden dauerhaft vom Server entfernt und nicht an WebUntis übertragen.`,
+      confirmLabel: 'Entfernen',
+      cancelLabel: 'Abbrechen',
+      tone: 'danger',
+    });
+    if (confirmed) {
+      onClearFailed();
+    }
+  };
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -220,7 +255,7 @@ export function WebUntisOutboxDrawer({
                     ) : (
                       <button
                         type="button"
-                        onClick={() => onDiscardItem(item.id)}
+                        onClick={() => void handleDiscardItemClick(item.id, primaryTitle)}
                         disabled={isProcessing || isItemBusy || bulkBusy}
                         aria-label={`Eintrag verwerfen: ${primaryTitle}`}
                         title="Eintrag verwerfen"
@@ -269,7 +304,7 @@ export function WebUntisOutboxDrawer({
                         </button>
                         <button
                           type="button"
-                          onClick={() => onDiscardItem(item.id)}
+                          onClick={() => void handleDiscardItemClick(item.id, primaryTitle)}
                           disabled={isItemBusy || bulkBusy}
                           className="pressable focus-ring px-3 py-1.5 rounded-lg bg-surface-2 hover:bg-surface-3 text-on-surface-variant hover:text-on-surface border border-hairline text-xs font-medium transition disabled:opacity-50"
                         >
@@ -324,7 +359,7 @@ export function WebUntisOutboxDrawer({
           {failedCount > 0 && (
             <button
               type="button"
-              onClick={onClearFailed}
+              onClick={() => void handleClearFailedClick()}
               disabled={bulkBusy}
               className="pressable focus-ring w-full py-2 px-4 rounded-xl text-on-surface-variant hover:text-on-surface hover:bg-surface-2 text-xs font-medium transition disabled:opacity-50"
             >
