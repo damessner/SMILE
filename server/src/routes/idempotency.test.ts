@@ -91,7 +91,9 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
 });
 
 vi.mock('../lib/lw-duty.js', () => ({
+  LW_CLASS_ID: 999,
   canActOnTimeout: vi.fn(async () => state.canActOnTimeout),
+  isLwDutyTeacher: vi.fn(async () => false),
   timeoutVisibility: vi.fn(async () => ({ onDuty: true, classIds: [1] })),
 }));
 
