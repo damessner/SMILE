@@ -3,6 +3,8 @@ import SwiftUI
 struct MainTabView: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.colorScheme) private var colorScheme
+    @AppStorage(SmileThemeMode.storageKey) private var themeModeRaw: String = SmileThemeMode.system.rawValue
     let user: User
 
     @StateObject private var liveSync = LiveSyncClient(api: APIClient.shared)
@@ -85,10 +87,10 @@ struct MainTabView: View {
                             .font(.caption.weight(.semibold))
                         Spacer()
                     }
-                    .foregroundStyle(.white)
+                    .foregroundStyle(SmileColors.orange)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 8)
-                    .background(Color.orange.opacity(0.30))
+                    .background(SmileColors.orange.opacity(0.16))
                 }
                 if let alert = liveSync.currentAlert {
                     LiveSyncAlertBannerView(alert: alert) {
@@ -202,16 +204,29 @@ struct MainTabView: View {
                 }
 
                 Button {
+                    Haptics.impact(.light)
+                    themeModeRaw = SmileThemeMode.quickToggle(from: colorScheme).rawValue
+                } label: {
+                    Image(systemName: colorScheme == .dark ? "sun.max.fill" : "moon.fill")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(SmileColors.textPrimary)
+                        .frame(width: 30, height: 30)
+                        .background(SmileColors.overlaySubtle, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(colorScheme == .dark ? "In hellen Modus wechseln" : "In dunklen Modus wechseln")
+
+                Button {
                     showAccountSheet = true
                 } label: {
                     HStack(spacing: 6) {
                         Circle()
-                            .fill(Color.blue.opacity(0.25))
+                            .fill(SmileColors.blue.opacity(0.20))
                             .frame(width: 28, height: 28)
                             .overlay(
                                 Text(user.shortBadge.prefix(3))
                                     .font(.caption2.weight(.bold))
-                                    .foregroundStyle(.blue)
+                                    .foregroundStyle(SmileColors.blue)
                             )
                         Text(user.shortBadge)
                             .font(.caption.weight(.bold))
@@ -219,7 +234,7 @@ struct MainTabView: View {
                     }
                     .padding(.horizontal, 8)
                     .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.06), in: Capsule())
+                    .background(SmileColors.overlaySubtle, in: Capsule())
                 }
             }
         }
@@ -292,10 +307,21 @@ enum MainTabPollingScheduler {
 struct AccountSheetView: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
+    @AppStorage(SmileThemeMode.storageKey) private var themeModeRaw: String = SmileThemeMode.system.rawValue
     let user: User
     var onBeforeLogout: () -> Void = {}
 
     @State private var hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
+
+    private var themeModeBinding: Binding<SmileThemeMode> {
+        Binding(
+            get: { SmileThemeMode.fromStorageValue(themeModeRaw) },
+            set: { newMode in
+                Haptics.impact(.light)
+                themeModeRaw = newMode.rawValue
+            }
+        )
+    }
 
     var body: some View {
         NavigationStack {
@@ -305,6 +331,19 @@ struct AccountSheetView: View {
                     LabeledContent("Kürzel / Login", value: user.shortBadge)
                     LabeledContent("Rolle", value: roleLabel(user.role))
                     LabeledContent("Server", value: api.isDemoMode ? "Demo-Modus (Offline)" : api.baseURL)
+                }
+
+                Section {
+                    Picker("Darstellung", selection: themeModeBinding) {
+                        ForEach(SmileThemeMode.allCases) { mode in
+                            Text(mode.label).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                } header: {
+                    Text("Darstellung")
+                } footer: {
+                    Text("„System“ passt das Farbschema automatisch an Ihre Geräteeinstellungen an.")
                 }
 
                 Section("Über SMILE") {
@@ -407,15 +446,9 @@ private struct OutboxStatusPill: View {
     var body: some View {
         if outbox.totalCount > 0 || outbox.isFlushing {
             let hasFailed = outbox.failedCount > 0
-            let foreground = hasFailed
-                ? Color(red: 1.0, green: 0.71, blue: 0.67)
-                : Color(red: 0.98, green: 0.75, blue: 0.14)
-            let background = hasFailed
-                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.45)
-                : Color.orange.opacity(0.18)
-            let stroke = hasFailed
-                ? Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.55)
-                : Color.orange.opacity(0.45)
+            let foreground = hasFailed ? SmileColors.red : SmileColors.amber
+            let background = hasFailed ? SmileColors.red.opacity(0.16) : SmileColors.amber.opacity(0.16)
+            let stroke = hasFailed ? SmileColors.red.opacity(0.45) : SmileColors.amber.opacity(0.45)
             let labelText: String = {
                 if outbox.isFlushing {
                     return "Synchronisiere…"
@@ -463,25 +496,25 @@ private struct LiveSyncAlertBannerView: View {
 
     private var containerColor: Color {
         switch alert.kind {
-        case .noShow: return Color(red: 0.58, green: 0.0, blue: 0.04)
-        case .resolved: return Color(red: 0.02, green: 0.37, blue: 0.27)
-        case .overdue: return Color(red: 0.47, green: 0.21, blue: 0.06)
+        case .noShow: return SmileColors.alertNoShowBg
+        case .resolved: return SmileColors.alertResolvedBg
+        case .overdue: return SmileColors.alertOverdueBg
         }
     }
 
     private var borderColor: Color {
         switch alert.kind {
-        case .noShow: return Color(red: 1.0, green: 0.71, blue: 0.67).opacity(0.35)
-        case .resolved: return Color(red: 0.43, green: 0.91, blue: 0.72).opacity(0.35)
-        case .overdue: return Color(red: 0.99, green: 0.83, blue: 0.30).opacity(0.35)
+        case .noShow: return SmileColors.alertNoShowBorder
+        case .resolved: return SmileColors.alertResolvedBorder
+        case .overdue: return SmileColors.alertOverdueBorder
         }
     }
 
     private var textColor: Color {
         switch alert.kind {
-        case .noShow: return Color(red: 1.0, green: 0.85, blue: 0.84)
-        case .resolved: return Color(red: 0.82, green: 0.98, blue: 0.90)
-        case .overdue: return Color(red: 1.0, green: 0.95, blue: 0.78)
+        case .noShow: return SmileColors.alertNoShowText
+        case .resolved: return SmileColors.alertResolvedText
+        case .overdue: return SmileColors.alertOverdueText
         }
     }
 
@@ -495,9 +528,9 @@ private struct LiveSyncAlertBannerView: View {
 
     private var iconColor: Color {
         switch alert.kind {
-        case .noShow: return Color(red: 1.0, green: 0.71, blue: 0.67)
-        case .resolved: return Color(red: 0.20, green: 0.83, blue: 0.60)
-        case .overdue: return Color(red: 0.98, green: 0.75, blue: 0.14)
+        case .noShow: return SmileColors.red
+        case .resolved: return SmileColors.green
+        case .overdue: return SmileColors.amber
         }
     }
 

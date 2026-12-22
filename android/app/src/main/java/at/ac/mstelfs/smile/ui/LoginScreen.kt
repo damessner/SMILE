@@ -4,6 +4,7 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -69,9 +71,7 @@ import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.data.extractResetToken
 import at.ac.mstelfs.smile.data.validateNewPassword
-import at.ac.mstelfs.smile.ui.theme.SmileBackground
-import at.ac.mstelfs.smile.ui.theme.SmileLoginCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import javax.crypto.Cipher
@@ -238,8 +238,10 @@ fun LoginScreen(api: ApiClient) {
         ) "Fingerabdruck / Gesicht" else "Biometrie"
     }
 
+    val colors = MaterialTheme.smileColors
+
     Scaffold(
-        containerColor = SmileBackground,
+        containerColor = colors.background,
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         Box(
@@ -266,7 +268,7 @@ fun LoginScreen(api: ApiClient) {
                     )
                     Text(
                         "Mittelschule Telfs · Schulalltag & Statistik",
-                        color = Color.White.copy(alpha = 0.6f),
+                        color = colors.textSecondary,
                         fontSize = 14.sp,
                     )
                 }
@@ -277,7 +279,8 @@ fun LoginScreen(api: ApiClient) {
                         .fillMaxWidth()
                         .padding(horizontal = 8.dp)
                         .then(Modifier.fillMaxWidth(0.95f))
-                        .background(SmileLoginCard, RoundedCornerShape(22.dp))
+                        .background(colors.loginCard, RoundedCornerShape(22.dp))
+                        .border(1.dp, colors.hairline, RoundedCornerShape(22.dp))
                         .padding(24.dp),
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
@@ -285,13 +288,13 @@ fun LoginScreen(api: ApiClient) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFF22C55E).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                .background(colors.green.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80))
-                            Text(notice, color = Color(0xFF86EFAC), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = colors.green)
+                            Text(notice, color = colors.green, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
 
@@ -299,19 +302,19 @@ fun LoginScreen(api: ApiClient) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                                .background(colors.red.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                                 .padding(12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
-                            Text(error, color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = colors.red)
+                            Text(error, color = colors.red, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                         }
                     }
 
                     // Server / Domain — optional; left empty the stored/default server is used.
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Server / Domain", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Server / Domain", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = serverAddress,
                             onValueChange = { serverAddress = it },
@@ -328,12 +331,12 @@ fun LoginScreen(api: ApiClient) {
                                     Icon(
                                         Icons.Default.Warning,
                                         contentDescription = null,
-                                        tint = Color(0xFFFB923C),
+                                        tint = colors.orange,
                                         modifier = Modifier.size(14.dp),
                                     )
                                     Text(
                                         "Achtung: unverschlüsselte HTTP-Verbindung — Zugangsdaten werden im Klartext übertragen. Nur im vertrauenswürdigen Netz verwenden.",
-                                        color = Color(0xFFFB923C),
+                                        color = colors.orange,
                                         fontSize = 11.sp,
                                     )
                                 }
@@ -342,7 +345,7 @@ fun LoginScreen(api: ApiClient) {
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Benutzername / Kürzel", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Benutzername / Kürzel", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = username,
                             onValueChange = { username = it },
@@ -355,7 +358,7 @@ fun LoginScreen(api: ApiClient) {
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Passwort", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Passwort", color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                         OutlinedTextField(
                             value = password,
                             onValueChange = { password = it },
@@ -401,7 +404,7 @@ fun LoginScreen(api: ApiClient) {
                         }
                     }
 
-                    HorizontalDivider(color = Color.White.copy(alpha = 0.10f))
+                    HorizontalDivider(color = colors.hairline)
 
                     Column(
                         modifier = Modifier.fillMaxWidth(),
@@ -416,13 +419,13 @@ fun LoginScreen(api: ApiClient) {
                                 Text(
                                     "Passwort vergessen?",
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color(0xFF60A5FA),
+                                    color = colors.blue,
                                 )
                             }
                         } else {
                             Text(
                                 "Passwort vergessen? Bitte die Schulleitung kontaktieren.",
-                                color = Color.White.copy(alpha = 0.6f),
+                                color = colors.textSecondary,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
                             )
@@ -437,7 +440,7 @@ fun LoginScreen(api: ApiClient) {
         ModalBottomSheet(
             onDismissRequest = { showPasswordResetSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SmileSurfaceCard,
+            containerColor = colors.surfaceCard,
         ) {
             PasswordResetSheetContent(
                 api = api,
@@ -467,6 +470,7 @@ private fun PasswordResetSheetContent(
     onDismiss: () -> Unit,
     onResetCompleted: (String) -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     val view = LocalView.current
     val scope = rememberCoroutineScope()
 
@@ -491,11 +495,11 @@ private fun PasswordResetSheetContent(
                 "Passwort zurücksetzen",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = colors.textPrimary,
             )
             Text(
                 "Geben Sie Ihren Benutzernamen oder Ihre hinterlegte E-Mail-Adresse ein. Sie erhalten einen 30 Minuten gültigen Link per E-Mail.",
-                color = Color.White.copy(alpha = 0.7f),
+                color = colors.textSecondary,
                 fontSize = 13.sp,
             )
 
@@ -503,13 +507,13 @@ private fun PasswordResetSheetContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .background(colors.red.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
-                    Text(err, color = Color(0xFFF87171), fontSize = 12.sp)
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = colors.red)
+                    Text(err, color = colors.red, fontSize = 12.sp)
                 }
             }
 
@@ -517,13 +521,13 @@ private fun PasswordResetSheetContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF22C55E).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .background(colors.green.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = Color(0xFF4ADE80))
-                    Text(notice, color = Color(0xFF86EFAC), fontSize = 12.sp)
+                    Icon(Icons.Default.CheckCircle, contentDescription = null, tint = colors.green)
+                    Text(notice, color = colors.green, fontSize = 12.sp)
                 }
             }
 
@@ -595,7 +599,7 @@ private fun PasswordResetSheetContent(
 
             Text(
                 "Keine E-Mail-Adresse hinterlegt? Bitte die Schulleitung kontaktieren.",
-                color = Color.White.copy(alpha = 0.55f),
+                color = colors.textMuted,
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
@@ -605,11 +609,11 @@ private fun PasswordResetSheetContent(
                 "Neues Passwort festlegen",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = colors.textPrimary,
             )
             Text(
                 "Fügen Sie den Reset-Token oder den vollständigen Link aus der E-Mail ein und wählen Sie ein neues Passwort.",
-                color = Color.White.copy(alpha = 0.7f),
+                color = colors.textSecondary,
                 fontSize = 13.sp,
             )
 
@@ -617,13 +621,13 @@ private fun PasswordResetSheetContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF87171).copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                        .background(colors.red.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                         .padding(12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171))
-                    Text(err, color = Color(0xFFF87171), fontSize = 12.sp)
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = colors.red)
+                    Text(err, color = colors.red, fontSize = 12.sp)
                 }
             }
 
@@ -760,7 +764,9 @@ fun ForcePasswordChangeScreen(api: ApiClient, user: at.ac.mstelfs.smile.data.Use
         }
     }
 
-    Scaffold(containerColor = SmileBackground) { padding ->
+    val colors = MaterialTheme.smileColors
+
+    Scaffold(containerColor = colors.background) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -769,14 +775,14 @@ fun ForcePasswordChangeScreen(api: ApiClient, user: at.ac.mstelfs.smile.data.Use
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Text("Start-Passwort ändern", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("Start-Passwort ändern", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
             Text(
                 "Willkommen, ${user.displayName}! Bitte legen Sie aus Sicherheitsgründen ein persönliches Passwort fest (mindestens 12 Zeichen, Groß-/Kleinbuchstaben und Ziffer).",
-                color = Color.White.copy(alpha = 0.6f),
+                color = colors.textSecondary,
                 fontSize = 14.sp,
             )
             errorMessage?.let {
-                Text(it, color = Color(0xFFF87171), fontSize = 12.sp)
+                Text(it, color = colors.red, fontSize = 12.sp)
             }
             OutlinedTextField(
                 value = currentPassword,

@@ -3,6 +3,11 @@ import SwiftUI
 @main
 struct SMILEApp: App {
     @StateObject private var api = APIClient.shared
+    @AppStorage(SmileThemeMode.storageKey) private var themeModeRaw: String = SmileThemeMode.system.rawValue
+
+    private var themeMode: SmileThemeMode {
+        SmileThemeMode.fromStorageValue(themeModeRaw)
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -20,7 +25,7 @@ struct SMILEApp: App {
                         .environmentObject(api)
                 }
             }
-            .preferredColorScheme(.dark)
+            .preferredColorScheme(themeMode.colorScheme)
             .task {
                 await api.checkSession()
             }

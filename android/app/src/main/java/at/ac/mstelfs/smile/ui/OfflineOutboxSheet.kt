@@ -28,6 +28,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -45,25 +46,11 @@ import at.ac.mstelfs.smile.data.OutboxEntryStatus
 import at.ac.mstelfs.smile.data.OutboxMutationKind
 import at.ac.mstelfs.smile.data.OutboxPayload
 import at.ac.mstelfs.smile.data.OutboxSnapshot
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import at.ac.mstelfs.smile.ui.theme.SmileExtendedColors
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-private val OutboxAmberContainer = Color(0xFFF59E0B)
-private val OutboxOnAmberContainer = Color(0xFF472A00)
-private val OutboxAmberText = Color(0xFFFFC174)
-private val OutboxErrorRed = Color(0xFFFFB4AB)
-private val OutboxErrorContainer = Color(0xFF93000A)
-private val OutboxOnErrorContainer = Color(0xFFFFDAD6)
-private val OutboxInfoContainer = Color(0xFF00A2E6)
-private val OutboxOnInfoContainer = Color(0xFF00344E)
-private val OutboxGreenContainer = Color(0xFF30C88F)
-private val OutboxOnGreenContainer = Color(0xFF003824)
-private val OutboxTextPrimary = Color(0xFFDAE2FD)
-private val OutboxTextMuted = Color(0xFFD8C3AD)
-private val OutboxBorder = Color(0xFF534434)
 
 private val OutboxTimeFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -73,34 +60,43 @@ private data class KindBadgeStyle(
     val contentColor: Color,
 )
 
-private fun badgeStyleFor(entry: OutboxEntry): KindBadgeStyle {
+private fun badgeStyleFor(entry: OutboxEntry, colors: SmileExtendedColors): KindBadgeStyle {
+    val errBg = if (colors.isDark) Color(0xFF93000A) else colors.red.copy(alpha = 0.14f)
+    val errFg = if (colors.isDark) Color(0xFFFFDAD6) else colors.red
+    val amberBg = if (colors.isDark) Color(0xFFF59E0B) else colors.amber.copy(alpha = 0.15f)
+    val amberFg = if (colors.isDark) Color(0xFF472A00) else colors.amber
+    val greenBg = if (colors.isDark) Color(0xFF30C88F) else colors.green.copy(alpha = 0.15f)
+    val greenFg = if (colors.isDark) Color(0xFF003824) else colors.green
+    val infoBg = if (colors.isDark) Color(0xFF00A2E6) else colors.cyan.copy(alpha = 0.15f)
+    val infoFg = if (colors.isDark) Color(0xFF00344E) else colors.cyan
+
     val cardType = when (val p = entry.payload) {
         is OutboxPayload.IssueCard -> p.cardType
         is OutboxPayload.IssueBulkCards -> p.cardType
         else -> null
     }
     return when (entry.kind) {
-        OutboxMutationKind.RedCard -> KindBadgeStyle("Rote Karte", OutboxErrorContainer, OutboxOnErrorContainer)
+        OutboxMutationKind.RedCard -> KindBadgeStyle("Rote Karte", errBg, errFg)
         OutboxMutationKind.Card -> when (cardType) {
-            "red" -> KindBadgeStyle("Rote Karte", OutboxErrorContainer, OutboxOnErrorContainer)
-            "yellow" -> KindBadgeStyle("Gelbe Karte", OutboxAmberContainer, OutboxOnAmberContainer)
-            else -> KindBadgeStyle("Grüne Karte", OutboxGreenContainer, OutboxOnGreenContainer)
+            "red" -> KindBadgeStyle("Rote Karte", errBg, errFg)
+            "yellow" -> KindBadgeStyle("Gelbe Karte", amberBg, amberFg)
+            else -> KindBadgeStyle("Grüne Karte", greenBg, greenFg)
         }
         OutboxMutationKind.BulkCard -> when (cardType) {
-            "yellow" -> KindBadgeStyle("Gelbe Sammel-Karte", OutboxAmberContainer, OutboxOnAmberContainer)
-            else -> KindBadgeStyle("Grüne Sammel-Karte", OutboxGreenContainer, OutboxOnGreenContainer)
+            "yellow" -> KindBadgeStyle("Gelbe Sammel-Karte", amberBg, amberFg)
+            else -> KindBadgeStyle("Grüne Sammel-Karte", greenBg, greenFg)
         }
-        OutboxMutationKind.Timeout -> KindBadgeStyle("Time-Out", OutboxAmberContainer, OutboxOnAmberContainer)
-        OutboxMutationKind.Cooldown -> KindBadgeStyle("Cool-Down", OutboxInfoContainer, OutboxOnInfoContainer)
-        OutboxMutationKind.TimeoutResolve -> KindBadgeStyle("Time-Out beenden", OutboxGreenContainer, OutboxOnGreenContainer)
-        OutboxMutationKind.TimeoutDelete -> KindBadgeStyle("Time-Out löschen", OutboxErrorContainer, OutboxOnErrorContainer)
-        OutboxMutationKind.TimeoutCheckIn -> KindBadgeStyle("Ankunft bestätigen", OutboxInfoContainer, OutboxOnInfoContainer)
-        OutboxMutationKind.TimeoutNoShow -> KindBadgeStyle("Nicht erschienen", OutboxErrorContainer, OutboxOnErrorContainer)
-        OutboxMutationKind.CardRevoke -> KindBadgeStyle("Karte zurückziehen", OutboxErrorContainer, OutboxOnErrorContainer)
-        OutboxMutationKind.BulkCardRevoke -> KindBadgeStyle("Karten zurückziehen", OutboxErrorContainer, OutboxOnErrorContainer)
-        OutboxMutationKind.Note -> KindBadgeStyle("Notiz", OutboxGreenContainer, OutboxOnGreenContainer)
-        OutboxMutationKind.CardNoteEdit -> KindBadgeStyle("Notiz bearbeiten", OutboxAmberContainer, OutboxOnAmberContainer)
-        OutboxMutationKind.Rating -> KindBadgeStyle("Bewertung", OutboxInfoContainer, OutboxOnInfoContainer)
+        OutboxMutationKind.Timeout -> KindBadgeStyle("Time-Out", amberBg, amberFg)
+        OutboxMutationKind.Cooldown -> KindBadgeStyle("Cool-Down", infoBg, infoFg)
+        OutboxMutationKind.TimeoutResolve -> KindBadgeStyle("Time-Out beenden", greenBg, greenFg)
+        OutboxMutationKind.TimeoutDelete -> KindBadgeStyle("Time-Out löschen", errBg, errFg)
+        OutboxMutationKind.TimeoutCheckIn -> KindBadgeStyle("Ankunft bestätigen", infoBg, infoFg)
+        OutboxMutationKind.TimeoutNoShow -> KindBadgeStyle("Nicht erschienen", errBg, errFg)
+        OutboxMutationKind.CardRevoke -> KindBadgeStyle("Karte zurückziehen", errBg, errFg)
+        OutboxMutationKind.BulkCardRevoke -> KindBadgeStyle("Karten zurückziehen", errBg, errFg)
+        OutboxMutationKind.Note -> KindBadgeStyle("Notiz", greenBg, greenFg)
+        OutboxMutationKind.CardNoteEdit -> KindBadgeStyle("Notiz bearbeiten", amberBg, amberFg)
+        OutboxMutationKind.Rating -> KindBadgeStyle("Bewertung", infoBg, infoFg)
     }
 }
 
@@ -123,11 +119,15 @@ fun OfflineOutboxSheetContent(
     onSendAll: () -> Unit,
     onClearFailed: () -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
+    val actionBg = if (colors.isDark) Color(0xFFF59E0B) else colors.amber
+    val actionFg = if (colors.isDark) Color(0xFF472A00) else Color.White
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .fillMaxHeight(0.92f)
-            .background(SmileSurfaceCard),
+            .background(colors.surfaceCard),
     ) {
         // Sheet Header
         Row(
@@ -140,14 +140,14 @@ fun OfflineOutboxSheetContent(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Offline-Warteschlange (${snapshot.totalCount})",
-                    color = OutboxTextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = "Lokal auf diesem Gerät gespeichert · Übersteht Neuladen",
-                    color = OutboxTextMuted,
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
             }
@@ -155,38 +155,38 @@ fun OfflineOutboxSheetContent(
                 Icon(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Schließen",
-                    tint = OutboxTextMuted,
+                    tint = colors.textSecondary,
                 )
             }
         }
 
         // Inline Status Bar
         if (snapshot.totalCount > 0) {
-            HorizontalDivider(color = OutboxBorder.copy(alpha = 0.45f))
+            HorizontalDivider(color = colors.hairline)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SmileSurfaceRow.copy(alpha = 0.8f))
+                    .background(colors.surfaceSubtle)
                     .padding(horizontal = 16.dp, vertical = 9.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "${snapshot.failedCount} fehlgeschlagen",
-                    color = if (snapshot.failedCount > 0) OutboxErrorRed else OutboxTextMuted,
+                    color = if (snapshot.failedCount > 0) colors.red else colors.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
                     text = "${snapshot.pendingCount} ausstehend",
-                    color = OutboxAmberText,
+                    color = colors.amber,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            HorizontalDivider(color = OutboxBorder.copy(alpha = 0.45f))
+            HorizontalDivider(color = colors.hairline)
         } else {
-            HorizontalDivider(color = OutboxBorder.copy(alpha = 0.45f))
+            HorizontalDivider(color = colors.hairline)
         }
 
         // Scrollable List of Chronological Entry Cards
@@ -200,7 +200,7 @@ fun OfflineOutboxSheetContent(
             ) {
                 Text(
                     text = "Keine ausstehenden Einträge in der lokalen Warteschlange.",
-                    color = OutboxTextMuted,
+                    color = colors.textSecondary,
                     fontSize = 14.sp,
                 )
             }
@@ -225,11 +225,11 @@ fun OfflineOutboxSheetContent(
         }
 
         // Sticky Footer
-        HorizontalDivider(color = OutboxBorder.copy(alpha = 0.45f))
+        HorizontalDivider(color = colors.hairline)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SmileSurfaceCard)
+                .background(colors.surfaceCard)
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
@@ -239,10 +239,10 @@ fun OfflineOutboxSheetContent(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = OutboxAmberContainer,
-                    contentColor = OutboxOnAmberContainer,
-                    disabledContainerColor = OutboxAmberContainer.copy(alpha = 0.35f),
-                    disabledContentColor = OutboxOnAmberContainer.copy(alpha = 0.6f),
+                    containerColor = actionBg,
+                    contentColor = actionFg,
+                    disabledContainerColor = actionBg.copy(alpha = 0.35f),
+                    disabledContentColor = actionFg.copy(alpha = 0.6f),
                 ),
                 contentPadding = PaddingValues(vertical = 13.dp),
             ) {
@@ -262,7 +262,7 @@ fun OfflineOutboxSheetContent(
                 ) {
                     Text(
                         text = "Fehlgeschlagene entfernen",
-                        color = OutboxTextMuted,
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -280,10 +280,13 @@ private fun OutboxEntryCard(
     onRetry: () -> Unit,
     onDiscard: () -> Unit,
 ) {
-    val badge = badgeStyleFor(entry)
+    val colors = MaterialTheme.smileColors
+    val badge = badgeStyleFor(entry, colors)
     val isFailed = entry.status == OutboxEntryStatus.Failed
     val isSending = entry.status == OutboxEntryStatus.Sending
     val timeLabel = formatEntryTime(entry.createdAt)
+    val actionBg = if (colors.isDark) Color(0xFFF59E0B) else colors.amber
+    val actionFg = if (colors.isDark) Color(0xFF472A00) else Color.White
 
     val primaryTitle = when {
         !entry.pupilName.isNullOrBlank() && !entry.className.isNullOrBlank() ->
@@ -298,8 +301,8 @@ private fun OutboxEntryCard(
     val secondaryText = listOfNotNull(detailPart, timeLabel.takeIf { it.isNotBlank() })
         .joinToString(" · ")
 
-    val cardBg = if (isFailed) OutboxErrorContainer.copy(alpha = 0.25f) else SmileSurfaceRow
-    val cardBorder = if (isFailed) OutboxErrorRed.copy(alpha = 0.60f) else OutboxBorder.copy(alpha = 0.60f)
+    val cardBg = if (isFailed) colors.red.copy(alpha = if (colors.isDark) 0.16f else 0.08f) else colors.surfaceRow
+    val cardBorder = if (isFailed) colors.red.copy(alpha = 0.50f) else colors.hairline
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -332,7 +335,7 @@ private fun OutboxEntryCard(
                 if (isFailed) {
                     Text(
                         text = "Fehlgeschlagen",
-                        color = OutboxErrorRed,
+                        color = colors.red,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -345,7 +348,7 @@ private fun OutboxEntryCard(
                         Icon(
                             imageVector = Icons.Default.Delete,
                             contentDescription = "Eintrag verwerfen",
-                            tint = OutboxTextMuted,
+                            tint = colors.textSecondary,
                             modifier = Modifier.size(18.dp),
                         )
                     }
@@ -355,7 +358,7 @@ private fun OutboxEntryCard(
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = primaryTitle,
-                    color = OutboxTextPrimary,
+                    color = colors.textPrimary,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
@@ -364,7 +367,7 @@ private fun OutboxEntryCard(
                 if (secondaryText.isNotBlank()) {
                     Text(
                         text = secondaryText,
-                        color = OutboxTextMuted,
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                     )
                 }
@@ -378,7 +381,7 @@ private fun OutboxEntryCard(
                     Icon(
                         imageVector = Icons.Default.ErrorOutline,
                         contentDescription = null,
-                        tint = OutboxErrorRed,
+                        tint = colors.red,
                         modifier = Modifier
                             .padding(top = 1.dp)
                             .size(16.dp),
@@ -386,7 +389,7 @@ private fun OutboxEntryCard(
                     Text(
                         text = entry.lastError?.takeIf { it.isNotBlank() }
                             ?: "Eintrag konnte nicht gesendet werden.",
-                        color = OutboxErrorRed,
+                        color = colors.red,
                         fontSize = 13.sp,
                     )
                 }
@@ -401,10 +404,10 @@ private fun OutboxEntryCard(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = OutboxAmberContainer,
-                            contentColor = OutboxOnAmberContainer,
-                            disabledContainerColor = OutboxAmberContainer.copy(alpha = 0.35f),
-                            disabledContentColor = OutboxOnAmberContainer.copy(alpha = 0.6f),
+                            containerColor = actionBg,
+                            contentColor = actionFg,
+                            disabledContainerColor = actionBg.copy(alpha = 0.35f),
+                            disabledContentColor = actionFg.copy(alpha = 0.6f),
                         ),
                         contentPadding = PaddingValues(vertical = 8.dp),
                     ) {
@@ -418,12 +421,12 @@ private fun OutboxEntryCard(
                         onClick = onDiscard,
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(8.dp),
-                        border = BorderStroke(1.dp, OutboxBorder),
+                        border = BorderStroke(1.dp, colors.hairlineStrong),
                         contentPadding = PaddingValues(vertical = 8.dp),
                     ) {
                         Text(
                             text = "Verwerfen",
-                            color = OutboxTextPrimary,
+                            color = colors.textPrimary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -437,12 +440,12 @@ private fun OutboxEntryCard(
                     CircularProgressIndicator(
                         modifier = Modifier.size(13.dp),
                         strokeWidth = 2.dp,
-                        color = OutboxAmberText,
+                        color = colors.amber,
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
                         text = "Wird gesendet…",
-                        color = OutboxAmberText,
+                        color = colors.amber,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -450,7 +453,7 @@ private fun OutboxEntryCard(
             } else {
                 Text(
                     text = if (isOnline) "Wartet auf Synchronisierung" else "Wartet auf Verbindung",
-                    color = OutboxTextMuted,
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                 )
