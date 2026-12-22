@@ -568,11 +568,235 @@ final class DemoReviewService {
                 )
             }
 
+        var tagCounts: [String: Int] = [:]
+        for card in scopedCards {
+            guard let tid = card.tag_id, card.card_type != "cooldown" else { continue }
+            tagCounts[tid, default: 0] += 1
+        }
+        for incident in scopedTimeouts {
+            guard let tid = incident.tag_id else { continue }
+            tagCounts[tid, default: 0] += 1
+        }
+        let tagById = Dictionary(uniqueKeysWithValues: behaviorTags.map { ($0.id, $0) })
+        let tagBreakdown: [TagBreakdownItem] = tagCounts.compactMap { tid, count in
+            guard let tag = tagById[tid] else { return nil }
+            return TagBreakdownItem(
+                tagId: tag.id,
+                label: tag.label,
+                targetType: tag.targetType,
+                isActive: tag.isActive,
+                count: count
+            )
+        }.sorted { lhs, rhs in
+            if lhs.count != rhs.count { return lhs.count > rhs.count }
+            return lhs.label.localizedCaseInsensitiveCompare(rhs.label) == .orderedAscending
+        }
+
         return StatisticsResponse(
             classes: classes.map { StatClassOption(id: $0.id, name: $0.name, grade: $0.grade ?? 7) },
             cardsSummary: summary,
+            tagBreakdown: tagBreakdown,
             classBreakdown: breakdown,
             pupilCardStats: pupilStats
+        )
+    }
+
+    func getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = nil,
+        endDate: String? = nil,
+        cardType: String? = nil,
+        tagId: String? = nil,
+        weekday: Int? = nil,
+        period: Int? = nil,
+        q: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) -> StatisticsIncidentsResponse {
+        let filterClassId: Int? = (classId == "all") ? nil : Int(classId)
+        let classNameById = Dictionary(uniqueKeysWithValues: classes.map { ($0.id, $0.name) })
+        let pupilNameById = Dictionary(uniqueKeysWithValues: pupilSeeds.map { ($0.id, $0.fullName) })
+
+        let dateCards = cards.filter { isInDateRange($0.created_at, startDate: startDate, endDate: endDate) }
+        let dateTimeouts = timeouts.filter { isInDateRange($0.sent_at, startDate: startDate, endDate: endDate) }
+
+        let syntheticDemoEntries: [StatisticsIncidentItem] = [
+            StatisticsIncidentItem(
+                id: "demo-syn-red-1",
+                source: "card",
+                type: "red",
+                pupilId: 104,
+                pupilName: pupilNameById[104] ?? "Probe Noah",
+                classId: 1,
+                className: classNameById[1] ?? "3a",
+                teacherShort: "MES",
+                tagId: "demo-tag-r1",
+                tagLabel: "Schwere Unterrichtsstörung",
+                stageTitle: nil,
+                status: nil,
+                note: "Wiederholte Störung trotz Ermahnung",
+                timestamp: isoString(Date().addingTimeInterval(-2 * 3600)),
+                weekday: 1,
+                period: 1
+            ),
+            StatisticsIncidentItem(
+                id: "demo-syn-yellow-4",
+                source: "card",
+                type: "yellow",
+                pupilId: 102,
+                pupilName: pupilNameById[102] ?? "Beispiel Lukas",
+                classId: 1,
+                className: classNameById[1] ?? "3a",
+                teacherShort: "MES",
+                tagId: "demo-tag-y1",
+                tagLabel: "Unterrichtsstörung",
+                stageTitle: nil,
+                status: nil,
+                note: "Unruhe während der Gruppenarbeit",
+                timestamp: isoString(Date().addingTimeInterval(-3 * 3600)),
+                weekday: 4,
+                period: 2
+            ),
+            StatisticsIncidentItem(
+                id: "demo-syn-timeout-5",
+                source: "timeout",
+                type: "timeout",
+                pupilId: 202,
+                pupilName: pupilNameById[202] ?? "Test Jonas",
+                classId: 2,
+                className: classNameById[2] ?? "3b",
+                teacherShort: "MES",
+                tagId: "demo-tag-t3",
+                tagLabel: "Konflikt in der Klasse",
+                stageTitle: nil,
+                status: "resolved",
+                note: "Kurze Klärung im Time-Out Raum",
+                timestamp: isoString(Date().addingTimeInterval(-5 * 3600)),
+                weekday: 5,
+                period: 3
+            ),
+            StatisticsIncidentItem(
+                id: "demo-syn-cooldown-2",
+                source: "timeout",
+                type: "cooldown",
+                pupilId: 103,
+                pupilName: pupilNameById[103] ?? "Demo Sophie",
+                classId: 1,
+                className: classNameById[1] ?? "3a",
+                teacherShort: "MES",
+                tagId: "demo-tag-c1",
+                tagLabel: "Kurze Auszeit benötigt",
+                stageTitle: nil,
+                status: "resolved",
+                note: "5 Minuten Cool-Down vereinbart",
+                timestamp: isoString(Date().addingTimeInterval(-6 * 3600)),
+                weekday: 2,
+                period: 2
+            )
+        ].filter { entry in
+            (filterClassId == nil || entry.classId == filterClassId)
+                && isInDateRange(entry.timestamp, startDate: startDate, endDate: endDate)
+        }
+
+        var combined: [StatisticsIncidentItem] = syntheticDemoEntries
+        for (idx, card) in dateCards.enumerated() {
+            if let filterClassId, card.class_id != filterClassId { continue }
+            combined.append(
+                StatisticsIncidentItem(
+                    id: card.id,
+                    source: "card",
+                    type: card.card_type,
+                    pupilId: card.pupil_id,
+                    pupilName: pupilNameById[card.pupil_id] ?? "Schüler #\(card.pupil_id)",
+                    classId: card.class_id,
+                    className: classNameById[card.class_id] ?? "3a",
+                    teacherShort: card.teacher_short,
+                    tagId: card.tag_id,
+                    tagLabel: card.tag_label,
+                    stageTitle: nil,
+                    status: nil,
+                    note: card.note,
+                    timestamp: card.created_at,
+                    weekday: (idx % 5) + 1,
+                    period: (idx % 3) + 1
+                )
+            )
+        }
+
+        for (idx, incident) in dateTimeouts.enumerated() {
+            if let filterClassId, incident.class_id != filterClassId { continue }
+            let resolvedType = incident.kind == "cooldown" ? "cooldown" : "timeout"
+            combined.append(
+                StatisticsIncidentItem(
+                    id: incident.id,
+                    source: "timeout",
+                    type: resolvedType,
+                    pupilId: incident.pupil_id,
+                    pupilName: incident.pupil_name ?? pupilNameById[incident.pupil_id] ?? "Schüler #\(incident.pupil_id)",
+                    classId: incident.class_id,
+                    className: incident.class_name ?? classNameById[incident.class_id] ?? "3a",
+                    teacherShort: incident.sent_by_short,
+                    tagId: incident.tag_id,
+                    tagLabel: incident.tag_label,
+                    stageTitle: nil,
+                    status: incident.status,
+                    note: incident.task_assignment,
+                    timestamp: incident.sent_at,
+                    weekday: ((idx + 1) % 5) + 1,
+                    period: ((idx + 2) % 3) + 1
+                )
+            )
+        }
+
+        let trimmedCardType = cardType?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cleanTagId = tagId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let allowedTypes: Set<String>
+        if !trimmedCardType.isEmpty {
+            allowedTypes = Set(
+                trimmedCardType
+                    .split(separator: ",")
+                    .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                    .filter { !$0.isEmpty }
+            )
+        } else if (weekday != nil || period != nil) && (cleanTagId == nil || cleanTagId!.isEmpty) {
+            allowedTypes = ["yellow", "red", "timeout"]
+        } else {
+            allowedTypes = ["green", "yellow", "red", "timeout", "cooldown"]
+        }
+
+        let cleanQuery = q?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
+        let filtered = combined.filter { item in
+            guard allowedTypes.contains(item.type) else { return false }
+            if let cleanTagId, !cleanTagId.isEmpty, item.tagId != cleanTagId { return false }
+            if let weekday, item.weekday != weekday { return false }
+            if let period, item.period != period { return false }
+            if let cleanQuery, !cleanQuery.isEmpty {
+                let haystack = [item.pupilName, item.className, item.tagLabel, item.note, item.teacherShort]
+                    .compactMap { $0 }
+                    .joined(separator: " ")
+                    .lowercased()
+                if !haystack.contains(cleanQuery) { return false }
+            }
+            return true
+        }.sorted { $0.timestamp > $1.timestamp }
+
+        let safeLimit = min(200, max(1, limit))
+        let safeOffset = max(0, offset)
+        let page: [StatisticsIncidentItem]
+        if safeOffset < filtered.count {
+            let end = min(filtered.count, safeOffset + safeLimit)
+            page = Array(filtered[safeOffset..<end])
+        } else {
+            page = []
+        }
+
+        return StatisticsIncidentsResponse(
+            items: page,
+            total: filtered.count,
+            limit: safeLimit,
+            offset: safeOffset,
+            hasMore: safeOffset + page.count < filtered.count
         )
     }
 

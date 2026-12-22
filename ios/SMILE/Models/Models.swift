@@ -538,11 +538,50 @@ struct StatClassOption: Codable, Identifiable, Equatable {
     let grade: Int
 }
 
+struct TagBreakdownItem: Codable, Identifiable, Equatable {
+    var id: String { tagId }
+    let tagId: String
+    let label: String
+    let targetType: String
+    let isActive: Bool?
+    let count: Int
+}
+
 struct StatisticsResponse: Codable {
     let classes: [StatClassOption]
     let cardsSummary: CardsSummary?
+    let tagBreakdown: [TagBreakdownItem]?
     let classBreakdown: [ClassBreakdownItem]?
     let pupilCardStats: [PupilCardStat]?
+}
+
+struct StatisticsIncidentItem: Codable, Identifiable, Equatable {
+    let id: String
+    let source: String
+    let type: String
+    let pupilId: Int
+    let pupilName: String
+    let classId: Int
+    let className: String
+    let teacherShort: String?
+    let tagId: String?
+    let tagLabel: String?
+    let stageTitle: String?
+    let status: String?
+    let note: String?
+    let timestamp: String
+    let weekday: Int?
+    let period: Int?
+
+    var compositeKey: String { "\(source):\(id)" }
+}
+
+struct StatisticsIncidentsResponse: Codable, Equatable {
+    let items: [StatisticsIncidentItem]
+    let total: Int
+    let limit: Int
+    let offset: Int
+    let hasMore: Bool
 }
 
 // MARK: - Pupil Behavior Profile

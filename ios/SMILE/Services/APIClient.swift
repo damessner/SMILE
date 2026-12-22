@@ -1225,6 +1225,65 @@ final class APIClient: ObservableObject {
         return try await request("/statistics/overview?\(queryItems.joined(separator: "&"))")
     }
 
+    func getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = nil,
+        endDate: String? = nil,
+        cardType: String? = nil,
+        tagId: String? = nil,
+        weekday: Int? = nil,
+        period: Int? = nil,
+        q: String? = nil,
+        limit: Int = 50,
+        offset: Int = 0
+    ) async throws -> StatisticsIncidentsResponse {
+        if isDemoMode {
+            return demoService.getStatisticsIncidents(
+                classId: classId,
+                startDate: startDate,
+                endDate: endDate,
+                cardType: cardType,
+                tagId: tagId,
+                weekday: weekday,
+                period: period,
+                q: q,
+                limit: limit,
+                offset: offset
+            )
+        }
+        var components = URLComponents()
+        components.path = "/statistics/incidents"
+        var items: [URLQueryItem] = [
+            URLQueryItem(name: "classId", value: classId),
+            URLQueryItem(name: "limit", value: String(min(200, max(1, limit)))),
+            URLQueryItem(name: "offset", value: String(max(0, offset)))
+        ]
+        if let startDate = startDate?.trimmingCharacters(in: .whitespacesAndNewlines), !startDate.isEmpty {
+            items.append(URLQueryItem(name: "startDate", value: startDate))
+        }
+        if let endDate = endDate?.trimmingCharacters(in: .whitespacesAndNewlines), !endDate.isEmpty {
+            items.append(URLQueryItem(name: "endDate", value: endDate))
+        }
+        if let cardType = cardType?.trimmingCharacters(in: .whitespacesAndNewlines), !cardType.isEmpty {
+            items.append(URLQueryItem(name: "cardType", value: cardType))
+        }
+        if let tagId = tagId?.trimmingCharacters(in: .whitespacesAndNewlines), !tagId.isEmpty {
+            items.append(URLQueryItem(name: "tagId", value: tagId))
+        }
+        if let weekday {
+            items.append(URLQueryItem(name: "weekday", value: String(weekday)))
+        }
+        if let period {
+            items.append(URLQueryItem(name: "period", value: String(period)))
+        }
+        if let q = q?.trimmingCharacters(in: .whitespacesAndNewlines), !q.isEmpty {
+            items.append(URLQueryItem(name: "q", value: q))
+        }
+        components.queryItems = items
+        let pathWithQuery = components.percentEncodedQuery.map { "/statistics/incidents?\($0)" } ?? "/statistics/incidents"
+        return try await request(pathWithQuery)
+    }
+
     // MARK: - School-wide Behaviour ("Alle Klassen")
 
     func getBehaviorOverview() async throws -> BehaviorOverview {
