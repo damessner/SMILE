@@ -780,20 +780,121 @@ final class DemoReviewService {
         cards.removeAll { $0.id == cardId }
     }
 
-    func sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String, tagId: String? = nil) {
+    func getTimeoutIntakeContext() -> TimeoutIntakeContext {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let today = formatter.string(from: Date())
+        let intakePupils: [TimeoutIntakePupil] = pupilSeeds.map { seed in
+            let parts = seed.fullName.split(separator: " ", maxSplits: 1).map(String.init)
+            let first = parts.first ?? seed.fullName
+            let last = parts.count > 1 ? parts[1] : ""
+            let cls = classes.first(where: { $0.id == seed.classId })
+            return TimeoutIntakePupil(
+                id: seed.id,
+                firstName: first,
+                lastName: last,
+                fullName: seed.fullName,
+                classId: seed.classId,
+                className: cls?.name ?? "3a",
+                grade: cls?.grade
+            )
+        }
+        let intakeTeachers: [TimeoutIntakeTeacher] = [
+            TimeoutIntakeTeacher(id: 1, shortName: "MES", fullName: "Demo Lehrperson"),
+            TimeoutIntakeTeacher(id: 2, shortName: "HUB", fullName: "Anna Huber"),
+            TimeoutIntakeTeacher(id: 3, shortName: "MUE", fullName: "Thomas Müller")
+        ]
+        let intakeLessons: [TimeoutIntakeLesson] = [
+            TimeoutIntakeLesson(
+                classId: classes.first?.id ?? 1,
+                className: classes.first?.name ?? "3a",
+                teacherId: 2,
+                teacherShort: "HUB",
+                teacherName: "Anna Huber",
+                subjectCode: "D",
+                subjectName: "Deutsch",
+                period: 3,
+                room: "R204"
+            )
+        ]
+        return TimeoutIntakeContext(
+            date: today,
+            dayOfWeek: 2,
+            currentPeriod: 3,
+            isSchoolHours: true,
+            canSelectSender: true,
+            defaultSenderTeacherId: 1,
+            pupils: intakePupils,
+            teachers: intakeTeachers,
+            dayLessons: intakeLessons
+        )
+    }
+
+    func getPupilDayTimeouts(pupilId: Int, date: String? = nil) -> PupilDayTimeoutsResponse {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        let targetDate = (date?.isEmpty == false) ? date! : formatter.string(from: Date())
+        let matching = timeouts.filter { $0.pupil_id == pupilId && ($0.kind ?? "timeout") == "timeout" }
+        let incidents = matching.map { inc in
+            SameDayTimeoutIncident(
+                id: inc.id,
+                kind: inc.kind ?? "timeout",
+                status: inc.status,
+                sentAt: inc.sent_at,
+                sentByShort: inc.sent_by_short,
+                sentByName: inc.sent_by_name,
+                tagLabel: inc.tag_label,
+                taskAssignment: inc.task_assignment
+            )
+        }
+        return PupilDayTimeoutsResponse(
+            pupilId: pupilId,
+            date: targetDate,
+            count: incidents.count,
+            incidents: incidents
+        )
+    }
+
+    func sendToTimeout(
+        pupilId: Int,
+        classId: Int,
+        kind: String,
+        taskAssignment: String,
+        tagId: String? = nil,
+        sentByTeacherId: Int? = nil,
+        arrived: Bool? = nil
+    ) {
         nextIdCounter += 1
         let seed = pupilSeeds.first(where: { $0.id == pupilId })
         let cls = classes.first(where: { $0.id == classId })
         let resolvedTag = tagId.flatMap { id in behaviorTags.first(where: { $0.id == id }) }
         let cleanTask = taskAssignment.trimmingCharacters(in: .whitespacesAndNewlines)
         let storedTask = cleanTask.isEmpty ? (resolvedTag?.label ?? (kind == "cooldown" ? "Cool-Down" : "")) : cleanTask
+        let nowIso = isoString(Date())
+        let isArrivedNow = arrived == true
+        let senderId = sentByTeacherId ?? 1
+        let senderShort: String
+        let senderName: String
+        switch senderId {
+        case 2:
+            senderShort = "HUB"
+            senderName = "Anna Huber"
+        case 3:
+            senderShort = "MUE"
+            senderName = "Thomas Müller"
+        default:
+            senderShort = "MES"
+            senderName = "Demo Lehrperson"
+        }
         timeouts.insert(
             TimeoutIncident(
                 id: "demo-to-\(nextIdCounter)",
                 pupil_id: pupilId,
                 class_id: classId,
-                sent_by_teacher_id: 1,
-                sent_at: isoString(Date()),
+                sent_by_teacher_id: senderId,
+                sent_at: nowIso,
                 recorded_at: nil,
                 retroactive: false,
                 task_assignment: storedTask,
@@ -801,13 +902,13 @@ final class DemoReviewService {
                 tag_label: resolvedTag?.label,
                 kind: kind,
                 status: "active",
-                arrived_at: nil,
-                checked_in_by: nil,
-                checked_in_by_short: nil,
+                arrived_at: isArrivedNow ? nowIso : nil,
+                checked_in_by: isArrivedNow ? 1 : nil,
+                checked_in_by_short: isArrivedNow ? "MES" : nil,
                 pupil_name: seed?.fullName ?? "Schüler*in",
                 class_name: cls?.name ?? "3a",
-                sent_by_short: "MES",
-                sent_by_name: "Demo Lehrperson",
+                sent_by_short: senderShort,
+                sent_by_name: senderName,
                 resolved_at: nil,
                 resolution_note: nil
             ),

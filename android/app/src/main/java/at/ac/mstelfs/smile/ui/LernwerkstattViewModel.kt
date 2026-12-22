@@ -2,9 +2,12 @@ package at.ac.mstelfs.smile.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import at.ac.mstelfs.smile.data.BehaviorTag
+import at.ac.mstelfs.smile.data.SameDayTimeoutIncident
 import at.ac.mstelfs.smile.data.SmileApi
 import at.ac.mstelfs.smile.data.TimeoutHistoryPage
 import at.ac.mstelfs.smile.data.TimeoutIncident
+import at.ac.mstelfs.smile.data.TimeoutIntakeContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -55,6 +58,12 @@ data class LernwerkstattUiState(
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val hasLoadedInitialData: Boolean = false,
+    val intakeContext: TimeoutIntakeContext? = null,
+    val isLoadingIntakeContext: Boolean = false,
+    val intakeContextError: String? = null,
+    val intakeBehaviorTags: List<BehaviorTag> = emptyList(),
+    val sameDayIncidents: List<SameDayTimeoutIncident> = emptyList(),
+    val isCheckingSameDay: Boolean = false,
 )
 
 class LernwerkstattViewModel(
@@ -268,6 +277,79 @@ class LernwerkstattViewModel(
         } finally {
             _uiState.update { it.copy(isLoadingMoreHistory = false) }
         }
+    }
+
+    suspend fun loadIntakeContext(existingBehaviorTags: List<BehaviorTag> = emptyList()) {
+        _uiState.update {
+            it.copy(
+                isLoadingIntakeContext = true,
+                intakeContextError = null,
+                intakeBehaviorTags = existingBehaviorTags.ifEmpty { it.intakeBehaviorTags },
+            )
+        }
+        try {
+            val (context, tags) = coroutineScope {
+                val contextDeferred = async { api.getTimeoutIntakeContext() }
+                val tagsDeferred = async {
+                    if (existingBehaviorTags.isNotEmpty()) {
+                        existingBehaviorTags
+                    } else {
+                        try {
+                            api.getBehaviorTags()
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            _uiState.value.intakeBehaviorTags
+                        }
+                    }
+                }
+                contextDeferred.await() to tagsDeferred.await()
+            }
+            _uiState.update {
+                it.copy(
+                    intakeContext = context,
+                    intakeBehaviorTags = tags,
+                    intakeContextError = null,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(
+                    intakeContextError = e.localizedMessage
+                        ?: "Lernwerkstatt-Kontext konnte nicht geladen werden.",
+                )
+            }
+        } finally {
+            _uiState.update { it.copy(isLoadingIntakeContext = false) }
+        }
+    }
+
+    suspend fun checkPupilDayTimeouts(pupilId: Int, date: String?) {
+        _uiState.update { it.copy(isCheckingSameDay = true) }
+        try {
+            val res = api.getPupilDayTimeouts(pupilId = pupilId, date = date)
+            _uiState.update { it.copy(sameDayIncidents = res.incidents) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            _uiState.update { it.copy(sameDayIncidents = emptyList()) }
+        } finally {
+            _uiState.update { it.copy(isCheckingSameDay = false) }
+        }
+    }
+
+    fun updateSameDayIncidents(incidents: List<SameDayTimeoutIncident>) {
+        _uiState.update { it.copy(sameDayIncidents = incidents) }
+    }
+
+    fun clearSameDayIncidents() {
+        _uiState.update { it.copy(sameDayIncidents = emptyList(), isCheckingSameDay = false) }
+    }
+
+    fun clearIntakeError() {
+        _uiState.update { it.copy(intakeContextError = null) }
     }
 
     companion object {

@@ -69,6 +69,7 @@ data class PasswordResetNoticeResponse(
 data class APIErrorPayload(
     val error: String? = null,
     val code: String? = null,
+    val existingIncidents: List<SameDayTimeoutIncident>? = null,
 )
 
 // MARK: - Classes & Timetable
@@ -367,6 +368,66 @@ data class TimeoutHistoryPage(
     val limit: Int = 50,
     val offset: Int = 0,
     val hasMore: Boolean = false,
+)
+
+@Serializable
+data class TimeoutIntakePupil(
+    val id: Int,
+    val fullName: String,
+    val classId: Int,
+    val className: String,
+)
+
+@Serializable
+data class TimeoutIntakeTeacher(
+    val id: Int,
+    val shortName: String,
+    val fullName: String,
+)
+
+@Serializable
+data class TimeoutIntakeLesson(
+    val classId: Int,
+    val period: Int,
+    val teacherId: Int,
+    val teacherShort: String,
+    val subjectCode: String,
+    val subjectName: String? = null,
+    val room: String? = null,
+)
+
+@Serializable
+data class TimeoutIntakeContext(
+    val date: String,
+    val dayOfWeek: Int,
+    val period: Int? = null,
+    val periodInfo: PeriodInfo? = null,
+    val isSchoolHours: Boolean = false,
+    val canSelectSender: Boolean = false,
+    val pupils: List<TimeoutIntakePupil> = emptyList(),
+    val teachers: List<TimeoutIntakeTeacher> = emptyList(),
+    val dayLessons: List<TimeoutIntakeLesson> = emptyList(),
+)
+
+@Serializable
+data class SameDayTimeoutIncident(
+    val id: String,
+    val pupilId: Int,
+    val classId: Int,
+    val status: String,
+    val sentAt: String,
+    val retroactive: Boolean = false,
+    val taskAssignment: String? = null,
+    val sentByTeacherId: Int,
+    val sentByTeacherShort: String? = null,
+    val sentByTeacherName: String? = null,
+)
+
+@Serializable
+data class PupilDayTimeoutsResponse(
+    val date: String,
+    val pupilId: Int,
+    val incidents: List<SameDayTimeoutIncident> = emptyList(),
 )
 
 // MARK: - School-Wide Bulk Card Results

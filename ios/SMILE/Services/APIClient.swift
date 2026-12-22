@@ -6,7 +6,7 @@ enum APIError: LocalizedError {
     case invalidURL
     case unauthorized(String)
     case passwordChangeRequired
-    case serverError(status: Int, message: String, code: String?)
+    case serverError(status: Int, message: String, code: String?, existingIncidents: [SameDayTimeoutIncident] = [])
     case networkError(Error)
     case decodingError(String)
 
@@ -18,7 +18,7 @@ enum APIError: LocalizedError {
             return msg
         case .passwordChangeRequired:
             return "Bitte ändern Sie zuerst Ihr Start-Passwort."
-        case .serverError(_, let msg, _):
+        case .serverError(_, let msg, _, _):
             return msg
         case .networkError(let err):
             if let urlErr = err as? URLError {
@@ -417,7 +417,12 @@ final class APIClient: ObservableObject {
             throw APIError.passwordChangeRequired
         }
 
-        throw APIError.serverError(status: http.statusCode, message: message, code: code)
+        throw APIError.serverError(
+            status: http.statusCode,
+            message: message,
+            code: code,
+            existingIncidents: errPayload?.existingIncidents ?? []
+        )
     }
 
     private func replayOutboxEntry(_ entry: OutboxEntry) async -> OutboxFlushResult {
@@ -435,7 +440,7 @@ final class APIClient: ObservableObject {
                 return .unauthorized
             case .networkError(let err):
                 return .networkError(err.localizedDescription)
-            case .serverError(let status, let message, let code):
+            case .serverError(let status, let message, let code, _):
                 if OfflineOutboxStore.shouldDropEntry(kind: entry.kind, status: status, code: code) {
                     return .drop(message)
                 }
@@ -906,6 +911,21 @@ final class APIClient: ObservableObject {
         )
     }
 
+    func getTimeoutIntakeContext() async throws -> TimeoutIntakeContext {
+        if isDemoMode { return demoService.getTimeoutIntakeContext() }
+        return try await request("/timeouts/intake-context")
+    }
+
+    func getPupilDayTimeouts(pupilId: Int, date: String? = nil) async throws -> PupilDayTimeoutsResponse {
+        if isDemoMode { return demoService.getPupilDayTimeouts(pupilId: pupilId, date: date) }
+        var queryItems = ["pupilId=\(pupilId)"]
+        if let date = date?.trimmingCharacters(in: .whitespacesAndNewlines), !date.isEmpty,
+           let encoded = date.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            queryItems.append("date=\(encoded)")
+        }
+        return try await request("/timeouts/day-incidents?\(queryItems.joined(separator: "&"))")
+    }
+
     func sendToTimeout(
         pupilId: Int,
         classId: Int,
@@ -913,8 +933,12 @@ final class APIClient: ObservableObject {
         tagId: String? = nil,
         retroactiveDate: String? = nil,
         retroactivePeriod: Int? = nil,
+        sentByTeacherId: Int? = nil,
+        arrived: Bool? = nil,
+        confirmDuplicateDay: Bool? = nil,
         pupilName: String? = nil,
-        className: String? = nil
+        className: String? = nil,
+        enqueueOffline: Bool = true
     ) async throws {
         if isDemoMode {
             demoService.sendToTimeout(
@@ -922,7 +946,9 @@ final class APIClient: ObservableObject {
                 classId: classId,
                 kind: "timeout",
                 taskAssignment: taskAssignment,
-                tagId: tagId
+                tagId: tagId,
+                sentByTeacherId: sentByTeacherId,
+                arrived: arrived
             )
             return
         }
@@ -943,20 +969,33 @@ final class APIClient: ObservableObject {
             body["retroactiveDate"] = date
             body["retroactivePeriod"] = period
         }
+        if let sentByTeacherId = sentByTeacherId {
+            body["sentByTeacherId"] = sentByTeacherId
+        }
+        if let arrived = arrived {
+            body["arrived"] = arrived
+        }
+        if confirmDuplicateDay == true {
+            body["confirmDuplicateDay"] = true
+        }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         do {
             _ = try await perform("/timeouts", method: "POST", rawBody: bodyData)
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .timeout,
-                method: "POST",
-                path: "/timeouts",
-                bodyData: bodyData,
-                label: "Time-Out",
-                pupilName: pupilName,
-                className: className,
-                detail: trimmedTask.isEmpty ? nil : trimmedTask
-            )
+        } catch let error as APIError {
+            if case .networkError = error, enqueueOffline {
+                outbox.enqueue(
+                    kind: .timeout,
+                    method: "POST",
+                    path: "/timeouts",
+                    bodyData: bodyData,
+                    label: "Time-Out",
+                    pupilName: pupilName,
+                    className: className,
+                    detail: trimmedTask.isEmpty ? nil : trimmedTask
+                )
+            } else {
+                throw error
+            }
         }
     }
 
@@ -965,8 +1004,11 @@ final class APIClient: ObservableObject {
         classId: Int,
         note: String?,
         tagId: String? = nil,
+        sentByTeacherId: Int? = nil,
+        arrived: Bool? = nil,
         pupilName: String? = nil,
-        className: String? = nil
+        className: String? = nil,
+        enqueueOffline: Bool = true
     ) async throws {
         if isDemoMode {
             demoService.sendToTimeout(
@@ -974,7 +1016,9 @@ final class APIClient: ObservableObject {
                 classId: classId,
                 kind: "cooldown",
                 taskAssignment: note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
-                tagId: tagId
+                tagId: tagId,
+                sentByTeacherId: sentByTeacherId,
+                arrived: arrived
             )
             return
         }
@@ -990,20 +1034,30 @@ final class APIClient: ObservableObject {
         if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
         }
+        if let sentByTeacherId = sentByTeacherId {
+            body["sentByTeacherId"] = sentByTeacherId
+        }
+        if let arrived = arrived {
+            body["arrived"] = arrived
+        }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         do {
             _ = try await perform("/timeouts", method: "POST", rawBody: bodyData)
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .cooldown,
-                method: "POST",
-                path: "/timeouts",
-                bodyData: bodyData,
-                label: "Cool-Down",
-                pupilName: pupilName,
-                className: className,
-                detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
-            )
+        } catch let error as APIError {
+            if case .networkError = error, enqueueOffline {
+                outbox.enqueue(
+                    kind: .cooldown,
+                    method: "POST",
+                    path: "/timeouts",
+                    bodyData: bodyData,
+                    label: "Cool-Down",
+                    pupilName: pupilName,
+                    className: className,
+                    detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
+                )
+            } else {
+                throw error
+            }
         }
     }
 

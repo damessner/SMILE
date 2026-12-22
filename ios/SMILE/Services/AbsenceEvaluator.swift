@@ -202,7 +202,7 @@ enum AbsenceEvaluator {
     }
 
     static func isWebUntisNotConnectedError(_ error: Error) -> Bool {
-        if case let APIError.serverError(status, _, code) = error {
+        if case let APIError.serverError(status, _, code, _) = error {
             return status == 409 || code == "WEBUNTIS_NOT_CONNECTED"
         }
         return false

@@ -487,7 +487,15 @@ fun MainScreen(api: ApiClient, user: User) {
             val isReadOnly = user.viewAs == true
             when (selectedTab) {
                 AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
-                AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
+                AppTab.Lernwerkstatt -> LernwerkstattScreen(
+                    api = api,
+                    viewModel = lernwerkstattViewModel,
+                    isReadOnly = isReadOnly,
+                    refreshTrigger = refreshTrigger,
+                    user = user,
+                    currentTimetable = schulalltagState.timetable,
+                    behaviorTags = schulalltagState.behaviorTags,
+                )
                 AppTab.Statistik -> StatisticsScreen(statisticsViewModel, refreshTrigger = refreshTrigger)
             }
         }

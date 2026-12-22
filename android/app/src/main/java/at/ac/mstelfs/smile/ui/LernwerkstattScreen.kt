@@ -23,6 +23,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AcUnit
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -37,11 +38,13 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +64,10 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.TimeoutIncident
+import at.ac.mstelfs.smile.data.TimetableResponse
+import at.ac.mstelfs.smile.data.User
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
@@ -77,6 +83,9 @@ fun LernwerkstattScreen(
     viewModel: LernwerkstattViewModel,
     isReadOnly: Boolean = false,
     refreshTrigger: Int = 0,
+    user: User? = null,
+    currentTimetable: TimetableResponse? = null,
+    behaviorTags: List<BehaviorTag> = emptyList(),
 ) {
     val view = LocalView.current
     val context = LocalContext.current
@@ -100,6 +109,11 @@ fun LernwerkstattScreen(
     var noShowItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var resolutionNote by remember { mutableStateOf("") }
     var resolveError by remember { mutableStateOf<String?>(null) }
+    var showIntakeSheet by remember { mutableStateOf(false) }
+
+    val canOpenIntake = remember(user, isReadOnly, currentTimetable) {
+        user != null && canOpenLernwerkstattIntake(user, isReadOnly, currentTimetable)
+    }
 
     suspend fun triggerRefresh() {
         isRefreshing = true
@@ -162,6 +176,7 @@ fun LernwerkstattScreen(
                     .background(SmileSurfaceCard)
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     "Unterwegs: ${inTransitItems.size}",
@@ -181,6 +196,25 @@ fun LernwerkstattScreen(
                         .background(Green.copy(alpha = 0.16f), CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
+                Spacer(Modifier.weight(1f))
+                if (canOpenIntake) {
+                    Button(
+                        onClick = {
+                            Haptics.run { view.impact() }
+                            showIntakeSheet = true
+                        },
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Orange,
+                            contentColor = Color(0xFF2A1700),
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Schüler*in eintragen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         } else {
             Column(
@@ -543,6 +577,26 @@ fun LernwerkstattScreen(
                 TextButton(onClick = { resolvingItem = null }) { Text("Abbrechen") }
             },
         )
+        }
+    }
+
+    // Manual walk-in intake sheet
+    if (showIntakeSheet && canOpenIntake && user != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showIntakeSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = SmileSurfaceCard,
+        ) {
+            LernwerkstattIntakeSheetContent(
+                api = api,
+                user = user,
+                viewModel = viewModel,
+                initialBehaviorTags = behaviorTags,
+                onCreated = {
+                    viewModel.loadData()
+                },
+                onDismiss = { showIntakeSheet = false },
+            )
         }
     }
 }

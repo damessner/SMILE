@@ -78,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.AbsenceEvaluator
 import at.ac.mstelfs.smile.data.ActivePupilAbsence
 import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.ApiException
 import at.ac.mstelfs.smile.data.AssessmentRank
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.BulkCardTarget
@@ -1288,7 +1289,7 @@ private fun ActionButton(
 // MARK: - School-Wide Behavior Tag Grid & History Chip
 
 @Composable
-private fun BehaviorTagGrid(
+internal fun BehaviorTagGrid(
     targetType: String,
     tags: List<BehaviorTag>,
     selectedTagId: String?,
@@ -1452,6 +1453,7 @@ private fun ActionConfirmContent(
     var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var duplicatePrompt by remember { mutableStateOf<SameDayIncidentsPrompt?>(null) }
 
     val requiresTagOrNote = isTimeout || isCard
     val hasReason = if (isCard) note.trim().isNotEmpty() else selectedTagId != null || note.trim().isNotEmpty()
@@ -1464,15 +1466,29 @@ private fun ActionConfirmContent(
         else -> "Notiz / Begründung (optional)"
     }
 
-    fun submit() {
+    fun executeSubmit(confirmDuplicateDay: Boolean) {
         isSubmitting = true
         errorMessage = null
         scope.launch {
+            val dateKey = if (isRetroactive) {
+                retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
+            } else null
+            val periodVal = if (isRetroactive) retroactivePeriod else null
             try {
-                val dateKey = if (isRetroactive) {
-                    retroactiveDate.atStartOfDay(ZoneId.systemDefault()).toInstant().let { formatDateKey(it) }
-                } else null
-                val periodVal = if (isRetroactive) retroactivePeriod else null
+                if (isTimeout && isRetroactive && dateKey != null && !confirmDuplicateDay) {
+                    val dayCheck = runCatching {
+                        api.getPupilDayTimeouts(action.pupil.id, dateKey)
+                    }.getOrNull()
+                    if (dayCheck != null && dayCheck.incidents.isNotEmpty()) {
+                        duplicatePrompt = formatSameDayIncidentsPrompt(
+                            pupilName = action.pupil.fullName,
+                            dateStr = dateKey,
+                            incidents = dayCheck.incidents,
+                        )
+                        isSubmitting = false
+                        return@launch
+                    }
+                }
                 when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
                         api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
@@ -1482,9 +1498,13 @@ private fun ActionConfirmContent(
                         api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.Timeout -> {
                         api.sendToTimeout(
-                            action.pupil.id, classId, note.trim(),
-                            retroactiveDate = dateKey, retroactivePeriod = periodVal,
+                            pupilId = action.pupil.id,
+                            classId = classId,
+                            taskAssignment = note.trim(),
                             tagId = selectedTagId,
+                            retroactiveDate = dateKey,
+                            retroactivePeriod = periodVal,
+                            confirmDuplicateDay = if (confirmDuplicateDay) true else null,
                             pupilName = action.pupil.fullName,
                         )
                     }
@@ -1493,6 +1513,18 @@ private fun ActionConfirmContent(
                 }
                 Haptics.run { view.notify(true) }
                 onSuccess()
+            } catch (e: ApiException.ServerError) {
+                Haptics.run { view.notify(false) }
+                if (isTimeout && isRetroactive && dateKey != null && e.status == 409 && e.code == "TIMEOUT_SAME_DAY_EXISTS") {
+                    duplicatePrompt = formatSameDayIncidentsPrompt(
+                        pupilName = action.pupil.fullName,
+                        dateStr = dateKey,
+                        incidents = e.existingIncidents,
+                    )
+                } else {
+                    errorMessage = e.localizedMessage
+                }
+                isSubmitting = false
             } catch (e: Exception) {
                 Haptics.run { view.notify(false) }
                 errorMessage = e.localizedMessage
@@ -1500,6 +1532,8 @@ private fun ActionConfirmContent(
             }
         }
     }
+
+    fun submit() = executeSubmit(confirmDuplicateDay = false)
 
     Column(
         modifier = Modifier
@@ -1615,6 +1649,18 @@ private fun ActionConfirmContent(
                 }
             }
         }
+    }
+
+    duplicatePrompt?.let { prompt ->
+        SameDayDuplicateConfirmDialog(
+            prompt = prompt,
+            isSubmitting = isSubmitting,
+            onCancelSameIncident = { duplicatePrompt = null },
+            onConfirmAdditionalIncident = {
+                duplicatePrompt = null
+                executeSubmit(confirmDuplicateDay = true)
+            },
+        )
     }
 }
 

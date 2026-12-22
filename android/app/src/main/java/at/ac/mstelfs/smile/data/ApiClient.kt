@@ -47,7 +47,12 @@ sealed class ApiException(message: String) : Exception(message) {
     data object InvalidURL : ApiException("Ungültige Server-Adresse.")
     class Unauthorized(message: String) : ApiException(message)
     data object PasswordChangeRequired : ApiException("Bitte ändern Sie zuerst Ihr Start-Passwort.")
-    class ServerError(val status: Int, message: String, val code: String?) : ApiException(message)
+    class ServerError(
+        val status: Int,
+        message: String,
+        val code: String?,
+        val existingIncidents: List<SameDayTimeoutIncident> = emptyList(),
+    ) : ApiException(message)
     class NetworkError(message: String) : ApiException(message)
     class DecodingError(detail: String) : ApiException("Antwort des Servers konnte nicht verarbeitet werden ($detail).")
 }
@@ -87,6 +92,10 @@ interface SmileApi {
         getStatistics(classId)
     suspend fun getWebUntisAbsences(date: String, classId: Int? = null): WebUntisAbsencesResponse =
         WebUntisAbsencesResponse()
+    suspend fun getTimeoutIntakeContext(): TimeoutIntakeContext =
+        TimeoutIntakeContext(date = "", dayOfWeek = 1)
+    suspend fun getPupilDayTimeouts(pupilId: Int, date: String? = null): PupilDayTimeoutsResponse =
+        PupilDayTimeoutsResponse(date = date.orEmpty(), pupilId = pupilId)
 }
 
 /**
@@ -480,7 +489,12 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             throw ApiException.PasswordChangeRequired
         }
 
-        throw ApiException.ServerError(response.code, message, code)
+        throw ApiException.ServerError(
+            response.code,
+            message,
+            code,
+            errPayload?.existingIncidents.orEmpty(),
+        )
     }
 
     private fun mapNetworkError(e: Exception): ApiException.NetworkError {
@@ -1022,6 +1036,22 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         }
     }
 
+    override suspend fun getTimeoutIntakeContext(): TimeoutIntakeContext {
+        if (isDemoMode.value) return demoService.getTimeoutIntakeContext()
+        return request("/timeouts/intake-context")
+    }
+
+    override suspend fun getPupilDayTimeouts(pupilId: Int, date: String?): PupilDayTimeoutsResponse {
+        if (isDemoMode.value) return demoService.getPupilDayTimeouts(pupilId, date)
+        val params = buildList {
+            add("pupilId=$pupilId")
+            date?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                add("date=${java.net.URLEncoder.encode(it, "UTF-8")}")
+            }
+        }.joinToString("&")
+        return request("/timeouts/day-incidents?$params")
+    }
+
     suspend fun sendToTimeout(
         pupilId: Int,
         classId: Int,
@@ -1029,19 +1059,39 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        sentByTeacherId: Int? = null,
+        arrived: Boolean? = null,
+        confirmDuplicateDay: Boolean? = null,
         pupilName: String? = null,
         className: String? = null,
+        enqueueOffline: Boolean = true,
     ) {
         if (isDemoMode.value) {
-            demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
+            demoService.sendToTimeout(
+                pupilId = pupilId,
+                classId = classId,
+                kind = "timeout",
+                taskAssignment = taskAssignment,
+                tagId = tagId,
+                sentByTeacherId = sentByTeacherId,
+                arrived = arrived,
+            )
             return
         }
         try {
             sendToTimeoutRequest(
-                pupilId, classId, taskAssignment, tagId,
-                retroactiveDate, retroactivePeriod,
+                pupilId = pupilId,
+                classId = classId,
+                taskAssignment = taskAssignment,
+                tagId = tagId,
+                retroactiveDate = retroactiveDate,
+                retroactivePeriod = retroactivePeriod,
+                sentByTeacherId = sentByTeacherId,
+                arrived = arrived,
+                confirmDuplicateDay = confirmDuplicateDay,
             )
         } catch (e: ApiException.NetworkError) {
+            if (!enqueueOffline) throw e
             val trimmedTask = taskAssignment.trim()
             outbox.enqueue(
                 kind = OutboxMutationKind.Timeout,
@@ -1058,6 +1108,9 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                     tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
                     retroactiveDate = retroactiveDate,
                     retroactivePeriod = retroactivePeriod,
+                    sentByTeacherId = sentByTeacherId,
+                    arrived = arrived,
+                    confirmDuplicateDay = confirmDuplicateDay,
                 ),
             )
         }
@@ -1070,6 +1123,9 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         tagId: String? = null,
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
+        sentByTeacherId: Int? = null,
+        arrived: Boolean? = null,
+        confirmDuplicateDay: Boolean? = null,
         idempotencyKey: String? = null,
     ) {
         val body = jsonBody {
@@ -1083,6 +1139,11 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                 put("retroactiveDate", retroactiveDate)
                 put("retroactivePeriod", retroactivePeriod)
             }
+            sentByTeacherId?.let { put("sentByTeacherId", it) }
+            arrived?.let { put("arrived", it) }
+            if (confirmDuplicateDay == true) {
+                put("confirmDuplicateDay", true)
+            }
         }
         performNoContent("/timeouts", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
@@ -1092,20 +1153,35 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         classId: Int,
         note: String?,
         tagId: String? = null,
+        sentByTeacherId: Int? = null,
+        arrived: Boolean? = null,
         pupilName: String? = null,
         className: String? = null,
+        enqueueOffline: Boolean = true,
     ) {
         if (isDemoMode.value) {
             demoService.sendToTimeout(
-                pupilId, classId, "cooldown",
-                note?.trim() ?: "",
-                tagId,
+                pupilId = pupilId,
+                classId = classId,
+                kind = "cooldown",
+                taskAssignment = note?.trim() ?: "",
+                tagId = tagId,
+                sentByTeacherId = sentByTeacherId,
+                arrived = arrived,
             )
             return
         }
         try {
-            sendToCooldownRequest(pupilId, classId, note, tagId)
+            sendToCooldownRequest(
+                pupilId = pupilId,
+                classId = classId,
+                note = note,
+                tagId = tagId,
+                sentByTeacherId = sentByTeacherId,
+                arrived = arrived,
+            )
         } catch (e: ApiException.NetworkError) {
+            if (!enqueueOffline) throw e
             val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
             outbox.enqueue(
                 kind = OutboxMutationKind.Cooldown,
@@ -1120,6 +1196,8 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                     classId = classId,
                     note = trimmedNote,
                     tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
+                    sentByTeacherId = sentByTeacherId,
+                    arrived = arrived,
                 ),
             )
         }
@@ -1130,6 +1208,8 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         classId: Int,
         note: String?,
         tagId: String? = null,
+        sentByTeacherId: Int? = null,
+        arrived: Boolean? = null,
         idempotencyKey: String? = null,
     ) {
         val body = jsonBody {
@@ -1138,6 +1218,8 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             put("kind", "cooldown")
             note?.trim()?.takeIf { it.isNotEmpty() }?.let { put("taskAssignment", it) }
             tagId?.trim()?.takeIf { it.isNotEmpty() }?.let { put("tagId", it) }
+            sentByTeacherId?.let { put("sentByTeacherId", it) }
+            arrived?.let { put("arrived", it) }
         }
         performNoContent("/timeouts", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
@@ -1447,12 +1529,24 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                 idempotencyKey = entry.id,
             )
             is OutboxPayload.SendToTimeout -> sendToTimeoutRequest(
-                payload.pupilId, payload.classId, payload.taskAssignment, payload.tagId,
-                payload.retroactiveDate, payload.retroactivePeriod,
+                pupilId = payload.pupilId,
+                classId = payload.classId,
+                taskAssignment = payload.taskAssignment,
+                tagId = payload.tagId,
+                retroactiveDate = payload.retroactiveDate,
+                retroactivePeriod = payload.retroactivePeriod,
+                sentByTeacherId = payload.sentByTeacherId,
+                arrived = payload.arrived,
+                confirmDuplicateDay = payload.confirmDuplicateDay,
                 idempotencyKey = entry.id,
             )
             is OutboxPayload.SendToCooldown -> sendToCooldownRequest(
-                payload.pupilId, payload.classId, payload.note, payload.tagId,
+                pupilId = payload.pupilId,
+                classId = payload.classId,
+                note = payload.note,
+                tagId = payload.tagId,
+                sentByTeacherId = payload.sentByTeacherId,
+                arrived = payload.arrived,
                 idempotencyKey = entry.id,
             )
             is OutboxPayload.ResolveTimeout -> sendResolveTimeoutRequest(
