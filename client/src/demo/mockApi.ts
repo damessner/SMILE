@@ -698,6 +698,33 @@ const FIXTURES: Record<string, unknown> = {
   voteAllConference: { ok: true },
   getConferenceSummary: { pupils: [], decisions: {} },
   addPupil: { id: 999 },
+  bulkAddPupils: (classId: number, fullNames: string[], skipDuplicates = true) => {
+    const classPupils = classId === 3 ? PUPILS_3A : classId === 1 ? PUPILS_1A : [];
+    const seen = new Set(
+      classPupils.map((p) => p.fullName.trim().toLocaleLowerCase('de-AT')),
+    );
+    const created: Array<{ id: number; classId: number; fullName: string; isArchived: boolean }> = [];
+    const skippedNames: string[] = [];
+    let nextId = 900 + classPupils.length;
+    for (const raw of fullNames) {
+      const fullName = raw.trim();
+      if (!fullName) continue;
+      const key = fullName.toLocaleLowerCase('de-AT');
+      if (skipDuplicates && seen.has(key)) {
+        skippedNames.push(fullName);
+        continue;
+      }
+      seen.add(key);
+      nextId += 1;
+      created.push({ id: nextId, classId, fullName, isArchived: false });
+    }
+    return {
+      pupils: created,
+      createdCount: created.length,
+      skippedCount: skippedNames.length,
+      skippedNames,
+    };
+  },
   updatePupil: { ok: true },
   archivePupil: { ok: true },
   updateCardNote: { ok: true },
@@ -795,6 +822,7 @@ export const getAllClasses = stub('getAllClasses');
 export const getClassPupils = stub('getClassPupils');
 export const getClassRubric = stub('getClassRubric');
 export const addPupil = stub('addPupil');
+export const bulkAddPupils = stub('bulkAddPupils');
 export const updatePupil = stub('updatePupil');
 export const archivePupil = stub('archivePupil');
 export const issueCard = stub('issueCard');
