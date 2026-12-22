@@ -50,6 +50,15 @@ export {
   type StatusBannerLiveMode,
 } from './StatusBanner';
 export {
+  UnsavedDraftBanner,
+  type UnsavedDraftBannerProps,
+} from './UnsavedDraftBanner';
+export {
+  useDirtyDismissGuard,
+  type DirtyDismissGuardOptions,
+  type DirtyDismissGuardResult,
+} from './useDirtyDismissGuard';
+export {
   StatusIndicator,
   type StatusIndicatorProps,
   type StatusIndicatorTone,

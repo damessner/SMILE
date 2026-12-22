@@ -2810,6 +2810,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       expect(greenTextarea).toHaveValue('a'.repeat(20));
 
       fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Entwurf verwerfen' }));
 
       // Reopening for another pupil resets the draft cleanly
       fireEvent.click(screen.getByRole('button', { name: /^Grün für Ben Beispiel/ }));
@@ -2835,6 +2836,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       expect(redTextarea).toHaveValue('b'.repeat(20));
 
       fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Entwurf verwerfen' }));
 
       // 3. Time-Out modal
       fireEvent.click(

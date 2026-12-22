@@ -7,7 +7,7 @@ import {
   Snowflake,
   X,
 } from 'lucide-react';
-import { Button, Dialog, FormField } from '../ui';
+import { Button, Dialog, FormField, UnsavedDraftBanner, useDirtyDismissGuard } from '../ui';
 import { BehaviorTagPicker } from '../BehaviorTagPicker';
 import type { BehaviorTag } from '../../types';
 
@@ -195,12 +195,41 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
     setTimeoutRetroDate(localDateKey());
     setTimeoutRetroPeriod(timeoutTarget.defaultRetroPeriod ?? 1);
   }, [timeoutTarget]);
+
+  const cardDismissGuard = useDirtyDismissGuard({
+    isDirty: cardNote.trim().length > 0,
+    onClose: onCloseCardModal,
+    disabled: submittingCard,
+    resetKey: activeCardModal,
+  });
+
+  const redCardDismissGuard = useDirtyDismissGuard({
+    isDirty: redCardNote.trim().length > 0,
+    onClose: onCloseRedCard,
+    disabled: submittingRedCard,
+    resetKey: redCardTarget,
+  });
+
+  const timeoutDismissGuard = useDirtyDismissGuard({
+    isDirty: timeoutTask.trim().length > 0,
+    onClose: onCloseTimeout,
+    disabled: submittingTimeout,
+    resetKey: timeoutTarget,
+  });
+
+  const releaseDismissGuard = useDirtyDismissGuard({
+    isDirty: releaseNote.trim().length > 0,
+    onClose: () => onCloseRelease?.(),
+    disabled: submittingRelease,
+    resetKey: releaseTarget,
+  });
+
   return (
     <>
       {/* Modal: Standard Card Issue with Note (Green or Yellow) */}
       {activeCardModal && (
         <Dialog
-          onClose={onCloseCardModal}
+          onClose={cardDismissGuard.requestClose}
           labelledBy="schulalltag-card-modal-title"
           align="sheet"
           panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
@@ -217,8 +246,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <button
               type="button"
               aria-label="Schließen"
-              onClick={onCloseCardModal}
-              className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
+              disabled={submittingCard}
+              onClick={cardDismissGuard.requestClose}
+              className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
             >
               <X className="w-4 h-4" />
             </button>
@@ -305,10 +335,21 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             outsideActiveLesson={cardOutsideLesson}
           />
 
+          {cardDismissGuard.confirmingDiscard && (
+            <UnsavedDraftBanner
+              onCancel={cardDismissGuard.cancelDiscard}
+              onDiscard={cardDismissGuard.confirmDiscard}
+              disabled={submittingCard}
+              className="mb-4"
+            />
+          )}
+
           <div className="flex flex-wrap items-center justify-end gap-2">
             <button
-              onClick={onCloseCardModal}
-              className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
+              type="button"
+              disabled={submittingCard}
+              onClick={cardDismissGuard.requestClose}
+              className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
             >
               Abbrechen
             </button>
@@ -340,7 +381,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
       {/* Two-Step Security Modal: ROTE KARTE (Instant Rank Loss) */}
       {redCardTarget && (
         <Dialog
-          onClose={onCloseRedCard}
+          onClose={redCardDismissGuard.requestClose}
           labelledBy="schulalltag-redcard-modal-title"
           align="sheet"
           panelClassName="bg-surface-1 border-2 border-rose-500/60 rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
@@ -358,8 +399,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
             <button
               type="button"
               aria-label="Schließen"
-              onClick={onCloseRedCard}
-              className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
+              disabled={submittingRedCard}
+              onClick={redCardDismissGuard.requestClose}
+              className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
             >
               <X className="w-4 h-4" />
             </button>
@@ -404,10 +446,20 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 Im nächsten Schritt müssen Sie zwingend beschreiben, was genau vorgefallen ist, bevor die Rote Karte im System gespeichert wird.
               </p>
 
+              {redCardDismissGuard.confirmingDiscard && (
+                <UnsavedDraftBanner
+                  onCancel={redCardDismissGuard.cancelDiscard}
+                  onDiscard={redCardDismissGuard.confirmDiscard}
+                  disabled={submittingRedCard}
+                />
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
-                  onClick={onCloseRedCard}
-                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
+                  type="button"
+                  disabled={submittingRedCard}
+                  onClick={redCardDismissGuard.requestClose}
+                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
                 >
                   Abbrechen
                 </button>
@@ -479,18 +531,30 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 outsideActiveLesson={redCardOutsideLesson}
               />
 
+              {redCardDismissGuard.confirmingDiscard && (
+                <UnsavedDraftBanner
+                  onCancel={redCardDismissGuard.cancelDiscard}
+                  onDiscard={redCardDismissGuard.confirmDiscard}
+                  disabled={submittingRedCard}
+                />
+              )}
+
               <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
                 <button
+                  type="button"
+                  disabled={submittingRedCard}
                   onClick={() => setRedCardStep(1)}
-                  className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
+                  className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
                 >
                   Zurück
                 </button>
 
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={onCloseRedCard}
-                    className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted text-sm font-bold transition"
+                    type="button"
+                    disabled={submittingRedCard}
+                    onClick={redCardDismissGuard.requestClose}
+                    className="px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted text-sm font-bold transition disabled:opacity-40"
                   >
                     Abbrechen
                   </button>
@@ -523,7 +587,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
         const isCooldown = timeoutTarget.kind === 'cooldown';
         return (
           <Dialog
-            onClose={onCloseTimeout}
+            onClose={timeoutDismissGuard.requestClose}
             labelledBy="schulalltag-timeout-modal-title"
             align="sheet"
             panelClassName={`bg-surface-1 border-2 ${isCooldown ? 'border-sky-500/60' : 'border-amber-500/60'} rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg`}
@@ -544,8 +608,9 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               <button
                 type="button"
                 aria-label="Schließen"
-                onClick={onCloseTimeout}
-                className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition"
+                disabled={submittingTimeout}
+                onClick={timeoutDismissGuard.requestClose}
+                className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -666,10 +731,20 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 />
               </FormField>
 
+              {timeoutDismissGuard.confirmingDiscard && (
+                <UnsavedDraftBanner
+                  onCancel={timeoutDismissGuard.cancelDiscard}
+                  onDiscard={timeoutDismissGuard.confirmDiscard}
+                  disabled={submittingTimeout}
+                />
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
                 <button
-                  onClick={onCloseTimeout}
-                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition"
+                  type="button"
+                  disabled={submittingTimeout}
+                  onClick={timeoutDismissGuard.requestClose}
+                  className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
                 >
                   Abbrechen
                 </button>
@@ -713,9 +788,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
         const isCooldown = releaseTarget.kind === 'cooldown';
         return (
           <Dialog
-            onClose={() => {
-              if (!submittingRelease) onCloseRelease();
-            }}
+            onClose={releaseDismissGuard.requestClose}
             labelledBy="schulalltag-release-modal-title"
             align="sheet"
             panelClassName="bg-surface-1 border border-hairline rounded-3xl w-full max-w-lg p-4 sm:p-6 shadow-lg"
@@ -728,7 +801,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 type="button"
                 aria-label="Schließen"
                 disabled={submittingRelease}
-                onClick={onCloseRelease}
+                onClick={releaseDismissGuard.requestClose}
                 className="p-1.5 text-on-surface-muted hover:text-on-surface rounded-xl bg-surface-2 transition disabled:opacity-40"
               >
                 <X className="w-4 h-4" />
@@ -771,11 +844,19 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 </div>
               </div>
 
+              {releaseDismissGuard.confirmingDiscard && (
+                <UnsavedDraftBanner
+                  onCancel={releaseDismissGuard.cancelDiscard}
+                  onDiscard={releaseDismissGuard.confirmDiscard}
+                  disabled={submittingRelease}
+                />
+              )}
+
               <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   disabled={submittingRelease}
-                  onClick={onCloseRelease}
+                  onClick={releaseDismissGuard.requestClose}
                   className="px-4 py-2.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant text-sm font-bold transition disabled:opacity-40"
                 >
                   Abbrechen

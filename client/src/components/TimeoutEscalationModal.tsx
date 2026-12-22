@@ -19,7 +19,15 @@ import {
   type EscalationContactChannel,
   type EscalationStatus,
 } from '../services/api';
-import { Dialog, IconButton, SegmentedTabs, StatusBanner, TabPanel } from './ui';
+import {
+  Dialog,
+  IconButton,
+  SegmentedTabs,
+  StatusBanner,
+  TabPanel,
+  UnsavedDraftBanner,
+  useDirtyDismissGuard,
+} from './ui';
 
 export interface TimeoutHistoryRow {
   id: string;
@@ -319,6 +327,12 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
+
+  const dismissGuard = useDirtyDismissGuard({
+    isDirty: Object.keys(dirtyKeys).length > 0,
+    onClose,
+    disabled: submittingKey !== null,
+  });
 
   const hasLoadedRef = useRef(false);
   const dirtyKeysRef = useRef<Record<string, boolean>>({});
@@ -1078,7 +1092,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   return (
     <Dialog
-      onClose={onClose}
+      onClose={dismissGuard.requestClose}
       labelledBy="timeout-escalation-modal-title"
       panelClassName="bg-surface-1 border border-hairline rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"
     >
@@ -1103,7 +1117,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
           <IconButton
             label="Schließen"
             variant="secondary"
-            onClick={onClose}
+            disabled={submittingKey !== null}
+            onClick={dismissGuard.requestClose}
             className="min-h-11 min-w-11 text-on-surface-muted hover:text-on-surface bg-surface-2 hover:bg-surface-3 border-transparent"
           >
             <X className="w-5 h-5" />
@@ -1239,6 +1254,17 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         )}
       </TabPanel>
 
+      {dismissGuard.confirmingDiscard && (
+        <div className="shrink-0 border-t border-hairline bg-surface-1 px-6 py-3">
+          <UnsavedDraftBanner
+            title="Ungespeicherte Änderungen verwerfen?"
+            onCancel={dismissGuard.cancelDiscard}
+            onDiscard={dismissGuard.confirmDiscard}
+            disabled={submittingKey !== null}
+          />
+        </div>
+      )}
+
       {/* Footer */}
       <div className="px-6 py-3.5 border-t border-hairline bg-surface-1 flex items-center justify-between gap-4 shrink-0">
         <span className="text-2xs text-on-surface-muted hidden sm:inline">
@@ -1246,8 +1272,9 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         </span>
         <button
           type="button"
-          onClick={onClose}
-          className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface hover:bg-surface-2 text-sm font-medium transition ml-auto"
+          disabled={submittingKey !== null}
+          onClick={dismissGuard.requestClose}
+          className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface hover:bg-surface-2 text-sm font-medium transition ml-auto disabled:opacity-50"
         >
           Schließen
         </button>
