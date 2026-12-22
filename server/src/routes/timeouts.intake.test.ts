@@ -118,6 +118,7 @@ vi.mock('../lib/webuntis/actor-sync.js', () => ({
 }));
 
 let app: FastifyInstance | null = null;
+let configModule: typeof import('../config.js') | null = null;
 let currentUser: {
   id: string;
   username: string;
@@ -135,6 +136,7 @@ beforeAll(async () => {
   const saved = { ...process.env };
   Object.assign(process.env, TEST_ENV);
 
+  configModule = await import('../config.js');
   const { timeoutRoutes } = await import('./timeouts.js');
   const Fastify = (await import('fastify')).default;
   app = Fastify();
@@ -156,6 +158,9 @@ afterAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  if (configModule) {
+    (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = false;
+  }
   mocks.selectQueue.length = 0;
   mocks.insertRows.length = 0;
   mocks.onLwDuty = false;
@@ -378,5 +383,85 @@ describe('Lernwerkstatt intake & same-day duplicate checks', () => {
       },
     });
     expect(confirmedRes.statusCode).toBe(201);
+  });
+});
+
+describe('Default config (BEHAVIOUR_SCHOOL_WIDE=true) authorization boundaries', () => {
+  beforeEach(() => {
+    (configModule!.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = true;
+    mocks.onLwDuty = false;
+    mocks.isSchoolLeader = false;
+    mocks.canActOnTimeout = false;
+    mocks.classAccess = { exists: true, canRecord: false };
+    currentUser = {
+      id: 'u-teacher-42',
+      username: 'teacher42',
+      role: 'teacher',
+      teacherId: 42,
+    };
+  });
+
+  it('GET /api/timeouts/intake-context returns 403 for an ordinary teacher not on LW duty', async () => {
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/intake-context' });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('GET /api/timeouts/day-incidents returns 403 for an unassigned class', async () => {
+    const res = await app!.inject({
+      method: 'GET',
+      url: '/api/timeouts/day-incidents?pupilId=101&date=2026-12-21',
+    });
+    expect(res.statusCode).toBe(403);
+  });
+
+  it('POST /api/timeouts returns 403 when an ordinary teacher overrides sentByTeacherId', async () => {
+    const res = await app!.inject({
+      method: 'POST',
+      url: '/api/timeouts',
+      payload: {
+        pupilId: 101,
+        classId: 3,
+        kind: 'timeout',
+        taskAssignment: 'security-audit-marker',
+        sentByTeacherId: 77,
+      },
+    });
+    expect(res.statusCode).toBe(403);
+    expect(mocks.insertRows).toHaveLength(0);
+    expect(mocks.loadWebUntisSenderSyncConfig).not.toHaveBeenCalled();
+    expect(mocks.queueWebUntisClassregEvent).not.toHaveBeenCalled();
+  });
+
+  it('POST /api/timeouts still allows self-attributed cross-class timeout creation', async () => {
+    mocks.selectQueue.push([{ count: 1 }]);
+    const res = await app!.inject({
+      method: 'POST',
+      url: '/api/timeouts',
+      payload: {
+        pupilId: 101,
+        classId: 3,
+        kind: 'timeout',
+        taskAssignment: 'Pausenaufsicht-Vorfall',
+      },
+    });
+    expect(res.statusCode).toBe(201);
+    const incidentInsert = mocks.insertRows[0]!;
+    expect(incidentInsert.sentByTeacherId).toBe(42);
+  });
+
+  it('GET /api/timeouts/intake-context still returns canSelectSender=false in viewAs mode', async () => {
+    mocks.isSchoolLeader = true;
+    currentUser = {
+      id: 'u-slc',
+      username: 'slc',
+      role: 'head_teacher',
+      teacherId: 42,
+      viewAs: true,
+    };
+    mocks.selectQueue.push([], [], []);
+
+    const res = await app!.inject({ method: 'GET', url: '/api/timeouts/intake-context' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().canSelectSender).toBe(false);
   });
 });
