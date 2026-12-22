@@ -167,7 +167,12 @@ fun MainScreen(api: ApiClient, user: User) {
     val sessionKey = buildSessionKey(user, api.baseURL)
     val schulalltagViewModel: SchulalltagViewModel = viewModel(
         key = "schulalltag:$sessionKey",
-        factory = remember(api) { SchulalltagViewModel.factory(api) },
+        factory = remember(api, context) {
+            SchulalltagViewModel.factory(
+                api = api,
+                sortPreferences = SharedPreferencesPupilSortPreferences(context.applicationContext),
+            )
+        },
     )
     val lernwerkstattViewModel: LernwerkstattViewModel = viewModel(
         key = "lernwerkstatt:$sessionKey",

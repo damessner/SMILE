@@ -104,7 +104,9 @@ data class SchulalltagUiState(
     val pupilRowSummaries: Map<Int, PupilRowSummary> = emptyMap(),
     val timetable: TimetableResponse? = null,
     val searchQuery: String = "",
+    val selectedFilter: SchulalltagPupilFilter = SchulalltagPupilFilter.All,
     val selectedRankFilter: AssessmentRank? = null,
+    val sortMode: PupilSortMode = PupilSortMode.Name,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
     val hasLoadedInitialData: Boolean = false,
@@ -112,9 +114,12 @@ data class SchulalltagUiState(
 
 class SchulalltagViewModel(
     private val api: SmileApi,
+    private val sortPreferences: PupilSortPreferences = InMemoryPupilSortPreferences(),
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SchulalltagUiState())
+    private val _uiState = MutableStateFlow(
+        SchulalltagUiState(sortMode = sortPreferences.loadSortMode()),
+    )
     val uiState: StateFlow<SchulalltagUiState> = _uiState.asStateFlow()
 
     private val _activeTimeoutCountUpdates = MutableSharedFlow<Int>(extraBufferCapacity = 1)
@@ -330,6 +335,9 @@ class SchulalltagViewModel(
         _uiState.update {
             it.copy(
                 selectedClassId = classId,
+                searchQuery = "",
+                selectedFilter = SchulalltagPupilFilter.All,
+                selectedRankFilter = null,
                 absences = emptyList(),
                 absencesStatus = ClassAbsencesStatus.Loading,
             )
@@ -341,14 +349,46 @@ class SchulalltagViewModel(
         _uiState.update { it.copy(searchQuery = query) }
     }
 
+    fun selectFilter(filter: SchulalltagPupilFilter) {
+        _uiState.update { state ->
+            val nextFilter = if (filter == SchulalltagPupilFilter.All || state.selectedFilter == filter) {
+                SchulalltagPupilFilter.All
+            } else {
+                filter
+            }
+            state.copy(
+                selectedFilter = nextFilter,
+                selectedRankFilter = nextFilter.assessmentRank,
+            )
+        }
+    }
+
+    fun selectSortMode(mode: PupilSortMode) {
+        sortPreferences.saveSortMode(mode)
+        _uiState.update { it.copy(sortMode = mode) }
+    }
+
+    fun resetFilters() {
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                selectedFilter = SchulalltagPupilFilter.All,
+                selectedRankFilter = null,
+            )
+        }
+    }
+
     fun clearRankFilter() {
-        _uiState.update { it.copy(selectedRankFilter = null) }
+        _uiState.update {
+            it.copy(
+                selectedFilter = SchulalltagPupilFilter.All,
+                selectedRankFilter = null,
+            )
+        }
     }
 
     fun toggleRankFilter(rank: AssessmentRank) {
-        _uiState.update { state ->
-            state.copy(selectedRankFilter = if (state.selectedRankFilter == rank) null else rank)
-        }
+        selectFilter(SchulalltagPupilFilter.fromRank(rank))
     }
 
     private suspend inline fun <T> runOptional(block: () -> T): T? =
@@ -412,10 +452,13 @@ class SchulalltagViewModel(
     )
 
     companion object {
-        fun factory(api: SmileApi): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+        fun factory(
+            api: SmileApi,
+            sortPreferences: PupilSortPreferences = InMemoryPupilSortPreferences(),
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T {
-                return SchulalltagViewModel(api) as T
+                return SchulalltagViewModel(api, sortPreferences) as T
             }
         }
     }

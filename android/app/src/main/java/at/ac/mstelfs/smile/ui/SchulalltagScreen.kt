@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -71,8 +73,12 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.AbsenceEvaluator
@@ -210,7 +216,8 @@ fun SchulalltagScreen(
     val behaviorTags = uiState.behaviorTags
     val timetable = uiState.timetable
     val searchQuery = uiState.searchQuery
-    val selectedRankFilter = uiState.selectedRankFilter
+    val selectedFilter = uiState.selectedFilter
+    val sortMode = uiState.sortMode
     val isLoading = uiState.isLoading
     var isRefreshing by remember { mutableStateOf(false) }
     var bulkErrorMessage by remember { mutableStateOf<String?>(null) }
@@ -266,10 +273,37 @@ fun SchulalltagScreen(
         AbsenceEvaluator.buildActiveAbsenceMap(uiState.absences, LocalDateTime.now())
     }
 
-    val baseFilteredPupils = pupils.filter { p ->
-        val matchesSearch = searchQuery.isEmpty() || p.fullName.contains(searchQuery, ignoreCase = true)
-        val matchesRank = selectedRankFilter == null || p.effectiveRank(displayedSubjectCode) == selectedRankFilter
-        matchesSearch && matchesRank
+    val filterCounts = remember(pupils, uiState.pupilRowSummaries, displayedSubjectCode) {
+        computePupilFilterCounts(
+            pupils = pupils,
+            rowSummaries = uiState.pupilRowSummaries,
+            subjectCode = displayedSubjectCode,
+        )
+    }
+
+    val hasActiveFilters = searchQuery.isNotBlank() || selectedFilter != SchulalltagPupilFilter.All || hideAbsent
+
+    fun resetAllFilters() {
+        viewModel.resetFilters()
+        hideAbsent = false
+    }
+
+    val baseFilteredPupils = remember(
+        pupils,
+        uiState.pupilRowSummaries,
+        displayedSubjectCode,
+        searchQuery,
+        selectedFilter,
+        sortMode,
+    ) {
+        filterAndSortPupils(
+            pupils = pupils,
+            rowSummaries = uiState.pupilRowSummaries,
+            subjectCode = displayedSubjectCode,
+            searchQuery = searchQuery,
+            filter = selectedFilter,
+            sortMode = sortMode,
+        )
     }
 
     val absentPupilCount = baseFilteredPupils.count { it.id in activeAbsenceByPupilId }
@@ -373,31 +407,43 @@ fun SchulalltagScreen(
                     }
                 }
 
+                // Primary control row: Class selector, Sort menu, Auswahl toggle
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Row(
-                        modifier = Modifier
-                            .weight(1f)
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         var classMenuExpanded by remember { mutableStateOf(false) }
                         Box {
-                            Row(
+                            Box(
                                 modifier = Modifier
-                                    .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
-                                    .clickable { classMenuExpanded = true }
-                                    .padding(horizontal = 12.dp, vertical = 7.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    .heightIn(min = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable { classMenuExpanded = true },
+                                contentAlignment = Alignment.Center,
                             ) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Klasse ${currentClass?.name ?: "–"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Row(
+                                    modifier = Modifier
+                                        .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                    Text(
+                                        "Klasse ${currentClass?.name ?: "–"}",
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 14.sp,
+                                        maxLines = 1,
+                                    )
+                                    Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                }
                             }
                             DropdownMenu(expanded = classMenuExpanded, onDismissRequest = { classMenuExpanded = false }) {
                                 classes.forEach { cls ->
@@ -420,46 +466,80 @@ fun SchulalltagScreen(
                             }
                         }
 
-                        RankChip(title = "Alle", rank = null, selected = selectedRankFilter, onClick = {
-                            Haptics.run { view.impact() }
-                            viewModel.clearRankFilter()
-                        })
-                        RankChip("Meister", AssessmentRank.Meister, selectedRankFilter) {
-                            Haptics.run { view.impact() }
-                            viewModel.toggleRankFilter(AssessmentRank.Meister)
-                        }
-                        RankChip("Geselle", AssessmentRank.Geselle, selectedRankFilter) {
-                            Haptics.run { view.impact() }
-                            viewModel.toggleRankFilter(AssessmentRank.Geselle)
-                        }
-                        RankChip("Lehrling", AssessmentRank.Lehrling, selectedRankFilter) {
-                            Haptics.run { view.impact() }
-                            viewModel.toggleRankFilter(AssessmentRank.Lehrling)
-                        }
-                        if (absentPupilCount > 0) {
-                            HideAbsentChip(
-                                absentCount = absentPupilCount,
-                                hideAbsent = hideAbsent,
-                                onClick = {
-                                    Haptics.run { view.impact() }
-                                    hideAbsent = !hideAbsent
-                                },
-                            )
-                        } else if (
-                            uiState.absencesStatus == ClassAbsencesStatus.Disconnected ||
-                            uiState.absencesStatus == ClassAbsencesStatus.Unavailable
-                        ) {
-                            AbsencesUnavailableChip()
+                        var sortMenuExpanded by remember { mutableStateOf(false) }
+                        Box(modifier = Modifier.weight(1f, fill = false)) {
+                            Box(
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        Haptics.run { view.impact() }
+                                        sortMenuExpanded = true
+                                    },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .background(Color.White.copy(alpha = 0.08f), CircleShape)
+                                        .border(1.dp, Color(0xFF4D8EFF).copy(alpha = 0.5f), CircleShape)
+                                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Default.SwapVert,
+                                        contentDescription = "Sortierung wählen",
+                                        tint = Color(0xFFADC6FF),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        sortMode.shortLabel,
+                                        color = Color(0xFFADC6FF),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            DropdownMenu(expanded = sortMenuExpanded, onDismissRequest = { sortMenuExpanded = false }) {
+                                PupilSortMode.entries.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    mode.label,
+                                                    fontWeight = if (mode == sortMode) FontWeight.Bold else FontWeight.Normal,
+                                                    modifier = Modifier.weight(1f, fill = false),
+                                                )
+                                                if (mode == sortMode) {
+                                                    Icon(
+                                                        Icons.Default.Check,
+                                                        contentDescription = "Ausgewählt",
+                                                        modifier = Modifier.size(16.dp),
+                                                    )
+                                                }
+                                            }
+                                        },
+                                        onClick = {
+                                            sortMenuExpanded = false
+                                            Haptics.run { view.impact() }
+                                            viewModel.selectSortMode(mode)
+                                        },
+                                    )
+                                }
+                            }
                         }
                     }
 
                     if (!isReadOnly && pupils.isNotEmpty()) {
                         Box(
                             modifier = Modifier
+                                .heightIn(min = 48.dp)
                                 .clip(CircleShape)
-                                .background(
-                                    if (isSelectionMode) Color(0xFF4D8EFF) else Color.White.copy(alpha = 0.12f),
-                                )
                                 .clickable {
                                     Haptics.run { view.impact() }
                                     if (isSelectionMode) {
@@ -468,16 +548,61 @@ fun SchulalltagScreen(
                                         isSelectionMode = true
                                         selectedPupilIds = emptySet()
                                     }
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
+                                },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(
-                                if (isSelectionMode) "Fertig" else "Auswahl",
-                                color = if (isSelectionMode) Color(0xFF001A42) else Color.White,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .background(
+                                        if (isSelectionMode) Color(0xFF4D8EFF) else Color.White.copy(alpha = 0.12f),
+                                        CircleShape,
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Text(
+                                    if (isSelectionMode) "Fertig" else "Auswahl",
+                                    color = if (isSelectionMode) Color(0xFF001A42) else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                            }
                         }
+                    }
+                }
+
+                // Counted status & rank filter chip strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SchulalltagPupilFilter.entries.forEach { filter ->
+                        CountedFilterChip(
+                            filter = filter,
+                            count = filterCounts.countFor(filter),
+                            isSelected = selectedFilter == filter,
+                            onClick = {
+                                Haptics.run { view.impact() }
+                                viewModel.selectFilter(filter)
+                            },
+                        )
+                    }
+                    if (absentPupilCount > 0) {
+                        HideAbsentChip(
+                            absentCount = absentPupilCount,
+                            hideAbsent = hideAbsent,
+                            onClick = {
+                                Haptics.run { view.impact() }
+                                hideAbsent = !hideAbsent
+                            },
+                        )
+                    } else if (
+                        uiState.absencesStatus == ClassAbsencesStatus.Disconnected ||
+                        uiState.absencesStatus == ClassAbsencesStatus.Unavailable
+                    ) {
+                        AbsencesUnavailableChip()
                     }
                 }
 
@@ -523,10 +648,33 @@ fun SchulalltagScreen(
                     }
                 } else if (filteredPupils.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp),
+                    ) {
                         Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
                         Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        Text(
+                            if (hasActiveFilters) {
+                                "Keine Treffer für die aktuellen Filter oder die Suche."
+                            } else {
+                                "In dieser Klasse sind aktuell keine Schüler*innen vorhanden."
+                            },
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 12.sp,
+                        )
+                        if (hasActiveFilters) {
+                            Button(
+                                onClick = {
+                                    Haptics.run { view.impact() }
+                                    resetAllFilters()
+                                },
+                                modifier = Modifier.heightIn(min = 48.dp),
+                            ) {
+                                Text("Filter zurücksetzen", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            }
+                        }
                     }
                 }
             } else {
@@ -577,6 +725,19 @@ fun SchulalltagScreen(
                                             wholeClassSelectionActive = true
                                         }
                                     },
+                                )
+                            } else if (hasActiveFilters) {
+                                Text(
+                                    "Filter zurücksetzen",
+                                    color = Color(0xFFADC6FF),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clickable {
+                                            Haptics.run { view.impact() }
+                                            resetAllFilters()
+                                        }
+                                        .padding(vertical = 4.dp),
                                 )
                             } else {
                                 Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
@@ -779,29 +940,82 @@ fun SchulalltagScreen(
     }
 }
 
+private fun filterDotColor(filter: SchulalltagPupilFilter): Color? = when (filter) {
+    SchulalltagPupilFilter.All -> null
+    SchulalltagPupilFilter.Flagged -> Color(0xFFFFB95F) // Amber
+    SchulalltagPupilFilter.Lernwerkstatt -> Color(0xFFFF6B6B) // Red
+    SchulalltagPupilFilter.Meister -> rankColor(AssessmentRank.Meister)
+    SchulalltagPupilFilter.Geselle -> rankColor(AssessmentRank.Geselle)
+    SchulalltagPupilFilter.Lehrling -> rankColor(AssessmentRank.Lehrling)
+}
+
 @Composable
-private fun RankChip(
-    title: String,
-    rank: AssessmentRank?,
-    selected: AssessmentRank?,
+private fun CountedFilterChip(
+    filter: SchulalltagPupilFilter,
+    count: Int,
+    isSelected: Boolean,
     onClick: () -> Unit,
 ) {
-    val isSelected = selected == rank
-    Row(
+    val dotColor = filterDotColor(filter)
+    val accent = dotColor ?: Color.White
+    val fillColor = when {
+        !isSelected -> Color.White.copy(alpha = 0.06f)
+        filter == SchulalltagPupilFilter.All -> Color.White.copy(alpha = 0.18f)
+        else -> accent.copy(alpha = 0.22f)
+    }
+    val borderColor = when {
+        !isSelected -> Color.White.copy(alpha = 0.14f)
+        filter == SchulalltagPupilFilter.All -> Color.White.copy(alpha = 0.35f)
+        else -> accent
+    }
+    val labelColor = when {
+        !isSelected -> Color.White.copy(alpha = 0.72f)
+        filter == SchulalltagPupilFilter.All -> Color.White
+        else -> accent
+    }
+    val countColor = when {
+        !isSelected -> Color.White
+        filter == SchulalltagPupilFilter.All -> Color.White
+        else -> accent
+    }
+
+    Box(
         modifier = Modifier
-            .background(
-                if (isSelected) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
-                CircleShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .heightIn(min = 48.dp)
+            .clip(CircleShape)
+            .semantics { selected = isSelected }
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        if (rank != null) {
-            Box(modifier = Modifier.size(7.dp).background(rankColor(rank), CircleShape))
+        Row(
+            modifier = Modifier
+                .background(fillColor, CircleShape)
+                .border(1.dp, borderColor, CircleShape)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (dotColor != null) {
+                Box(modifier = Modifier.size(7.dp).background(dotColor, CircleShape))
+            }
+            Text(
+                filter.label,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = labelColor,
+                maxLines = 1,
+            )
+            Text(
+                count.toString(),
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = countColor,
+                    fontFeatureSettings = "tnum",
+                ),
+                maxLines = 1,
+            )
         }
-        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f))
     }
 }
 
@@ -811,35 +1025,44 @@ private fun HideAbsentChip(
     hideAbsent: Boolean,
     onClick: () -> Unit,
 ) {
-    Row(
+    Box(
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(CircleShape)
-            .background(
-                if (hideAbsent) Color.White.copy(alpha = 0.18f) else Color.Transparent,
-                CircleShape,
-            )
-            .border(
-                width = 1.dp,
-                color = if (hideAbsent) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.22f),
-                shape = CircleShape,
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            Icons.Default.EventBusy,
-            contentDescription = null,
-            tint = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.7f),
-            modifier = Modifier.size(14.dp),
-        )
-        Text(
-            "$absentCount abwesend · ${if (hideAbsent) "Anzeigen" else "Ausblenden"}",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.78f),
-        )
+        Row(
+            modifier = Modifier
+                .background(
+                    if (hideAbsent) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                    CircleShape,
+                )
+                .border(
+                    width = 1.dp,
+                    color = if (hideAbsent) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.22f),
+                    shape = CircleShape,
+                )
+                .padding(horizontal = 11.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Icon(
+                Icons.Default.EventBusy,
+                contentDescription = null,
+                tint = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.7f),
+                modifier = Modifier.size(14.dp),
+            )
+            Text(
+                "$absentCount abwesend · ${if (hideAbsent) "Anzeigen" else "Ausblenden"}",
+                style = TextStyle(
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.78f),
+                    fontFeatureSettings = "tnum",
+                ),
+            )
+        }
     }
 }
 
