@@ -12,7 +12,7 @@ import {
   GraduationCap,
   KeyRound,
   RotateCcw,
-  Bell,
+  Mail,
   BookOpen,
   ChevronDown,
   RefreshCw,
@@ -96,6 +96,8 @@ export function AppHeader({
     setWebUntisConnectOpen,
   } = modals;
   const showWebUntisMenuItem = currentUser.role !== 'pupil' && !currentUser.viewAs;
+  const showMissingRecoveryBadge =
+    currentUser.role !== 'admin' && !currentUser.hasRecoveryEmail && !currentUser.email?.trim();
   const isHeadmaster = isSchoolLeadership;
   const { theme, toggle } = useTheme();
   const hasMobileEscalationBadge = isSchoolLeadership && pendingTimeoutCount > 0;
@@ -452,10 +454,22 @@ export function AppHeader({
                   closeMenu();
                   setNotificationSettingsOpen(true);
                 }}
-                className="menu-item"
+                className="menu-item justify-between"
               >
-                <Bell className="w-4 h-4 text-info" />
-                <span>E-Mail-Benachrichtigungen</span>
+                <span className="flex items-center gap-2.5 min-w-0">
+                  <Mail
+                    className={`w-4 h-4 shrink-0 ${
+                      showMissingRecoveryBadge ? 'text-caution' : 'text-accent'
+                    }`}
+                    aria-hidden="true"
+                  />
+                  <span className="truncate">E-Mail &amp; Passwort-Reset</span>
+                </span>
+                {showMissingRecoveryBadge && (
+                  <span className="px-2 py-0.5 rounded-full bg-caution/15 border border-caution/30 text-caution text-2xs font-semibold shrink-0">
+                    Fehlt
+                  </span>
+                )}
               </button>
 
               {showWebUntisMenuItem && (

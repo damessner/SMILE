@@ -14,7 +14,10 @@ import { useToast } from './Toast';
 import { Button } from './ui/Button';
 import { Chip } from './ui/Chip';
 import { Dialog } from './ui/Dialog';
+import { EmptyState } from './ui/EmptyState';
+import { SearchInput } from './ui/SearchInput';
 import { StatusBanner } from './ui/StatusBanner';
+import { ToggleGroup } from './ui/ToggleGroup';
 
 interface Props {
   onClose: () => void;
@@ -22,6 +25,8 @@ interface Props {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+type AccountStatusFilter = 'all' | 'missing_email' | 'password_open' | 'recovery_ready';
 
 const ROLE_LABEL: Record<AdminUserAccount['role'], string> = {
   admin: 'Administration',
@@ -56,6 +61,8 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
   const [issued, setIssued] = useState<{ username: string; password: string; notice: string } | null>(
     null
   );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [statusFilter, setStatusFilter] = useState<AccountStatusFilter>('all');
 
   const recoverySummary = useMemo(() => {
     const eligible = accounts.filter((account) => account.role !== 'admin');
@@ -63,6 +70,49 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
     const missing = eligible.length - ready;
     return { total: eligible.length, ready, missing };
   }, [accounts]);
+
+  const filterCounts = useMemo(
+    () => ({
+      all: accounts.length,
+      missing_email: accounts.filter(
+        (account) => account.role !== 'admin' && !account.recoveryReady,
+      ).length,
+      password_open: accounts.filter((account) => account.mustChangePassword).length,
+      recovery_ready: accounts.filter(
+        (account) => account.role !== 'admin' && account.recoveryReady,
+      ).length,
+    }),
+    [accounts],
+  );
+
+  const filteredAccounts = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    return accounts.filter((account) => {
+      if (statusFilter === 'missing_email') {
+        if (account.role === 'admin' || account.recoveryReady) return false;
+      } else if (statusFilter === 'password_open') {
+        if (!account.mustChangePassword) return false;
+      } else if (statusFilter === 'recovery_ready') {
+        if (account.role === 'admin' || !account.recoveryReady) return false;
+      }
+
+      if (!normalizedQuery) return true;
+      const fields = [
+        account.username,
+        account.teacherName,
+        account.teacherShort,
+        account.email,
+      ];
+      return fields.some((field) => field?.toLowerCase().includes(normalizedQuery));
+    });
+  }, [accounts, searchQuery, statusFilter]);
+
+  const hasActiveFilters = searchQuery.trim().length > 0 || statusFilter !== 'all';
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setStatusFilter('all');
+  };
 
   const startEditingEmail = (account: AdminUserAccount) => {
     setEditingAccountId(account.id);
@@ -279,6 +329,65 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
         </div>
 
         <div className="mt-3 flex-1 overflow-y-auto px-6 pb-6">
+          {!loading && !loadError && (
+            <div className="mb-3 flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+              <SearchInput
+                value={searchQuery}
+                onChange={setSearchQuery}
+                aria-label="Konten durchsuchen"
+                placeholder="Name, Kürzel oder E-Mail suchen…"
+                className="relative w-full sm:max-w-xs"
+              />
+              <ToggleGroup<AccountStatusFilter>
+                aria-label="Konten nach Status filtern"
+                value={statusFilter}
+                onChange={setStatusFilter}
+                className="flex flex-wrap items-center gap-1.5"
+                itemClassName="inline-flex min-h-[34px] items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold transition"
+                activeItemClassName="border-accent/40 bg-accent/15 text-accent"
+                inactiveItemClassName="border-hairline bg-surface-2/60 text-on-surface-muted hover:bg-surface-3 hover:text-on-surface"
+                items={[
+                  {
+                    value: 'all',
+                    label: 'Alle',
+                    badge: (
+                      <span className="rounded-full bg-surface-1/80 px-1.5 py-0.5 text-2xs tabular">
+                        {filterCounts.all}
+                      </span>
+                    ),
+                  },
+                  {
+                    value: 'missing_email',
+                    label: 'Ohne E-Mail',
+                    badge: (
+                      <span className="rounded-full bg-surface-1/80 px-1.5 py-0.5 text-2xs tabular">
+                        {filterCounts.missing_email}
+                      </span>
+                    ),
+                  },
+                  {
+                    value: 'password_open',
+                    label: 'Passwort offen',
+                    badge: (
+                      <span className="rounded-full bg-surface-1/80 px-1.5 py-0.5 text-2xs tabular">
+                        {filterCounts.password_open}
+                      </span>
+                    ),
+                  },
+                  {
+                    value: 'recovery_ready',
+                    label: 'Reset bereit',
+                    badge: (
+                      <span className="rounded-full bg-surface-1/80 px-1.5 py-0.5 text-2xs tabular">
+                        {filterCounts.recovery_ready}
+                      </span>
+                    ),
+                  },
+                ]}
+              />
+            </div>
+          )}
+
           {loadError && (
             <StatusBanner
               tone="error"
@@ -291,9 +400,35 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
             <p className="px-1 py-6 text-center text-sm text-on-surface-muted">Konten werden geladen…</p>
           )}
 
-          {!loading && !loadError && (
+          {!loading && !loadError && filteredAccounts.length === 0 && (
+            <EmptyState
+              announce
+              icon={<Users className="h-5 w-5" aria-hidden="true" />}
+              title="Keine passenden Konten gefunden"
+              description={
+                hasActiveFilters
+                  ? 'Für die aktuelle Suche oder Filterauswahl gibt es keine Treffer.'
+                  : 'Derzeit sind keine Konten vorhanden.'
+              }
+              action={
+                hasActiveFilters ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={handleResetFilters}
+                  >
+                    Filter zurücksetzen
+                  </Button>
+                ) : undefined
+              }
+              className="py-10"
+            />
+          )}
+
+          {!loading && !loadError && filteredAccounts.length > 0 && (
             <ul className="space-y-2">
-              {accounts.map((account) => {
+              {filteredAccounts.map((account) => {
                 const isEditingEmail = editingAccountId === account.id;
                 const isSavingEmail = savingEmailId === account.id;
                 const canEditEmail =

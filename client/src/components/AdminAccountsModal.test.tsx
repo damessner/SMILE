@@ -88,7 +88,9 @@ describe('AdminAccountsModal', () => {
     expect(screen.getByText('admin')).toBeInTheDocument();
     // Non-participation is the actionable state, so it must be visible without opening
     // anything.
-    expect(screen.getByText('Passwort offen')).toBeInTheDocument();
+    const mariaRow = screen.getByText('maria').closest('li');
+    expect(mariaRow).not.toBeNull();
+    expect(within(mariaRow as HTMLElement).getByText('Passwort offen')).toBeInTheDocument();
   });
 
   it('requires danger confirmation before issuing a one-time password and never copies it to the clipboard', async () => {
@@ -234,5 +236,115 @@ describe('AdminAccountsModal', () => {
     // Only the non-admin teacher row exposes the email edit trigger
     const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
     expect(editButtons).toHaveLength(1);
+  });
+
+  it('filters accounts by search query across username, teacher name, short name, and email', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getAdminUsers).mockResolvedValueOnce({
+      users: [
+        ...ACCOUNTS,
+        {
+          id: 'u3',
+          username: 'lukas',
+          email: 'lukas.gruber@schule.at',
+          hasNotificationEmailFallback: false,
+          recoveryReady: true,
+          role: 'head_teacher' as const,
+          teacherId: 43,
+          teacherShort: 'GRU',
+          teacherName: 'Lukas Gruber',
+          mustChangePassword: false,
+        },
+      ],
+    });
+
+    renderModal('admin');
+    await waitFor(() => expect(screen.getByText('lukas')).toBeInTheDocument());
+
+    const searchInput = screen.getByRole('textbox', { name: 'Konten durchsuchen' });
+
+    // Search by teacher full name
+    await user.type(searchInput, 'Maria Meier');
+    expect(screen.getByText('maria')).toBeInTheDocument();
+    expect(screen.queryByText('lukas')).not.toBeInTheDocument();
+    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+
+    // Clear and search by teacher short name
+    await user.click(screen.getByRole('button', { name: 'Suche leeren' }));
+    await user.type(searchInput, 'gru');
+    expect(screen.getByText('lukas')).toBeInTheDocument();
+    expect(screen.queryByText('maria')).not.toBeInTheDocument();
+
+    // Clear and search by email
+    await user.click(screen.getByRole('button', { name: 'Suche leeren' }));
+    await user.type(searchInput, 'lukas.gruber@schule.at');
+    expect(screen.getByText('lukas')).toBeInTheDocument();
+    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+
+    // Search with no match renders EmptyState and allows resetting filters
+    await user.click(screen.getByRole('button', { name: 'Suche leeren' }));
+    await user.type(searchInput, 'unbekannt');
+    expect(screen.getByText('Keine passenden Konten gefunden')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Filter zurücksetzen' }));
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    expect(screen.getByText('maria')).toBeInTheDocument();
+    expect(screen.getByText('lukas')).toBeInTheDocument();
+  });
+
+  it('filters accounts via ToggleGroup status filters with live counts', async () => {
+    const user = userEvent.setup();
+    vi.mocked(getAdminUsers).mockResolvedValueOnce({
+      users: [
+        ...ACCOUNTS,
+        {
+          id: 'u3',
+          username: 'lukas',
+          email: 'lukas.gruber@schule.at',
+          hasNotificationEmailFallback: false,
+          recoveryReady: true,
+          role: 'head_teacher' as const,
+          teacherId: 43,
+          teacherShort: 'GRU',
+          teacherName: 'Lukas Gruber',
+          mustChangePassword: false,
+        },
+      ],
+    });
+
+    renderModal('admin');
+    await waitFor(() => expect(screen.getByText('lukas')).toBeInTheDocument());
+
+    const filterGroup = screen.getByRole('group', { name: 'Konten nach Status filtern' });
+    const allBtn = within(filterGroup).getByRole('button', { name: /Alle/i });
+    const missingEmailBtn = within(filterGroup).getByRole('button', { name: /Ohne E-Mail/i });
+    const passwordOpenBtn = within(filterGroup).getByRole('button', { name: /Passwort offen/i });
+    const recoveryReadyBtn = within(filterGroup).getByRole('button', { name: /Reset bereit/i });
+
+    expect(allBtn).toHaveTextContent('3');
+    expect(missingEmailBtn).toHaveTextContent('1');
+    expect(passwordOpenBtn).toHaveTextContent('1');
+    expect(recoveryReadyBtn).toHaveTextContent('1');
+
+    await user.click(missingEmailBtn);
+    expect(missingEmailBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('maria')).toBeInTheDocument();
+    expect(screen.queryByText('admin')).not.toBeInTheDocument();
+    expect(screen.queryByText('lukas')).not.toBeInTheDocument();
+
+    await user.click(recoveryReadyBtn);
+    expect(recoveryReadyBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('lukas')).toBeInTheDocument();
+    expect(screen.queryByText('maria')).not.toBeInTheDocument();
+
+    await user.click(passwordOpenBtn);
+    expect(passwordOpenBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('maria')).toBeInTheDocument();
+    expect(screen.queryByText('lukas')).not.toBeInTheDocument();
+
+    await user.click(allBtn);
+    expect(screen.getByText('admin')).toBeInTheDocument();
+    expect(screen.getByText('maria')).toBeInTheDocument();
+    expect(screen.getByText('lukas')).toBeInTheDocument();
   });
 });

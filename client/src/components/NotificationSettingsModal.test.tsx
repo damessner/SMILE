@@ -170,7 +170,7 @@ describe('NotificationSettingsModal', () => {
     await user.click(trigger);
 
     await screen.findByText('1A');
-    const dialog = screen.getByRole('dialog', { name: 'E-Mail-Benachrichtigungen' });
+    const dialog = screen.getByRole('dialog', { name: 'E-Mail & Passwort-Reset' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('aria-labelledby', 'notification-settings-title');
 
@@ -239,8 +239,9 @@ describe('NotificationSettingsModal', () => {
     }
   });
 
-  it('saves recovery email independently and copies it into class notification Empfängeradresse', async () => {
+  it('saves recovery email and notification settings together via the single footer Speichern button', async () => {
     const onRecoveryEmailChanged = vi.fn();
+    const onClose = vi.fn();
     render(
       <ToastProvider>
         <NotificationSettingsModal
@@ -252,29 +253,161 @@ describe('NotificationSettingsModal', () => {
             role: 'teacher',
           }}
           onRecoveryEmailChanged={onRecoveryEmailChanged}
-          onClose={vi.fn()}
+          onClose={onClose}
         />
       </ToastProvider>,
     );
 
     await screen.findByText('1A');
     expect(screen.getByText('Keine Adresse hinterlegt')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Adresse sichern/i })).not.toBeInTheDocument();
 
     const recoveryInput = screen.getByLabelText('Wiederherstellungs-E-Mail');
     await userEvent.type(recoveryInput, 'anna.berger@schule.at');
-    await userEvent.click(screen.getByRole('button', { name: /Adresse sichern/i }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /Für Benachrichtigungen übernehmen/i }),
+    );
+    expect(screen.getByLabelText('Empfängeradresse')).toHaveValue('anna.berger@schule.at');
+
+    await userEvent.click(screen.getByLabelText('1A: Time-Outs'));
+    await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
+
+    await waitFor(() =>
+      expect(api.updateMyRecoveryEmail).toHaveBeenCalledWith('anna.berger@schule.at'),
+    );
+    expect(api.saveNotificationPreferences).toHaveBeenCalledWith({
+      email: 'anna.berger@schule.at',
+      subscriptions: [
+        {
+          classId: 1,
+          green: false,
+          yellow: false,
+          red: false,
+          timeout: true,
+          cooldown: false,
+          weeklyDigest: false,
+        },
+      ],
+    });
+    expect(onRecoveryEmailChanged).toHaveBeenCalledWith('anna.berger@schule.at');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('persists recovery email via Speichern even when notification preferences failed to load', async () => {
+    vi.mocked(api.getNotificationPreferences).mockRejectedValueOnce(
+      new Error('Server nicht erreichbar.'),
+    );
+    const onRecoveryEmailChanged = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal
+          currentUser={{
+            id: 'u1',
+            username: 'anna',
+            email: null,
+            hasRecoveryEmail: false,
+            role: 'teacher',
+          }}
+          onRecoveryEmailChanged={onRecoveryEmailChanged}
+          onClose={onClose}
+        />
+      </ToastProvider>,
+    );
+
+    expect(
+      await screen.findByText('Benachrichtigungen konnten nicht geladen werden'),
+    ).toBeInTheDocument();
+    const saveBtn = screen.getByRole('button', { name: /Speichern/i });
+    expect(saveBtn).toBeDisabled();
+
+    await userEvent.type(
+      screen.getByLabelText('Wiederherstellungs-E-Mail'),
+      'anna.berger@schule.at',
+    );
+    expect(saveBtn).toBeEnabled();
+
+    await userEvent.click(saveBtn);
+
+    await waitFor(() =>
+      expect(api.updateMyRecoveryEmail).toHaveBeenCalledWith('anna.berger@schule.at'),
+    );
+    expect(api.saveNotificationPreferences).not.toHaveBeenCalled();
+    expect(onRecoveryEmailChanged).toHaveBeenCalledWith('anna.berger@schule.at');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('keeps dialog open on partial failure, commits recovery email, and shows inline notification error', async () => {
+    vi.mocked(api.saveNotificationPreferences).mockRejectedValueOnce(
+      new Error('Benachrichtigungsdienst vorübergehend nicht erreichbar.'),
+    );
+    const onRecoveryEmailChanged = vi.fn();
+    const onClose = vi.fn();
+
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal
+          currentUser={{
+            id: 'u1',
+            username: 'anna',
+            email: null,
+            hasRecoveryEmail: false,
+            role: 'teacher',
+          }}
+          onRecoveryEmailChanged={onRecoveryEmailChanged}
+          onClose={onClose}
+        />
+      </ToastProvider>,
+    );
+
+    await screen.findByText('1A');
+    await userEvent.type(
+      screen.getByLabelText('Wiederherstellungs-E-Mail'),
+      'anna.berger@schule.at',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: /Für Benachrichtigungen übernehmen/i }),
+    );
+    await userEvent.click(screen.getByLabelText('1A: Grüne Karten'));
+    await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
 
     await waitFor(() =>
       expect(api.updateMyRecoveryEmail).toHaveBeenCalledWith('anna.berger@schule.at'),
     );
     expect(onRecoveryEmailChanged).toHaveBeenCalledWith('anna.berger@schule.at');
     expect(screen.getByText('Reset bereit')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Benachrichtigungsdienst vorübergehend nicht erreichbar.'),
+    ).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
 
-    await userEvent.click(
-      screen.getByRole('button', { name: /Für Benachrichtigungen übernehmen/i }),
+  it('keeps recovery email disabled and skips updateMyRecoveryEmail in read-only viewAs mode', async () => {
+    const onClose = vi.fn();
+    render(
+      <ToastProvider>
+        <NotificationSettingsModal
+          currentUser={{
+            id: 'u1',
+            username: 'anna',
+            email: 'anna.berger@schule.at',
+            hasRecoveryEmail: true,
+            role: 'teacher',
+            viewAs: true,
+          }}
+          onClose={onClose}
+        />
+      </ToastProvider>,
     );
-    expect(screen.getByLabelText('Empfängeradresse')).toHaveValue('anna.berger@schule.at');
+
+    await screen.findByText('1A');
+    expect(screen.getByLabelText('Wiederherstellungs-E-Mail')).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
+
+    expect(api.updateMyRecoveryEmail).not.toHaveBeenCalled();
     expect(api.saveNotificationPreferences).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('applies scroll-padding-top on the overflow-y-auto modal body matching the sticky thead height plus buffer', async () => {
