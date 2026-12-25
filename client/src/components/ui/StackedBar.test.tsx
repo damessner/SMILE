@@ -10,9 +10,7 @@ const sampleSegments: StackedBarSegment[] = [
 
 describe('StackedBar', () => {
   it('exposes full segment counts and percentages via role="img" without hover', () => {
-    const { container } = render(
-      <StackedBar segments={sampleSegments} label="Klasse 3a" />,
-    );
+    const { container } = render(<StackedBar segments={sampleSegments} label="Klasse 3a" />);
 
     const img = screen.getByRole('img', {
       name: 'Klasse 3a: Grün: 5 (50%) · Gelb: 3 (30%) · Rot: 2 (20%)',
@@ -58,11 +56,7 @@ describe('StackedBar', () => {
 
   it('exposes an accessible empty summary when there are no segments', () => {
     render(
-      <StackedBar
-        segments={[]}
-        label="Klasse 1b"
-        emptyText="Keine Karten oder Vorfälle erfasst"
-      />,
+      <StackedBar segments={[]} label="Klasse 1b" emptyText="Keine Karten oder Vorfälle erfasst" />,
     );
 
     expect(

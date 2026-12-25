@@ -178,10 +178,16 @@ describe('WebUntis class-register mirror', () => {
     expect(classregText('red', null)).toBe('[Rote Karte - Rangverlust] Disziplinarischer Vorfall');
     expect(classregText('timeout', 'Arbeitsblatt')).toBe('[Time-Out] Arbeitsblatt');
     expect(
-      classregText('green', 'Tolle Gruppenarbeit', { pupilName: 'Max Mustermann', teacherShort: 'OFJ' }),
+      classregText('green', 'Tolle Gruppenarbeit', {
+        pupilName: 'Max Mustermann',
+        teacherShort: 'OFJ',
+      }),
     ).toBe('Max Mustermann: „Grüne Karte: Tolle Gruppenarbeit“ (OFJ)');
     expect(
-      classregText('timeout', 'Arbeitsblatt S. 12', { pupilName: 'Max Mustermann', teacherShort: 'OFJ' }),
+      classregText('timeout', 'Arbeitsblatt S. 12', {
+        pupilName: 'Max Mustermann',
+        teacherShort: 'OFJ',
+      }),
     ).toBe('Max Mustermann: „Time-Out: Arbeitsblatt S. 12“ (OFJ)');
     expect(
       classregText('cooldown', null, { pupilName: 'Max Mustermann', teacherShort: 'OFJ' }),
@@ -350,7 +356,8 @@ function createMockClientFetch(handlers: {
   };
 
   const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
-    const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+    const url =
+      typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
     if (url.includes('/api/token/new')) {
       return new Response('bearer-tok', { status: 200 });
@@ -401,9 +408,30 @@ describe('WebUntisClient multi-class filtering (absences & events)', () => {
       absencesRest: () =>
         jsonResponse({
           data: [
-            { id: 1, studentId: 10, classId: 101, startTime: '0800', endTime: '0850', reason: 'Krank' },
-            { id: 2, studentId: 11, classId: 102, startTime: '0800', endTime: '0850', reason: 'Arzt' },
-            { id: 3, studentId: 12, classId: 103, startTime: '0800', endTime: '0850', reason: 'Unassigned' },
+            {
+              id: 1,
+              studentId: 10,
+              classId: 101,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Krank',
+            },
+            {
+              id: 2,
+              studentId: 11,
+              classId: 102,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Arzt',
+            },
+            {
+              id: 3,
+              studentId: 12,
+              classId: 103,
+              startTime: '0800',
+              endTime: '0850',
+              reason: 'Unassigned',
+            },
             { id: 4, studentId: 13, startTime: '0800', endTime: '0850', reason: 'No classId' },
           ],
         }),
@@ -446,7 +474,15 @@ describe('WebUntisClient multi-class filtering (absences & events)', () => {
         jsonResponse({
           result: {
             periodsWithAbsences: [
-              { id: 21, studentId: 10, date: 20261105, classId: 201, startTime: 800, endTime: 850, isExcused: true },
+              {
+                id: 21,
+                studentId: 10,
+                date: 20261105,
+                classId: 201,
+                startTime: 800,
+                endTime: 850,
+                isExcused: true,
+              },
               { id: 22, studentId: 11, date: 20261105, classId: 202, startTime: 900, endTime: 950 },
               { id: 23, studentId: 12, date: 20261105, classId: 999, startTime: 900, endTime: 950 },
               { id: 24, studentId: 13, date: 20261105, startTime: 900, endTime: 950 },
@@ -498,11 +534,50 @@ describe('WebUntisClient multi-class filtering (absences & events)', () => {
       classregEventsRpc: () =>
         jsonResponse({
           result: [
-            { id: 1, date: 20261105, time: 900, studentId: 10, classId: 301, categoryId: 2, text: '[Gelbe Karte] Test' },
-            { id: 2, date: 20261105, time: 910, studentId: 11, classId: 302, categoryId: 2, text: 'Hinweis' },
-            { id: 3, date: 20261105, time: 920, studentId: 12, classId: 302, categoryId: 5, text: 'Other cat' },
-            { id: 4, date: 20261105, time: 930, studentId: 13, classId: 999, categoryId: 2, text: 'Other class' },
-            { id: 5, date: 20261105, time: 940, studentId: 14, categoryId: 2, text: 'Missing classId' },
+            {
+              id: 1,
+              date: 20261105,
+              time: 900,
+              studentId: 10,
+              classId: 301,
+              categoryId: 2,
+              text: '[Gelbe Karte] Test',
+            },
+            {
+              id: 2,
+              date: 20261105,
+              time: 910,
+              studentId: 11,
+              classId: 302,
+              categoryId: 2,
+              text: 'Hinweis',
+            },
+            {
+              id: 3,
+              date: 20261105,
+              time: 920,
+              studentId: 12,
+              classId: 302,
+              categoryId: 5,
+              text: 'Other cat',
+            },
+            {
+              id: 4,
+              date: 20261105,
+              time: 930,
+              studentId: 13,
+              classId: 999,
+              categoryId: 2,
+              text: 'Other class',
+            },
+            {
+              id: 5,
+              date: 20261105,
+              time: 940,
+              studentId: 14,
+              categoryId: 2,
+              text: 'Missing classId',
+            },
           ],
         }),
     });
@@ -543,7 +618,8 @@ describe('WebUntisClient multi-class filtering (absences & events)', () => {
     let createCalls = 0;
 
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('/jsonrpc.do')) {
         authCalls += 1;
         await new Promise((r) => setTimeout(r, 10));

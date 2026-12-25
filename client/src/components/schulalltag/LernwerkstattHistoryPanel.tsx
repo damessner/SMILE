@@ -1,13 +1,6 @@
 import type React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CheckCircle2,
-  Clock,
-  Download,
-  Loader2,
-  Trash2,
-  TriangleAlert,
-} from 'lucide-react';
+import { CheckCircle2, Clock, Download, Loader2, Trash2, TriangleAlert } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
 import {
@@ -681,9 +674,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             className="pressable focus-ring h-9 px-3.5 rounded-xl border border-accent text-accent hover:bg-accent-dim/10 text-xs font-semibold inline-flex items-center gap-2 transition tabular disabled:opacity-45 disabled:pointer-events-none"
           >
             {loadingMore && <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />}
-            <span>
-              {loadingMore ? 'Lade weitere…' : `Mehr laden (${nextBatchCount} weitere)`}
-            </span>
+            <span>{loadingMore ? 'Lade weitere…' : `Mehr laden (${nextBatchCount} weitere)`}</span>
           </button>
         </div>
       )}

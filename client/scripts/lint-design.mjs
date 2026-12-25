@@ -26,14 +26,12 @@ const SLATE_UTILITY_RE =
   /\b(?:bg|text|border(?:-[trblxy])?|placeholder|divide(?:-[xy])?|ring(?:-offset)?|from|via|to|outline|accent|caret|fill|stroke|decoration|shadow)-slate-\d+(?:\/\d+)?\b/g;
 const RAW_PALETTE_TEXT_RE =
   /\btext-(?:red|blue|purple|indigo|amber|emerald|sky|rose|orange)-[1-4]00(?:\/\d+)?\b/g;
-const RAW_PALETTE_BG_RE =
-  /\b(?:bg-(?:amber|emerald|sky)-500|bg-rose-600)(?!\/)\b/g;
+const RAW_PALETTE_BG_RE = /\b(?:bg-(?:amber|emerald|sky)-500|bg-rose-600)(?!\/)\b/g;
 const RAW_DARK_PALETTE_BG_RE =
   /\b(?:[a-z0-9-]+:)*bg-(?:emerald|amber|orange|rose|red|sky|blue|purple|indigo)-(?:800|900|950)(?:\/\d+)?\b/g;
 const ALPHA_TEXT_ON_SURFACE_RE =
   /(?<!placeholder:)\b(?:(?!placeholder:)[a-z0-9-]+:)*text-on-surface(?:-[a-z0-9-]+)?\/(\d+)\b/g;
-const ALPHA_PLACEHOLDER_TEXT_RE =
-  /\b(?:[a-z0-9-]+:)*placeholder:text-[a-z0-9-]+\/(\d+)\b/g;
+const ALPHA_PLACEHOLDER_TEXT_RE = /\b(?:[a-z0-9-]+:)*placeholder:text-[a-z0-9-]+\/(\d+)\b/g;
 const DEPRECATED_TW3_UTILITY_RULES = [
   {
     re: /(?<![\w-])bg-gradient-to-(t|tr|r|br|b|bl|l|tl)(?![\w-])/g,
@@ -106,7 +104,10 @@ function stripComments(src) {
         out += src[i];
         i++;
       }
-      if (i < n) { out += q; i++; }
+      if (i < n) {
+        out += q;
+        i++;
+      }
       continue;
     }
     if (c === '`') {
@@ -119,9 +120,23 @@ function stripComments(src) {
           i += 2;
           continue;
         }
-        if (src[i] === '`' && depth === 0) { out += '`'; i++; break; }
-        if (src[i] === '$' && src[i + 1] === '{') { depth++; out += '${'; i += 2; continue; }
-        if (src[i] === '}' && depth > 0) { depth--; out += '}'; i++; continue; }
+        if (src[i] === '`' && depth === 0) {
+          out += '`';
+          i++;
+          break;
+        }
+        if (src[i] === '$' && src[i + 1] === '{') {
+          depth++;
+          out += '${';
+          i += 2;
+          continue;
+        }
+        if (src[i] === '}' && depth > 0) {
+          depth--;
+          out += '}';
+          i++;
+          continue;
+        }
         out += src[i];
         i++;
       }
@@ -161,11 +176,16 @@ function stripTemplates(src) {
       out += q;
       i++;
       while (i < n && src[i] !== q) {
-        if (src[i] === '\\') { out += '  '; i += 2; continue; }
+        if (src[i] === '\\') {
+          out += '  ';
+          i += 2;
+          continue;
+        }
         out += src[i] === '\n' ? '\n' : ' ';
         i++;
       }
-      out += q; i++;
+      out += q;
+      i++;
       continue;
     }
     if (c === '`') {
@@ -173,17 +193,38 @@ function stripTemplates(src) {
       i++;
       let depth = 0;
       while (i < n) {
-        if (src[i] === '\\') { i += 2; continue; }
-        if (src[i] === '`' && depth === 0) { i++; break; }
-        if (src[i] === '$' && src[i + 1] === '{') { depth++; i += 2; out += '${'; continue; }
-        if (src[i] === '}' && depth > 0) { depth--; i++; out += '}'; continue; }
-        if (depth > 0) { out += src[i]; i++; continue; } // keep interpolation code visible
+        if (src[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (src[i] === '`' && depth === 0) {
+          i++;
+          break;
+        }
+        if (src[i] === '$' && src[i + 1] === '{') {
+          depth++;
+          i += 2;
+          out += '${';
+          continue;
+        }
+        if (src[i] === '}' && depth > 0) {
+          depth--;
+          i++;
+          out += '}';
+          continue;
+        }
+        if (depth > 0) {
+          out += src[i];
+          i++;
+          continue;
+        } // keep interpolation code visible
         out += src[i] === '\n' ? '\n' : ' ';
         i++;
       }
       continue;
     }
-    out += c; i++;
+    out += c;
+    i++;
   }
   return out;
 }
@@ -205,26 +246,34 @@ for (const file of walk(SRC)) {
       violations.push(`${at}  hex literal in .ts — only lib/exportPalette.ts may hold colors`);
     }
     if (/text-\[\d+(\.\d+)?px\]/.test(line)) {
-      violations.push(`${at}  arbitrary text-[Npx] — use the --text-* scale (text-2xs is the floor)`);
+      violations.push(
+        `${at}  arbitrary text-[Npx] — use the --text-* scale (text-2xs is the floor)`,
+      );
     }
     if (/focus(-visible)?:ring/.test(line)) {
       violations.push(`${at}  focus:ring utility — use the .focus-ring primitive`);
     }
     if (/\boutline-none\b/.test(rawLines[idx] ?? '')) {
-      violations.push(`${at}  outline-none utility — do not suppress focus outlines (global :focus-visible uses --ring)`);
+      violations.push(
+        `${at}  outline-none utility — do not suppress focus outlines (global :focus-visible uses --ring)`,
+      );
     }
     if (/\bdark:/.test(line)) {
       violations.push(`${at}  dark: variant — theming is data-attribute driven (index.css)`);
     }
     if (/cell-softlocked|animate-fadeIn\b/.test(line)) {
-      violations.push(`${at}  retired animation class — use animate-softlock-pulse / animate-fade-in`);
+      violations.push(
+        `${at}  retired animation class — use animate-softlock-pulse / animate-fade-in`,
+      );
     }
     const styleRe = /style=\{\{([\s\S]*?)\}\}/g;
     for (const m of line.matchAll(styleRe)) {
       const keys = [...m[1].matchAll(/(['"]?)([\w-]+)\1\s*:/g)].map((k) => k[2]);
       if (keys.length === 0) continue;
       if (keys.some((k) => !k.startsWith('--'))) {
-        violations.push(`${at}  inline style with non-custom-property keys — pass values via CSS vars (--*)`);
+        violations.push(
+          `${at}  inline style with non-custom-property keys — pass values via CSS vars (--*)`,
+        );
       }
     }
   });
@@ -402,7 +451,9 @@ function resolveColor(expr, tokens, depth = 0, backdropRgb = null) {
     return resolveColor(tokens[varMatch[1]], tokens, depth + 1, backdropRgb);
   }
 
-  const mixMatch = /^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+?)\s*\)$/.exec(trimmed);
+  const mixMatch = /^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+?)\s*\)$/.exec(
+    trimmed,
+  );
   if (mixMatch) {
     const c1 = resolveColor(mixMatch[1], tokens, depth + 1, backdropRgb);
     const p1 = parseFloat(mixMatch[2]) / 100;
@@ -465,7 +516,9 @@ function auditCssTokenContrast() {
 
   // Guardrail for Requirement 1: verify .segmented-item active rules resolve to AA contrast in all themes
   const segmentedRules = blocks.filter((b) =>
-    b.selector.split(',').some((s) => /\.segmented-item\[aria-(?:current|pressed)='true'\]/.test(s)),
+    b.selector
+      .split(',')
+      .some((s) => /\.segmented-item\[aria-(?:current|pressed)='true'\]/.test(s)),
   );
   if (segmentedRules.length === 0) {
     violations.push('index.css  missing .segmented-item[aria-current/pressed="true"] rule');
@@ -488,7 +541,9 @@ function auditCssTokenContrast() {
       const fg = resolveColor(fgExpr, tokens);
       const bg = resolveColor(bgExpr, tokens);
       if (!fg || !bg) {
-        violations.push(`index.css [${themeName}]  .segmented-item active: unable to resolve color (${fgExpr}) on background (${bgExpr})`);
+        violations.push(
+          `index.css [${themeName}]  .segmented-item active: unable to resolve color (${fgExpr}) on background (${bgExpr})`,
+        );
       } else {
         const ratio = contrastRatio(fg, bg);
         if (ratio < 4.5) {
@@ -508,7 +563,8 @@ function auditCssTokenContrast() {
     violations.push('index.css  missing .segmented rule');
   } else {
     const decls = parseDeclarations(segmentedTrackRule.body);
-    const borderExpr = decls['border-color'] ?? decls.border?.match(/var\([^)]+\)|#[0-9a-fA-F]{3,6}\b/)?.[0] ?? null;
+    const borderExpr =
+      decls['border-color'] ?? decls.border?.match(/var\([^)]+\)|#[0-9a-fA-F]{3,6}\b/)?.[0] ?? null;
     const surfaces = [
       '--color-surface-lowest',
       '--color-surface-0',
@@ -519,7 +575,9 @@ function auditCssTokenContrast() {
     for (const [themeName, tokens] of Object.entries(themes)) {
       const borderRgb = resolveColor(borderExpr, tokens);
       if (!borderRgb) {
-        violations.push(`index.css [${themeName}]  .segmented border: unable to resolve border (${borderExpr})`);
+        violations.push(
+          `index.css [${themeName}]  .segmented border: unable to resolve border (${borderExpr})`,
+        );
         continue;
       }
       for (const surface of surfaces) {
@@ -538,54 +596,199 @@ function auditCssTokenContrast() {
   const SHARED_PAIRS = [
     // Buttons (WCAG 1.4.3 — 4.5:1)
     { fg: '--btn-primary-fg', bg: '--btn-primary-bg', min: 4.5, label: 'button primary' },
-    { fg: '--btn-primary-fg', bg: '--btn-primary-bg-hover', min: 4.5, label: 'button primary:hover' },
+    {
+      fg: '--btn-primary-fg',
+      bg: '--btn-primary-bg-hover',
+      min: 4.5,
+      label: 'button primary:hover',
+    },
     { fg: '--btn-secondary-fg', bg: '--btn-secondary-bg', min: 4.5, label: 'button secondary' },
-    { fg: '--btn-secondary-fg', bg: '--btn-secondary-bg-hover', min: 4.5, label: 'button secondary:hover' },
+    {
+      fg: '--btn-secondary-fg',
+      bg: '--btn-secondary-bg-hover',
+      min: 4.5,
+      label: 'button secondary:hover',
+    },
     { fg: '--btn-danger-fg', bg: '--btn-danger-bg', min: 4.5, label: 'button danger' },
     { fg: '--btn-danger-fg', bg: '--btn-danger-bg-hover', min: 4.5, label: 'button danger:hover' },
     { fg: '--btn-success-fg', bg: '--btn-success-bg', min: 4.5, label: 'button success' },
-    { fg: '--btn-success-fg', bg: '--btn-success-bg-hover', min: 4.5, label: 'button success:hover' },
+    {
+      fg: '--btn-success-fg',
+      bg: '--btn-success-bg-hover',
+      min: 4.5,
+      label: 'button success:hover',
+    },
     { fg: '--btn-info-fg', bg: '--btn-info-bg', min: 4.5, label: 'button info' },
     { fg: '--btn-info-fg', bg: '--btn-info-bg-hover', min: 4.5, label: 'button info:hover' },
     // Accent / active control (WCAG 1.4.3 — 4.5:1)
     { fg: '--color-on-accent', bg: '--color-accent', min: 4.5, label: 'on-accent on accent' },
     // Muted text & placeholders (WCAG 1.4.3 — 4.5:1)
-    { fg: '--color-on-surface-muted', bg: '--color-surface-lowest', min: 4.5, label: 'on-surface-muted on surface-lowest' },
-    { fg: '--color-on-surface-muted', bg: '--color-surface-0', min: 4.5, label: 'on-surface-muted on surface-0' },
-    { fg: '--color-on-surface-muted', bg: '--color-surface-1', min: 4.5, label: 'on-surface-muted on surface-1' },
-    { fg: '--color-on-surface-muted', bg: '--color-surface-2', min: 4.5, label: 'on-surface-muted on surface-2' },
-    { fg: '--color-on-surface-muted', bg: '--color-surface-3', min: 4.5, label: 'on-surface-muted on surface-3' },
-    { fg: '--field-placeholder', bg: '--field-bg', min: 4.5, label: 'field placeholder on field-bg' },
+    {
+      fg: '--color-on-surface-muted',
+      bg: '--color-surface-lowest',
+      min: 4.5,
+      label: 'on-surface-muted on surface-lowest',
+    },
+    {
+      fg: '--color-on-surface-muted',
+      bg: '--color-surface-0',
+      min: 4.5,
+      label: 'on-surface-muted on surface-0',
+    },
+    {
+      fg: '--color-on-surface-muted',
+      bg: '--color-surface-1',
+      min: 4.5,
+      label: 'on-surface-muted on surface-1',
+    },
+    {
+      fg: '--color-on-surface-muted',
+      bg: '--color-surface-2',
+      min: 4.5,
+      label: 'on-surface-muted on surface-2',
+    },
+    {
+      fg: '--color-on-surface-muted',
+      bg: '--color-surface-3',
+      min: 4.5,
+      label: 'on-surface-muted on surface-3',
+    },
+    {
+      fg: '--field-placeholder',
+      bg: '--field-bg',
+      min: 4.5,
+      label: 'field placeholder on field-bg',
+    },
     { fg: '--field-fg', bg: '--field-bg', min: 4.5, label: 'field text on field-bg' },
     // Primary & secondary on-surface text (WCAG 1.4.3 — 4.5:1)
-    { fg: '--color-on-surface', bg: '--color-surface-0', min: 4.5, label: 'on-surface on surface-0' },
-    { fg: '--color-on-surface', bg: '--color-surface-1', min: 4.5, label: 'on-surface on surface-1' },
-    { fg: '--color-on-surface', bg: '--color-surface-2', min: 4.5, label: 'on-surface on surface-2' },
-    { fg: '--color-on-surface-variant', bg: '--color-surface-0', min: 4.5, label: 'on-surface-variant on surface-0' },
-    { fg: '--color-on-surface-variant', bg: '--color-surface-1', min: 4.5, label: 'on-surface-variant on surface-1' },
-    { fg: '--color-on-surface-variant', bg: '--color-surface-2', min: 4.5, label: 'on-surface-variant on surface-2' },
+    {
+      fg: '--color-on-surface',
+      bg: '--color-surface-0',
+      min: 4.5,
+      label: 'on-surface on surface-0',
+    },
+    {
+      fg: '--color-on-surface',
+      bg: '--color-surface-1',
+      min: 4.5,
+      label: 'on-surface on surface-1',
+    },
+    {
+      fg: '--color-on-surface',
+      bg: '--color-surface-2',
+      min: 4.5,
+      label: 'on-surface on surface-2',
+    },
+    {
+      fg: '--color-on-surface-variant',
+      bg: '--color-surface-0',
+      min: 4.5,
+      label: 'on-surface-variant on surface-0',
+    },
+    {
+      fg: '--color-on-surface-variant',
+      bg: '--color-surface-1',
+      min: 4.5,
+      label: 'on-surface-variant on surface-1',
+    },
+    {
+      fg: '--color-on-surface-variant',
+      bg: '--color-surface-2',
+      min: 4.5,
+      label: 'on-surface-variant on surface-2',
+    },
     // Form field & secondary control boundaries & focus (WCAG 1.4.11 — 3.0:1)
     { fg: '--field-border', bg: '--field-bg', min: 3.0, label: 'field border on field-bg' },
-    { fg: '--field-border', bg: '--color-surface-lowest', min: 3.0, label: 'field border on surface-lowest' },
+    {
+      fg: '--field-border',
+      bg: '--color-surface-lowest',
+      min: 3.0,
+      label: 'field border on surface-lowest',
+    },
     { fg: '--field-border', bg: '--color-surface-0', min: 3.0, label: 'field border on surface-0' },
     { fg: '--field-border', bg: '--color-surface-1', min: 3.0, label: 'field border on surface-1' },
     { fg: '--field-border', bg: '--color-surface-2', min: 3.0, label: 'field border on surface-2' },
     { fg: '--field-border', bg: '--color-surface-3', min: 3.0, label: 'field border on surface-3' },
-    { fg: '--btn-secondary-border', bg: '--btn-secondary-bg', min: 3.0, label: 'secondary button border on btn-secondary-bg' },
-    { fg: '--btn-secondary-border', bg: '--color-surface-lowest', min: 3.0, label: 'secondary button border on surface-lowest' },
-    { fg: '--btn-secondary-border', bg: '--color-surface-0', min: 3.0, label: 'secondary button border on surface-0' },
-    { fg: '--btn-secondary-border', bg: '--color-surface-1', min: 3.0, label: 'secondary button border on surface-1' },
-    { fg: '--btn-secondary-border', bg: '--color-surface-2', min: 3.0, label: 'secondary button border on surface-2' },
-    { fg: '--btn-secondary-border', bg: '--color-surface-3', min: 3.0, label: 'secondary button border on surface-3' },
-    { fg: '--field-border-focus', bg: '--field-bg', min: 3.0, label: 'field focus border on field-bg' },
-    { fg: '--field-border-focus', bg: '--color-surface-0', min: 3.0, label: 'field focus border on surface-0' },
-    { fg: '--field-border-focus', bg: '--color-surface-1', min: 3.0, label: 'field focus border on surface-1' },
+    {
+      fg: '--btn-secondary-border',
+      bg: '--btn-secondary-bg',
+      min: 3.0,
+      label: 'secondary button border on btn-secondary-bg',
+    },
+    {
+      fg: '--btn-secondary-border',
+      bg: '--color-surface-lowest',
+      min: 3.0,
+      label: 'secondary button border on surface-lowest',
+    },
+    {
+      fg: '--btn-secondary-border',
+      bg: '--color-surface-0',
+      min: 3.0,
+      label: 'secondary button border on surface-0',
+    },
+    {
+      fg: '--btn-secondary-border',
+      bg: '--color-surface-1',
+      min: 3.0,
+      label: 'secondary button border on surface-1',
+    },
+    {
+      fg: '--btn-secondary-border',
+      bg: '--color-surface-2',
+      min: 3.0,
+      label: 'secondary button border on surface-2',
+    },
+    {
+      fg: '--btn-secondary-border',
+      bg: '--color-surface-3',
+      min: 3.0,
+      label: 'secondary button border on surface-3',
+    },
+    {
+      fg: '--field-border-focus',
+      bg: '--field-bg',
+      min: 3.0,
+      label: 'field focus border on field-bg',
+    },
+    {
+      fg: '--field-border-focus',
+      bg: '--color-surface-0',
+      min: 3.0,
+      label: 'field focus border on surface-0',
+    },
+    {
+      fg: '--field-border-focus',
+      bg: '--color-surface-1',
+      min: 3.0,
+      label: 'field focus border on surface-1',
+    },
     // Heatmap hot cell & card counters (WCAG 1.4.3 — 4.5:1)
-    { fg: '--heat-hot-fg', bg: '--color-critical', min: 4.5, label: 'heat-cell[data-hot] fg on critical' },
-    { fg: '--card-count-green-fg', bg: '--card-count-green-bg', min: 4.5, label: 'card-count green' },
-    { fg: '--card-count-amber-fg', bg: '--card-count-amber-bg', min: 4.5, label: 'card-count amber' },
+    {
+      fg: '--heat-hot-fg',
+      bg: '--color-critical',
+      min: 4.5,
+      label: 'heat-cell[data-hot] fg on critical',
+    },
+    {
+      fg: '--card-count-green-fg',
+      bg: '--card-count-green-bg',
+      min: 4.5,
+      label: 'card-count green',
+    },
+    {
+      fg: '--card-count-amber-fg',
+      bg: '--card-count-amber-bg',
+      min: 4.5,
+      label: 'card-count amber',
+    },
     { fg: '--card-count-rose-fg', bg: '--card-count-rose-bg', min: 4.5, label: 'card-count rose' },
-    { fg: '--card-count-orange-fg', bg: '--card-count-orange-bg', min: 4.5, label: 'card-count orange' },
+    {
+      fg: '--card-count-orange-fg',
+      bg: '--card-count-orange-bg',
+      min: 4.5,
+      label: 'card-count orange',
+    },
     { fg: '--card-count-sky-fg', bg: '--card-count-sky-bg', min: 4.5, label: 'card-count sky' },
   ];
 
@@ -669,9 +872,7 @@ function auditCssTokenContrast() {
 
   // Verify .card-action-muted (default & :hover) uses opaque surface, hairline-strong border, and >= 4.5:1 contrast
   for (const selector of ['.card-action-muted', '.card-action-muted:hover']) {
-    const rule = blocks.find((b) =>
-      b.selector.split(',').some((s) => s.trim() === selector),
-    );
+    const rule = blocks.find((b) => b.selector.split(',').some((s) => s.trim() === selector));
     if (!rule) {
       violations.push(`index.css  missing ${selector} rule`);
       continue;
@@ -713,7 +914,9 @@ function auditCssTokenContrast() {
       const fg = resolveColor(fgExpr, tokens);
       const bg = resolveColor('var(--color-critical)', tokens);
       if (!fg || !bg) {
-        violations.push(`index.css [${themeName}]  .heat-cell[data-hot]: unable to resolve color (${fgExpr}) on --color-critical`);
+        violations.push(
+          `index.css [${themeName}]  .heat-cell[data-hot]: unable to resolve color (${fgExpr}) on --color-critical`,
+        );
       } else {
         const ratio = contrastRatio(fg, bg);
         if (ratio < 4.5) {
@@ -737,13 +940,48 @@ function auditCssTokenContrast() {
   } else {
     const printTokens = { ...darkTokens, ...printPaperOverrides };
     const PRINT_PAIRS = [
-      { fg: '--color-on-surface', bg: '--color-surface-0', min: 4.5, label: 'print-paper on-surface on surface-0' },
-      { fg: '--color-on-surface', bg: '--color-surface-1', min: 4.5, label: 'print-paper on-surface on surface-1' },
-      { fg: '--color-on-surface', bg: '--color-surface-2', min: 4.5, label: 'print-paper on-surface on surface-2' },
-      { fg: '--color-on-surface-variant', bg: '--color-surface-0', min: 4.5, label: 'print-paper on-surface-variant on surface-0' },
-      { fg: '--color-on-surface-variant', bg: '--color-surface-1', min: 4.5, label: 'print-paper on-surface-variant on surface-1' },
-      { fg: '--color-on-surface-muted', bg: '--color-surface-0', min: 4.5, label: 'print-paper on-surface-muted on surface-0' },
-      { fg: '--color-on-accent', bg: '--color-accent', min: 4.5, label: 'print-paper on-accent on accent' },
+      {
+        fg: '--color-on-surface',
+        bg: '--color-surface-0',
+        min: 4.5,
+        label: 'print-paper on-surface on surface-0',
+      },
+      {
+        fg: '--color-on-surface',
+        bg: '--color-surface-1',
+        min: 4.5,
+        label: 'print-paper on-surface on surface-1',
+      },
+      {
+        fg: '--color-on-surface',
+        bg: '--color-surface-2',
+        min: 4.5,
+        label: 'print-paper on-surface on surface-2',
+      },
+      {
+        fg: '--color-on-surface-variant',
+        bg: '--color-surface-0',
+        min: 4.5,
+        label: 'print-paper on-surface-variant on surface-0',
+      },
+      {
+        fg: '--color-on-surface-variant',
+        bg: '--color-surface-1',
+        min: 4.5,
+        label: 'print-paper on-surface-variant on surface-1',
+      },
+      {
+        fg: '--color-on-surface-muted',
+        bg: '--color-surface-0',
+        min: 4.5,
+        label: 'print-paper on-surface-muted on surface-0',
+      },
+      {
+        fg: '--color-on-accent',
+        bg: '--color-accent',
+        min: 4.5,
+        label: 'print-paper on-accent on accent',
+      },
     ];
     for (const { fg, bg, min, label } of PRINT_PAIRS) {
       checkedCount++;
@@ -822,9 +1060,14 @@ function auditCssTokenContrast() {
       for (const surface of SURFACES) {
         checkedCount++;
         const surfaceRgb = resolveColor(`var(${surface})`, tokens);
-        const bgRgb = resolveColor(`color-mix(in srgb, var(${toneToken}) 10%, var(${surface}))`, tokens);
+        const bgRgb = resolveColor(
+          `color-mix(in srgb, var(${toneToken}) 10%, var(${surface}))`,
+          tokens,
+        );
         if (!fgRgb || !bgRgb || !surfaceRgb) {
-          violations.push(`index.css [${themeName}]  banner ${toneToken} on ${surface.slice(8)}: unable to resolve`);
+          violations.push(
+            `index.css [${themeName}]  banner ${toneToken} on ${surface.slice(8)}: unable to resolve`,
+          );
           continue;
         }
         const ratio = contrastRatio(fgRgb, bgRgb);
@@ -893,7 +1136,9 @@ function auditCssTokenContrast() {
           checkedCount++;
           const fgRgb = resolveColor(`var(${fgToken})`, tokens);
           if (!fgRgb || !bgRgb) {
-            violations.push(`index.css [${themeName}]  ${bgToken} with ${fgToken}: unable to resolve`);
+            violations.push(
+              `index.css [${themeName}]  ${bgToken} with ${fgToken}: unable to resolve`,
+            );
             continue;
           }
           const ratio = contrastRatio(fgRgb, bgRgb);
@@ -915,7 +1160,9 @@ function auditCssTokenContrast() {
         tokens,
       );
       if (!criticalRgb || !hoverBgRgb) {
-        violations.push(`index.css [${themeName}]  danger hover on ${surface.slice(8)}: unable to resolve`);
+        violations.push(
+          `index.css [${themeName}]  danger hover on ${surface.slice(8)}: unable to resolve`,
+        );
         continue;
       }
       const ratio = contrastRatio(criticalRgb, hoverBgRgb);
@@ -937,4 +1184,6 @@ if (violations.length > 0) {
   for (const v of violations) console.error('  ' + v);
   process.exit(1);
 }
-console.log(`lint:design — clean (${contrastChecks} token contrast pairs verified across dark, light, and beamer themes).`);
+console.log(
+  `lint:design — clean (${contrastChecks} token contrast pairs verified across dark, light, and beamer themes).`,
+);

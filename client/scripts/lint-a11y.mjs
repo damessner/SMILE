@@ -341,9 +341,7 @@ function hasHoverLineClampWithoutFocusWithin(attrs) {
     /(?:^|:)(?:group-)?hover:line-clamp-none$/.test(token),
   );
   if (!hasHoverUnclamp) return false;
-  return !tokens.some((token) =>
-    /(?:^|:)(?:group-)?focus-within:line-clamp-none$/.test(token),
-  );
+  return !tokens.some((token) => /(?:^|:)(?:group-)?focus-within:line-clamp-none$/.test(token));
 }
 
 function hasExplicitVisualDimensions(attrs) {
@@ -476,10 +474,14 @@ function findUndersizedTargetPatterns(tag, attrs) {
       issues.push(`sub-24px height override (${sub24HeightTokens.join(', ')}) in triggerClassName`);
     }
     if (sub24MinWidthTokens.length > 0) {
-      issues.push(`sub-24px min-width override (${sub24MinWidthTokens.join(', ')}) in triggerClassName`);
+      issues.push(
+        `sub-24px min-width override (${sub24MinWidthTokens.join(', ')}) in triggerClassName`,
+      );
     }
     if (sub24MinHeightTokens.length > 0) {
-      issues.push(`sub-24px min-height override (${sub24MinHeightTokens.join(', ')}) in triggerClassName`);
+      issues.push(
+        `sub-24px min-height override (${sub24MinHeightTokens.join(', ')}) in triggerClassName`,
+      );
     }
     return issues;
   }
@@ -531,7 +533,9 @@ function findUndersizedTargetPatterns(tag, attrs) {
     issues.push(`sub-24px height (${sub24HeightTokens.join(', ')}) without min-h-6`);
   }
   if (compactTextTokens.length > 0 && tightPyTokens.length > 0 && !hasMinHeight24) {
-    issues.push(`${compactTextTokens.join(', ')} paired with ${tightPyTokens.join(', ')} without min-h-6`);
+    issues.push(
+      `${compactTextTokens.join(', ')} paired with ${tightPyTokens.join(', ')} without min-h-6`,
+    );
   }
   return issues;
 }
@@ -894,7 +898,11 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         return;
       }
 
-      if ((tag === 'div' || tag === 'span') && hasFocusableTabIndex(attrs) && !hasSpreadAttr(attrs)) {
+      if (
+        (tag === 'div' || tag === 'span') &&
+        hasFocusableTabIndex(attrs) &&
+        !hasSpreadAttr(attrs)
+      ) {
         const hasRole = Boolean(getAttr(attrs, 'role'));
         const hasAccessibleName =
           Boolean(getAttr(attrs, 'aria-label')) || Boolean(getAttr(attrs, 'aria-labelledby'));
@@ -1117,7 +1125,11 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
         }
       }
 
-      if ((tag === 'div' || tag === 'span') && hasFocusableTabIndex(attrs) && !hasSpreadAttr(attrs)) {
+      if (
+        (tag === 'div' || tag === 'span') &&
+        hasFocusableTabIndex(attrs) &&
+        !hasSpreadAttr(attrs)
+      ) {
         const hasRole = Boolean(getAttr(attrs, 'role'));
         const hasAccessibleName =
           Boolean(getAttr(attrs, 'aria-label')) || Boolean(getAttr(attrs, 'aria-labelledby'));
@@ -1197,8 +1209,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
   return fileViolations;
 }
 
-const isCliEntry =
-  Boolean(process.argv[1]) && resolve(process.argv[1]) === import.meta.filename;
+const isCliEntry = Boolean(process.argv[1]) && resolve(process.argv[1]) === import.meta.filename;
 
 if (isCliEntry) {
   const violations = [];

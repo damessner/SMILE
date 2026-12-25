@@ -33,7 +33,7 @@ function renderModal(onClose = vi.fn()) {
   return render(
     <ToastProvider>
       <AdminRestoreModal onClose={onClose} />
-    </ToastProvider>
+    </ToastProvider>,
   );
 }
 
@@ -80,7 +80,9 @@ describe('AdminRestoreModal (Task 6)', () => {
     await user.click(screen.getByText('Neuestes Backup wiederherstellen'));
 
     // Confirmation step is visible
-    expect(screen.getByText('Sicherheitsüberprüfung: Datenbank wiederherstellen')).toBeInTheDocument();
+    expect(
+      screen.getByText('Sicherheitsüberprüfung: Datenbank wiederherstellen'),
+    ).toBeInTheDocument();
     const submitBtn = screen.getByRole('button', { name: /Jetzt wiederherstellen/i });
     expect(submitBtn).toBeDisabled();
 
@@ -102,7 +104,9 @@ describe('AdminRestoreModal (Task 6)', () => {
     });
 
     // Success screen
-    expect(await screen.findByText('Wiederherstellung erfolgreich abgeschlossen!')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Wiederherstellung erfolgreich abgeschlossen!'),
+    ).toBeInTheDocument();
     expect(screen.getByText('pre-restore-safety-2026-10-10_1645.dump')).toBeInTheDocument();
   });
 
@@ -115,12 +119,16 @@ describe('AdminRestoreModal (Task 6)', () => {
     });
 
     await user.click(screen.getByText('Neuestes Backup wiederherstellen'));
-    expect(screen.getByText('Sicherheitsüberprüfung: Datenbank wiederherstellen')).toBeInTheDocument();
+    expect(
+      screen.getByText('Sicherheitsüberprüfung: Datenbank wiederherstellen'),
+    ).toBeInTheDocument();
 
     const cancelBtn = screen.getByRole('button', { name: 'Abbrechen' });
     await user.click(cancelBtn);
 
-    expect(screen.queryByText('Sicherheitsüberprüfung: Datenbank wiederherstellen')).not.toBeInTheDocument();
+    expect(
+      screen.queryByText('Sicherheitsüberprüfung: Datenbank wiederherstellen'),
+    ).not.toBeInTheDocument();
     expect(screen.getByText('Vorhandene Backups (2)')).toBeInTheDocument();
   });
 

@@ -103,7 +103,10 @@ describe('unknown WebSocket message types', () => {
     const socket = new TestSocket();
     handleWebSocketConnection(socket, user, 'Lehrkraft');
 
-    await socket.receive({ type: 'NOT_A_REAL_EVENT', payload: { secret: 'do-not-log-this-value' } });
+    await socket.receive({
+      type: 'NOT_A_REAL_EVENT',
+      payload: { secret: 'do-not-log-this-value' },
+    });
 
     const logs = unknownTypeLogs();
     expect(logs).toEqual([
@@ -157,7 +160,9 @@ describe('unknown WebSocket message types', () => {
 
     const logs = unknownTypeLogs();
     expect(logs).toHaveLength(2);
-    expect(logs[1]).toEqual(expect.objectContaining({ messageType: 'NOISY', suppressedSinceLastLog: 3 }));
+    expect(logs[1]).toEqual(
+      expect.objectContaining({ messageType: 'NOISY', suppressedSinceLastLog: 3 }),
+    );
     expect(socket.messages).toEqual([]);
   });
 

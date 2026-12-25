@@ -1,10 +1,6 @@
 import React from 'react';
 import { FormField } from '../ui';
-import {
-  RETROACTIVE_TIMEOUT_DAYS,
-  earliestRetroactiveDateKey,
-  localDateKey,
-} from './dateHelpers';
+import { RETROACTIVE_TIMEOUT_DAYS, earliestRetroactiveDateKey, localDateKey } from './dateHelpers';
 
 interface LessonSlotFieldsProps {
   enabled: boolean;

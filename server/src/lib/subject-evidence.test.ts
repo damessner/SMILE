@@ -12,7 +12,13 @@ import { buildSubjectEvidence } from './subject-evidence.js';
  * contradicts the grid a teacher is looking at.
  */
 describe('buildSubjectEvidence', () => {
-  const row = (subjectCode: string, positiveCount: number, totalRated = 4, teacherShort = 'KV', updatedAt?: string) => ({
+  const row = (
+    subjectCode: string,
+    positiveCount: number,
+    totalRated = 4,
+    teacherShort = 'KV',
+    updatedAt?: string,
+  ) => ({
     subjectCode,
     positiveCount,
     totalRated,
@@ -21,10 +27,7 @@ describe('buildSubjectEvidence', () => {
   });
 
   it('keeps one entry per canonical subject', () => {
-    const evidence = buildSubjectEvidence([
-      row('D', 3, 4, 'KV'),
-      row('SD', 5, 4, 'MED'),
-    ]);
+    const evidence = buildSubjectEvidence([row('D', 3, 4, 'KV'), row('SD', 5, 4, 'MED')]);
 
     expect(evidence).toHaveLength(1);
     expect(evidence[0]!.subjectCode).toBe('D');

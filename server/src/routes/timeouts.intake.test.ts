@@ -17,7 +17,10 @@ const mocks = vi.hoisted(() => ({
   isSchoolLeader: false,
   canActOnTimeout: true,
   classAccess: { exists: true, canRecord: true },
-  teacherById: new Map<number, { id: number; shortName: string; fullName: string; active: boolean }>([
+  teacherById: new Map<
+    number,
+    { id: number; shortName: string; fullName: string; active: boolean }
+  >([
     [42, { id: 42, shortName: 'LW1', fullName: 'LW Aufsicht', active: true }],
     [77, { id: 77, shortName: 'MUE', fullName: 'Max Müller', active: true }],
     [88, { id: 88, shortName: 'OLD', fullName: 'Alt Lehrer', active: false }],
@@ -205,7 +208,13 @@ describe('Lernwerkstatt intake & same-day duplicate checks', () => {
 
   it('GET /api/timeouts/intake-context marks canSelectSender=false in viewAs mode', async () => {
     mocks.isSchoolLeader = true;
-    currentUser = { id: 'u-slc', username: 'slc', role: 'head_teacher', teacherId: 42, viewAs: true };
+    currentUser = {
+      id: 'u-slc',
+      username: 'slc',
+      role: 'head_teacher',
+      teacherId: 42,
+      viewAs: true,
+    };
     mocks.selectQueue.push([], [], []);
 
     const res = await app!.inject({ method: 'GET', url: '/api/timeouts/intake-context' });
@@ -327,20 +336,23 @@ describe('Lernwerkstatt intake & same-day duplicate checks', () => {
     const retroDate = `${y}-${m}-${d}`;
 
     // 1. exact slot duplicate check -> [], 2. same-day check -> existing row
-    mocks.selectQueue.push([], [
-      {
-        id: 'to-300',
-        pupilId: 101,
-        classId: 3,
-        status: 'resolved',
-        sentAt: new Date(`${retroDate}T08:40:00`),
-        retroactive: false,
-        taskAssignment: 'Störung in Deutsch',
-        sentByTeacherId: 77,
-        sentByTeacherShort: 'MUE',
-        sentByTeacherName: 'Max Müller',
-      },
-    ]);
+    mocks.selectQueue.push(
+      [],
+      [
+        {
+          id: 'to-300',
+          pupilId: 101,
+          classId: 3,
+          status: 'resolved',
+          sentAt: new Date(`${retroDate}T08:40:00`),
+          retroactive: false,
+          taskAssignment: 'Störung in Deutsch',
+          sentByTeacherId: 77,
+          sentByTeacherShort: 'MUE',
+          sentByTeacherName: 'Max Müller',
+        },
+      ],
+    );
 
     const conflictRes = await app!.inject({
       method: 'POST',

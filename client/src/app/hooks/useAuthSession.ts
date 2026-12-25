@@ -41,6 +41,7 @@ export function useAuthSession({
   };
 
   // 1. Check Auth on mount
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Auth boot runs once on mount; handleAuthenticated is not memoized.
   const boot = useCallback(async () => {
     setLoadingAuth(true);
     try {
@@ -64,6 +65,7 @@ export function useAuthSession({
     void boot();
   }, [boot]);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: State setters and clearClassState are stable; re-register only when currentUser or toast changes.
   const handleSessionExpired = useCallback(() => {
     if (currentUser) toast.error('Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.');
     setCurrentUser(null);
@@ -114,9 +116,7 @@ export function useAuthSession({
   }, []);
 
   const updateRecoveryEmail = useCallback((email: string | null) => {
-    setCurrentUser((prev) =>
-      prev ? { ...prev, email, hasRecoveryEmail: Boolean(email) } : prev,
-    );
+    setCurrentUser((prev) => (prev ? { ...prev, email, hasRecoveryEmail: Boolean(email) } : prev));
   }, []);
 
   return {

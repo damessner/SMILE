@@ -356,7 +356,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
   });
 
   it('excludes zero-incident green pupils from Hotspots and hides Hotspots when all incidents are zero', async () => {
-    const { container, unmount } = render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    const { container, unmount } = render(
+      <SchoolStatistics initialClassId={10} currentUser={mockUser} />,
+    );
 
     await waitFor(() => {
       expect(screen.getByText(/Hotspots/i)).toBeInTheDocument();
@@ -556,13 +558,18 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     const getPupilOrder = () => {
       const tables = container.querySelectorAll('table');
       const pupilTable = tables[tables.length - 1]!;
-      return Array.from(pupilTable.querySelectorAll('tbody tr')).map(
-        (tr) => tr.querySelector('th[scope="row"]')?.textContent?.trim(),
+      return Array.from(pupilTable.querySelectorAll('tbody tr')).map((tr) =>
+        tr.querySelector('th[scope="row"]')?.textContent?.trim(),
       );
     };
 
     await waitFor(() => {
-      expect(getPupilOrder()).toEqual(['Clara Meister', 'Anna Muster', 'Dora Unranked', 'Ben Problem']);
+      expect(getPupilOrder()).toEqual([
+        'Clara Meister',
+        'Anna Muster',
+        'Dora Unranked',
+        'Ben Problem',
+      ]);
     });
 
     // SortTh button labels stay distinct from card filter buttons
@@ -572,11 +579,21 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     // Sort by Rang (desc: Meister -> Geselle -> Lehrling -> unranked last)
     const rangBtn = screen.getByRole('button', { name: 'Nach Rang sortieren' });
     fireEvent.click(rangBtn);
-    expect(getPupilOrder()).toEqual(['Clara Meister', 'Anna Muster', 'Ben Problem', 'Dora Unranked']);
+    expect(getPupilOrder()).toEqual([
+      'Clara Meister',
+      'Anna Muster',
+      'Ben Problem',
+      'Dora Unranked',
+    ]);
 
     // Sort by Rang (asc: Lehrling -> Geselle -> Meister -> unranked still last)
     fireEvent.click(rangBtn);
-    expect(getPupilOrder()).toEqual(['Ben Problem', 'Anna Muster', 'Clara Meister', 'Dora Unranked']);
+    expect(getPupilOrder()).toEqual([
+      'Ben Problem',
+      'Anna Muster',
+      'Clara Meister',
+      'Dora Unranked',
+    ]);
 
     // Sort by Mahnstufe (desc: Stufe 5 -> Stufe 1 -> no Mahnstufe / positive stage at bottom)
     const stageBtn = screen.getByRole('button', { name: 'Nach Mahnstufe sortieren' });
@@ -594,11 +611,21 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     // Sort by Trend 14T (desc: +2 -> 0 -> -1 -> missing trend last)
     const trendBtn = screen.getByRole('button', { name: 'Nach Trend 14T sortieren' });
     fireEvent.click(trendBtn);
-    expect(getPupilOrder()).toEqual(['Ben Problem', 'Clara Meister', 'Anna Muster', 'Dora Unranked']);
+    expect(getPupilOrder()).toEqual([
+      'Ben Problem',
+      'Clara Meister',
+      'Anna Muster',
+      'Dora Unranked',
+    ]);
 
     // Sort by Trend 14T (asc: -1 -> 0 -> +2 -> missing trend still last)
     fireEvent.click(trendBtn);
-    expect(getPupilOrder()).toEqual(['Anna Muster', 'Clara Meister', 'Ben Problem', 'Dora Unranked']);
+    expect(getPupilOrder()).toEqual([
+      'Anna Muster',
+      'Clara Meister',
+      'Ben Problem',
+      'Dora Unranked',
+    ]);
   });
 
   it('STRICT CONSTRAINT: no subjective evaluation and no mention of "Konferenz" in UI', async () => {
@@ -651,13 +678,17 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       return 'blob:mock-csv';
     });
     URL.revokeObjectURL = vi.fn();
-    const anchorClickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    const anchorClickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {});
 
     try {
       render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
 
       await waitFor(() => {
-        expect(screen.getByTitle('Gefilterte Schülerliste als CSV herunterladen')).toBeInTheDocument();
+        expect(
+          screen.getByTitle('Gefilterte Schülerliste als CSV herunterladen'),
+        ).toBeInTheDocument();
       });
 
       fireEvent.click(screen.getByTitle('Gefilterte Schülerliste als CSV herunterladen'));
@@ -926,7 +957,10 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const originalCreateElement = document.createElement.bind(document);
     const anchors: HTMLAnchorElement[] = [];
-    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((
+      tagName: string,
+      options?: ElementCreationOptions,
+    ) => {
       const el = originalCreateElement(tagName, options);
       if (tagName.toLowerCase() === 'a') anchors.push(el as HTMLAnchorElement);
       return el;
@@ -959,8 +993,12 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       });
 
       // Active period is shown in the header and print header
-      expect(screen.getAllByText(/Zeitraum: 01\.10\.2026 – 31\.10\.2026/).length).toBeGreaterThanOrEqual(2);
-      expect(container.querySelector('.print\\:block')?.textContent).toContain('01.10.2026 – 31.10.2026');
+      expect(
+        screen.getAllByText(/Zeitraum: 01\.10\.2026 – 31\.10\.2026/).length,
+      ).toBeGreaterThanOrEqual(2);
+      expect(container.querySelector('.print\\:block')?.textContent).toContain(
+        '01.10.2026 – 31.10.2026',
+      );
 
       // Export CSV -> filename includes start and end dates
       fireEvent.click(screen.getByRole('button', { name: /CSV/i }));
@@ -972,7 +1010,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       fireEvent.change(vonInput, { target: { value: '2026-11-10' } });
       fireEvent.change(bisInput, { target: { value: '2026-11-01' } });
 
-      expect(screen.getByRole('alert')).toHaveTextContent(/Startdatum darf nicht nach dem Enddatum liegen/i);
+      expect(screen.getByRole('alert')).toHaveTextContent(
+        /Startdatum darf nicht nach dem Enddatum liegen/i,
+      );
       expect(api.getStatistics).toHaveBeenCalledTimes(callsBeforeInvalid);
     } finally {
       clickSpy.mockRestore();
@@ -983,7 +1023,10 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
   it('renders clean zero state and empty heatmap message when selected range has no incidents', async () => {
     const emptyData = {
       ...mockData,
-      meta: { lastUntisSyncAt: null, dateRange: { startDate: '2026-12-24', endDate: '2026-12-31' } },
+      meta: {
+        lastUntisSyncAt: null,
+        dateRange: { startDate: '2026-12-24', endDate: '2026-12-31' },
+      },
       cardsSummary: {
         totals: { green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0, total: 0 },
         incidentsByDayOfWeek: [
@@ -1133,8 +1176,19 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
   it('filters class, jumps to Schulalltag, and opens PupilProfileModal on history tab from HotspotsPanel', async () => {
     const onNavigateToClass = vi.fn();
     (api.getPupilBehaviorProfile as any).mockResolvedValue({
-      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
-      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      pupil: {
+        id: 2,
+        fullName: 'Ben Problem',
+        classId: 10,
+        className: '3a',
+        currentRank: 'Lehrling',
+      },
+      calculation: {
+        currentStage: -5,
+        behaviorGrade: 'Wenig zufriedenstellend',
+        positiveCount: 0,
+        negativeCount: 4,
+      },
       stages: [],
       cards: [],
       timeouts: [],
@@ -1394,7 +1448,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     const positiveShareHeading = screen.getByText(/Positiv-Anteil/i);
     expect(positiveShareHeading.closest('button')).toBeNull();
     await user.click(positiveShareHeading);
-    expect(screen.queryByRole('complementary', { name: 'Vorfallsdetails' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('complementary', { name: 'Vorfallsdetails' }),
+    ).not.toBeInTheDocument();
 
     // Clicking the Gelb KPI tile opens the drawer filtered by cardType=yellow
     const yellowKpiBtn = screen.getByRole('button', { name: /Gelb: 2 Gelbe Karten/i });
@@ -1417,7 +1473,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     // Clicking the active Gelb legend chip toggles the drawer closed
     await user.click(yellowLegendBtn);
-    expect(screen.queryByRole('complementary', { name: 'Vorfallsdetails' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('complementary', { name: 'Vorfallsdetails' }),
+    ).not.toBeInTheDocument();
     expect(yellowKpiBtn).toHaveAttribute('aria-pressed', 'false');
     expect(yellowLegendBtn).toHaveAttribute('aria-pressed', 'false');
     expect(window.location.search).not.toContain('cardType=');
@@ -1520,13 +1578,14 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     const originalCreateElement = document.createElement.bind(document);
     const anchors: HTMLAnchorElement[] = [];
-    const createElementSpy = vi
-      .spyOn(document, 'createElement')
-      .mockImplementation(((tagName: string, options?: ElementCreationOptions) => {
-        const el = originalCreateElement(tagName, options);
-        if (tagName.toLowerCase() === 'a') anchors.push(el as HTMLAnchorElement);
-        return el;
-      }) as typeof document.createElement);
+    const createElementSpy = vi.spyOn(document, 'createElement').mockImplementation(((
+      tagName: string,
+      options?: ElementCreationOptions,
+    ) => {
+      const el = originalCreateElement(tagName, options);
+      if (tagName.toLowerCase() === 'a') anchors.push(el as HTMLAnchorElement);
+      return el;
+    }) as typeof document.createElement);
 
     try {
       render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
@@ -1569,7 +1628,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       expect(Array.from(csvBytes.slice(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
       const csvText = new TextDecoder('utf-8').decode(csvBytes.slice(3));
 
-      expect(csvText).toContain('"Datum";"Typ";"Schüler";"Klasse";"Lehrkraft";"Tag";"Notiz";"Wochentag";"Stunde"');
+      expect(csvText).toContain(
+        '"Datum";"Typ";"Schüler";"Klasse";"Lehrkraft";"Tag";"Notiz";"Wochentag";"Stunde"',
+      );
       expect(csvText).toContain('"\'=SUM(A1:A2)"');
       expect(csvText).toContain('"\'+cmd|calc"');
       expect(csvText).toContain('"\'-danger"');
@@ -1736,21 +1797,23 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
   it('debounces rapid drawer search typing into one API call, aborts superseded requests, and resets search immediately on filter switch', async () => {
     const signals: AbortSignal[] = [];
     const pendingResolvers: Array<(val: api.StatisticsIncidentsResponse) => void> = [];
-    (api.getStatisticsIncidents as any).mockImplementation((params: api.StatisticsIncidentsParams) => {
-      if (params.signal) signals.push(params.signal);
-      if (params.q === 'Mathematik') {
-        return new Promise<api.StatisticsIncidentsResponse>((resolve) => {
-          pendingResolvers.push(resolve);
+    (api.getStatisticsIncidents as any).mockImplementation(
+      (params: api.StatisticsIncidentsParams) => {
+        if (params.signal) signals.push(params.signal);
+        if (params.q === 'Mathematik') {
+          return new Promise<api.StatisticsIncidentsResponse>((resolve) => {
+            pendingResolvers.push(resolve);
+          });
+        }
+        return Promise.resolve({
+          items: [],
+          total: 0,
+          limit: 50,
+          offset: 0,
+          hasMore: false,
         });
-      }
-      return Promise.resolve({
-        items: [],
-        total: 0,
-        limit: 50,
-        offset: 0,
-        hasMore: false,
-      });
-    });
+      },
+    );
 
     render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
     await screen.findByText(/Heatmap: Wochentag/i);
@@ -1818,8 +1881,19 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
   it('filters class, jumps to Schulalltag, and opens PupilProfileModal on history tab from HotspotsPanel', async () => {
     const onNavigateToClass = vi.fn();
     (api.getPupilBehaviorProfile as any).mockResolvedValue({
-      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
-      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      pupil: {
+        id: 2,
+        fullName: 'Ben Problem',
+        classId: 10,
+        className: '3a',
+        currentRank: 'Lehrling',
+      },
+      calculation: {
+        currentStage: -5,
+        behaviorGrade: 'Wenig zufriedenstellend',
+        positiveCount: 0,
+        negativeCount: 4,
+      },
       stages: [],
       cards: [],
       timeouts: [],
@@ -1972,8 +2046,19 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       hasMore: false,
     });
     (api.getPupilBehaviorProfile as any).mockResolvedValue({
-      pupil: { id: 2, fullName: 'Ben Problem', classId: 10, className: '3a', currentRank: 'Lehrling' },
-      calculation: { currentStage: -5, behaviorGrade: 'Wenig zufriedenstellend', positiveCount: 0, negativeCount: 4 },
+      pupil: {
+        id: 2,
+        fullName: 'Ben Problem',
+        classId: 10,
+        className: '3a',
+        currentRank: 'Lehrling',
+      },
+      calculation: {
+        currentStage: -5,
+        behaviorGrade: 'Wenig zufriedenstellend',
+        positiveCount: 0,
+        negativeCount: 4,
+      },
       stages: [],
       cards: [],
       timeouts: [],
@@ -2003,7 +2088,6 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
     expect(await screen.findByText('Noch keine Maßnahmen dokumentiert')).toBeInTheDocument();
   });
 
-
   it('documents negative-incident scope (Gelb, Rot, Time-Out) in Trend 14T tooltips', async () => {
     const trendData = {
       ...mockData,
@@ -2018,7 +2102,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
 
     render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
     expect(
-      await screen.findByRole('button', { name: /Negative Vorfälle \(Gelb, Rot, Time-Out\) — Letzte 14 Tage: 1 · davor: 2/i }),
+      await screen.findByRole('button', {
+        name: /Negative Vorfälle \(Gelb, Rot, Time-Out\) — Letzte 14 Tage: 1 · davor: 2/i,
+      }),
     ).toBeInTheDocument();
   });
 });

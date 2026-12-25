@@ -271,7 +271,8 @@ export const LernwerkstattIntakeModal: React.FC<LernwerkstattIntakeModalProps> =
             Schüler*in in Lernwerkstatt eintragen
           </h2>
           <p className="text-sm text-on-surface-variant mt-0.5">
-            Schüler*in suchen – Klasse und Lehrkraft laut aktueller Stunde werden automatisch vorgeschlagen.
+            Schüler*in suchen – Klasse und Lehrkraft laut aktueller Stunde werden automatisch
+            vorgeschlagen.
           </p>
         </div>
         <button
@@ -380,7 +381,10 @@ export const LernwerkstattIntakeModal: React.FC<LernwerkstattIntakeModalProps> =
               {/* Same-day existing Time-Out notice */}
               {!isCooldown && (checkingSameDay || sameDayIncidents.length > 0) && (
                 <div className="rounded-2xl border border-caution-dim/45 bg-caution-dim/10 p-3 flex items-start gap-2.5 text-sm">
-                  <TriangleAlert className="w-4 h-4 text-caution shrink-0 mt-0.5" aria-hidden="true" />
+                  <TriangleAlert
+                    className="w-4 h-4 text-caution shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
                   <div className="min-w-0 space-y-0.5">
                     {checkingSameDay ? (
                       <p className="text-xs text-on-surface-variant">Prüfe heutige Meldungen...</p>
@@ -453,7 +457,9 @@ export const LernwerkstattIntakeModal: React.FC<LernwerkstattIntakeModalProps> =
                     <strong className="text-on-surface">{matchingLesson.teacherShort}</strong> ·{' '}
                     {matchingLesson.subjectName || matchingLesson.subjectCode}
                     {matchingLesson.room ? ` (${matchingLesson.room})` : ''}
-                    {teacherManuallyEdited ? ' — manuell angepasst' : ' — automatisch vorgeschlagen'}
+                    {teacherManuallyEdited
+                      ? ' — manuell angepasst'
+                      : ' — automatisch vorgeschlagen'}
                   </span>
                 ) : (
                   <span>

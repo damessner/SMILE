@@ -17,7 +17,7 @@ export interface BeobachtungsGridProps {
     itemKey: string,
     rating: string,
     expectedVersion: number,
-    subjectCode: string
+    subjectCode: string,
   ) => void | Promise<void>;
   isLockedByConference: boolean;
   canRate?: boolean;
@@ -25,9 +25,18 @@ export interface BeobachtungsGridProps {
   submissionDeadline?: string | null;
   mySubjects?: GridSubject[];
   selectedPupilIdProp?: number | null;
-  onSubmitPupil?: (pupilId: number, proposedStatus?: string, comment?: string, subjectCode?: string) => Promise<void>;
+  onSubmitPupil?: (
+    pupilId: number,
+    proposedStatus?: string,
+    comment?: string,
+    subjectCode?: string,
+  ) => Promise<void>;
   onReopenPupil?: (pupilId: number, subjectCode?: string) => Promise<void>;
-  onBatchUpdate?: (pupilId: number, items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>, subjectCode?: string) => Promise<void>;
+  onBatchUpdate?: (
+    pupilId: number,
+    items: Array<{ criterionId: string; itemKey: string; rating: string; version: number }>,
+    subjectCode?: string,
+  ) => Promise<void>;
   currentTeacherId?: number;
 }
 

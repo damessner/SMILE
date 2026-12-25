@@ -55,11 +55,13 @@ vi.mock('../../db/index.js', () => {
         if (values.status === 'processing') {
           // Batched optimistic claim with atomic attempts + 1
           affected = mocks.rows.filter(
-            (row) => row.status === 'pending' && (targetIds.size === 0 || targetIds.has(String(row.id))),
+            (row) =>
+              row.status === 'pending' && (targetIds.size === 0 || targetIds.has(String(row.id))),
           );
           for (const row of affected) {
             row.status = 'processing';
-            row.attempts = typeof values.attempts === 'number' ? values.attempts : (row.attempts ?? 0) + 1;
+            row.attempts =
+              typeof values.attempts === 'number' ? values.attempts : (row.attempts ?? 0) + 1;
             if (values.updatedAt !== undefined) row.updatedAt = values.updatedAt;
           }
         } else if (values.status === 'pending' && values.lastError === undefined) {
@@ -182,7 +184,9 @@ describe('WebUntis outbox worker', () => {
     const row = pendingRow();
     mocks.rows.push(row);
     mocks.createEntry.mockRejectedValueOnce(
-      new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', { retryable: true }),
+      new WebUntisError('WEBUNTIS_UNAVAILABLE', 'WebUntis ist nicht erreichbar.', {
+        retryable: true,
+      }),
     );
 
     const result = await processWebUntisOutbox({ now: new Date(2026, 10, 5, 9, 40) });
@@ -301,7 +305,13 @@ describe('WebUntis outbox worker', () => {
       getDailyTimetable: mocks.getDailyTimetable,
     });
     mocks.getDailyTimetable.mockResolvedValueOnce([
-      { id: 898701, startTime: 840, endTime: 930, status: 'regular', teachers: [{ id: 101, name: 'OFJ' }] },
+      {
+        id: 898701,
+        startTime: 840,
+        endTime: 930,
+        status: 'regular',
+        teachers: [{ id: 101, name: 'OFJ' }],
+      },
     ]);
 
     const row = pendingRow();
@@ -327,10 +337,22 @@ describe('WebUntis outbox worker', () => {
 
   it('deduplicates timetable RPCs per (client, date, classId) across personal and service rows and uses 4 DB queries on happy path', async () => {
     const personalTimetable = vi.fn(async () => [
-      { id: 898701, startTime: 840, endTime: 930, status: 'regular', teachers: [{ id: 101, name: 'OFJ' }] },
+      {
+        id: 898701,
+        startTime: 840,
+        endTime: 930,
+        status: 'regular',
+        teachers: [{ id: 101, name: 'OFJ' }],
+      },
     ]);
     const serviceTimetable = vi.fn(async () => [
-      { id: 898702, startTime: 840, endTime: 930, status: 'regular', teachers: [{ id: 102, name: 'BER' }] },
+      {
+        id: 898702,
+        startTime: 840,
+        endTime: 930,
+        status: 'regular',
+        teachers: [{ id: 102, name: 'BER' }],
+      },
     ]);
     const personalClient = {
       createKlassenbuchEntry: mocks.createEntry,
@@ -463,7 +485,9 @@ describe('WebUntis outbox worker', () => {
     mocks.resolve.mockResolvedValue({ client: sharedClient, account: 'personal' });
 
     for (let i = 0; i < 10; i++) {
-      mocks.rows.push(pendingRow({ id: `conc-${i}`, payload: { ...pendingRow().payload, pupilId: 400 + i } }));
+      mocks.rows.push(
+        pendingRow({ id: `conc-${i}`, payload: { ...pendingRow().payload, pupilId: 400 + i } }),
+      );
     }
 
     const result = await processWebUntisOutbox({
@@ -490,10 +514,22 @@ describe('WebUntis outbox worker', () => {
     };
     mocks.resolve.mockResolvedValue({ client: sharedClient, account: 'personal' });
 
-    const ok1 = pendingRow({ id: 'partial-ok-1', payload: { ...pendingRow().payload, pupilId: 501 } });
-    const retryRow = pendingRow({ id: 'partial-retry', payload: { ...pendingRow().payload, pupilId: 502 } });
-    const failRow = pendingRow({ id: 'partial-fail', payload: { ...pendingRow().payload, pupilId: 503 } });
-    const ok2 = pendingRow({ id: 'partial-ok-2', payload: { ...pendingRow().payload, pupilId: 504 } });
+    const ok1 = pendingRow({
+      id: 'partial-ok-1',
+      payload: { ...pendingRow().payload, pupilId: 501 },
+    });
+    const retryRow = pendingRow({
+      id: 'partial-retry',
+      payload: { ...pendingRow().payload, pupilId: 502 },
+    });
+    const failRow = pendingRow({
+      id: 'partial-fail',
+      payload: { ...pendingRow().payload, pupilId: 503 },
+    });
+    const ok2 = pendingRow({
+      id: 'partial-ok-2',
+      payload: { ...pendingRow().payload, pupilId: 504 },
+    });
     mocks.rows.push(ok1, retryRow, failRow, ok2);
 
     const now = new Date(2026, 10, 5, 9, 40);

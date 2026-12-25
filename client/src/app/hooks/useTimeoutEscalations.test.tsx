@@ -41,9 +41,19 @@ describe('useTimeoutEscalations smile:timeouts-updated scoping', () => {
         { eventType: 'TIMEOUT_RESOLVED', classId: 202 },
         { eventType: 'TIMEOUT_NO_SHOW', classId: 202 },
         { eventType: 'TIMEOUT_OVERDUE', classId: 202 },
-        { eventType: 'TIMEOUT_ISSUED', classId: 202, kind: 'cooldown', isEscalationTriggered: false },
+        {
+          eventType: 'TIMEOUT_ISSUED',
+          classId: 202,
+          kind: 'cooldown',
+          isEscalationTriggered: false,
+        },
         { eventType: 'TIMEOUT_ISSUED', classId: 202, kind: 'cooldown' },
-        { eventType: 'TIMEOUT_ISSUED', classId: 202, kind: 'timeout', isEscalationTriggered: false },
+        {
+          eventType: 'TIMEOUT_ISSUED',
+          classId: 202,
+          kind: 'timeout',
+          isEscalationTriggered: false,
+        },
         { eventType: 'TIMEOUT_DELETED', classId: 202, kind: 'cooldown' },
       ];
 

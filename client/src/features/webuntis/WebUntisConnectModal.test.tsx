@@ -33,6 +33,24 @@ const CONNECTED_ACCOUNT_STATUS: api.WebUntisAccountStatus = {
   },
 };
 
+function ConnectModalHarness() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        WebUntis verbinden
+      </button>
+      <WebUntisConnectModal
+        isOpen={open}
+        onClose={() => setOpen(false)}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+      />
+    </div>
+  );
+}
+
 describe('WebUntisConnectModal', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -221,7 +239,9 @@ describe('WebUntisConnectModal', () => {
     await user.click(within(alertDialog).getByRole('button', { name: 'Abbrechen' }));
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' }),
+    ).toBeInTheDocument();
     expect(api.disconnectWebUntisAccount).not.toHaveBeenCalled();
     expect(onDisconnected).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -246,12 +266,16 @@ describe('WebUntisConnectModal', () => {
     const disconnectBtn = screen.getByRole('button', { name: 'Konto trennen' });
     await user.click(disconnectBtn);
 
-    expect(screen.getByRole('alertdialog', { name: 'WebUntis-Konto trennen?' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('alertdialog', { name: 'WebUntis-Konto trennen?' }),
+    ).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
 
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' }),
+    ).toBeInTheDocument();
     expect(api.disconnectWebUntisAccount).not.toHaveBeenCalled();
     expect(onDisconnected).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
@@ -359,31 +383,15 @@ describe('WebUntisConnectModal', () => {
     expect(screen.queryByText('Falsches Passwort')).not.toBeInTheDocument();
     expect(screen.getByDisplayValue('NEU')).toBeInTheDocument();
     expect(screen.getByDisplayValue('playground.webuntis.com')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Spielwiese \(Test\)/ }).className).toContain('bg-amber-500/20');
+    expect(screen.getByRole('button', { name: /Spielwiese \(Test\)/ }).className).toContain(
+      'bg-amber-500/20',
+    );
   });
 
   it('focuses the username input via initialFocusRef, traps Tab, closes on Escape, and restores focus', async () => {
     const user = userEvent.setup();
 
-    function Harness() {
-      const [open, setOpen] = React.useState(false);
-      return (
-        <div>
-          <button type="button" onClick={() => setOpen(true)}>
-            WebUntis verbinden
-          </button>
-          <WebUntisConnectModal
-            isOpen={open}
-            onClose={() => setOpen(false)}
-            accountStatus={null}
-            onSuccess={vi.fn()}
-            onDisconnected={vi.fn()}
-          />
-        </div>
-      );
-    }
-
-    renderWithConfirm(<Harness />);
+    renderWithConfirm(<ConnectModalHarness />);
     const trigger = screen.getByRole('button', { name: 'WebUntis verbinden' });
     await user.click(trigger);
 
@@ -436,9 +444,7 @@ describe('WebUntisConnectModal', () => {
     expect(usernameInput).toHaveAccessibleDescription(
       'Bitte geben Sie Ihren WebUntis-Benutzernamen ein.',
     );
-    expect(secretInput).toHaveAccessibleDescription(
-      'Bitte geben Sie Ihr WebUntis-Passwort ein.',
-    );
+    expect(secretInput).toHaveAccessibleDescription('Bitte geben Sie Ihr WebUntis-Passwort ein.');
 
     // Editing clears per-field errors
     fireEvent.change(usernameInput, { target: { value: 'OFJ' } });

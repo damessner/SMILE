@@ -391,7 +391,9 @@ export function useWebUntisOutbox(
   }, [isEligible, refresh, toast]);
 
   const handleAccountConnected = useCallback(async () => {
-    window.dispatchEvent(new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: true } }));
+    window.dispatchEvent(
+      new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: true } }),
+    );
     const previousFailed = outboxRef.current?.failedCount ?? 0;
     const latest = await refresh();
     const failedCount = latest?.failedCount ?? previousFailed;
@@ -401,7 +403,9 @@ export function useWebUntisOutbox(
   }, [refresh, retryOutbox]);
 
   const handleAccountDisconnected = useCallback(async () => {
-    window.dispatchEvent(new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: false } }));
+    window.dispatchEvent(
+      new CustomEvent(WEBUNTIS_ACCOUNT_CHANGED_EVENT, { detail: { connected: false } }),
+    );
     await refresh();
   }, [refresh]);
 

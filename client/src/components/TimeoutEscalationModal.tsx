@@ -265,7 +265,8 @@ const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: Escalat
     status === 'completed' ||
     Boolean(item.parentContactedAt) ||
     (item.contactAttempts ?? 0) > 0;
-  const hasSchedule = status === 'scheduled' || status === 'completed' || Boolean(item.scheduledFor);
+  const hasSchedule =
+    status === 'scheduled' || status === 'completed' || Boolean(item.scheduledFor);
   const isCompleted = status === 'completed';
 
   const step1State = isCompleted || hasSchedule || hasOutreach ? 'done' : 'active';
@@ -350,64 +351,61 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
     [pending],
   );
 
-  const mergeFetchedDrafts = useCallback(
-    (items: EscalationItem[], clearDirtyKey?: string) => {
-      const nextDirty = { ...dirtyKeysRef.current };
-      if (clearDirtyKey) {
-        delete nextDirty[clearDirtyKey];
-        dirtyKeysRef.current = nextDirty;
-        setDirtyKeys(nextDirty);
+  const mergeFetchedDrafts = useCallback((items: EscalationItem[], clearDirtyKey?: string) => {
+    const nextDirty = { ...dirtyKeysRef.current };
+    if (clearDirtyKey) {
+      delete nextDirty[clearDirtyKey];
+      dirtyKeysRef.current = nextDirty;
+      setDirtyKeys(nextDirty);
+    }
+
+    const prevServerItems = serverItemsRef.current;
+    const nextServerItems: Record<string, EscalationItem> = {};
+    const nextStaleUpdates: Record<string, boolean> = {};
+
+    for (const item of items) {
+      const key = escalationKey(item);
+      nextServerItems[key] = item;
+      if (nextDirty[key] && hasServerItemChanged(prevServerItems[key], item)) {
+        nextStaleUpdates[key] = true;
       }
+    }
+    serverItemsRef.current = nextServerItems;
 
-      const prevServerItems = serverItemsRef.current;
-      const nextServerItems: Record<string, EscalationItem> = {};
-      const nextStaleUpdates: Record<string, boolean> = {};
-
+    setDrafts((prev) => {
+      const next = { ...prev };
       for (const item of items) {
         const key = escalationKey(item);
-        nextServerItems[key] = item;
-        if (nextDirty[key] && hasServerItemChanged(prevServerItems[key], item)) {
-          nextStaleUpdates[key] = true;
+        if (nextDirty[key] && prev[key]) {
+          continue;
         }
+        next[key] = itemToDraft(item);
       }
-      serverItemsRef.current = nextServerItems;
+      return next;
+    });
 
-      setDrafts((prev) => {
-        const next = { ...prev };
-        for (const item of items) {
-          const key = escalationKey(item);
-          if (nextDirty[key] && prev[key]) {
-            continue;
-          }
-          next[key] = itemToDraft(item);
-        }
-        return next;
-      });
-
-      setStaleNoticeKeys((prev) => {
-        let changed = false;
-        const next = { ...prev };
-        if (clearDirtyKey && next[clearDirtyKey]) {
-          delete next[clearDirtyKey];
-          changed = true;
-        }
-        for (const item of items) {
-          const key = escalationKey(item);
-          if (nextStaleUpdates[key]) {
-            if (!next[key]) {
-              next[key] = true;
-              changed = true;
-            }
-          } else if (!nextDirty[key] && next[key]) {
-            delete next[key];
+    setStaleNoticeKeys((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      if (clearDirtyKey && next[clearDirtyKey]) {
+        delete next[clearDirtyKey];
+        changed = true;
+      }
+      for (const item of items) {
+        const key = escalationKey(item);
+        if (nextStaleUpdates[key]) {
+          if (!next[key]) {
+            next[key] = true;
             changed = true;
           }
+        } else if (!nextDirty[key] && next[key]) {
+          delete next[key];
+          changed = true;
         }
-        return changed ? next : prev;
-      });
-    },
-    [],
-  );
+      }
+      return changed ? next : prev;
+    });
+  }, []);
 
   const loadData = useCallback(
     async (options?: { clearDirtyKey?: string }) => {
@@ -515,7 +513,11 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   const handleSaveProgress = async (
     item: EscalationItem,
-    options?: { forceCompleted?: boolean; logContactAttempt?: boolean; preserveCompleted?: boolean },
+    options?: {
+      forceCompleted?: boolean;
+      logContactAttempt?: boolean;
+      preserveCompleted?: boolean;
+    },
   ) => {
     const key = escalationKey(item);
     const draft = getDraft(item);
@@ -830,9 +832,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                     className="focus-ring min-h-11 px-4 py-2 rounded-lg bg-positive text-on-accent hover:brightness-110 text-sm font-semibold inline-flex items-center gap-2 transition disabled:opacity-50"
                   >
                     <Check className="w-4 h-4" aria-hidden="true" />
-                    <span>
-                      {isSubmitting ? 'Speichere…' : 'Nachholtermin abgeschlossen'}
-                    </span>
+                    <span>{isSubmitting ? 'Speichere…' : 'Nachholtermin abgeschlossen'}</span>
                   </button>
                 </div>
               </div>
@@ -954,94 +954,94 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
           >
             {renderBackgroundSyncNotice(item)}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-                <div className="md:col-span-3">
-                  <label
-                    htmlFor={`edit-channel-${key}`}
-                    className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
-                  >
-                    Kontaktkanal
-                  </label>
-                  <select
-                    id={`edit-channel-${key}`}
-                    value={draft.contactChannel}
-                    onChange={(e) =>
-                      updateDraft(item, {
-                        contactChannel: e.target.value as EscalationContactChannel | '',
-                      })
-                    }
-                    className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
-                  >
-                    <option value="">Bitte wählen…</option>
-                    <option value="phone">Telefon</option>
-                    <option value="email">E-Mail</option>
-                    <option value="in_person">Persönlich</option>
-                    <option value="other">Sonstiges</option>
-                  </select>
-                </div>
-
-                <div className="md:col-span-4">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label
-                      htmlFor={`edit-schedule-${key}`}
-                      className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted"
-                    >
-                      Nachholtermin
-                    </label>
-                    <span className="text-2xs text-on-surface-muted tabular-nums">
-                      {getViennaZoneLabel(draft.scheduledForLocal)}
-                    </span>
-                  </div>
-                  <input
-                    id={`edit-schedule-${key}`}
-                    type="datetime-local"
-                    value={draft.scheduledForLocal}
-                    onChange={(e) => updateDraft(item, { scheduledForLocal: e.target.value })}
-                    className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2 tabular-nums"
-                  />
-                </div>
-
-                <div className="md:col-span-5">
-                  <label
-                    htmlFor={`edit-notes-${key}`}
-                    className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
-                  >
-                    Notizen
-                  </label>
-                  <input
-                    id={`edit-notes-${key}`}
-                    type="text"
-                    value={draft.notes}
-                    onChange={(e) => updateDraft(item, { notes: e.target.value })}
-                    className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    applyServerSnapshot(item);
-                    setEditingCompletedKey(null);
-                  }}
-                  className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface-variant hover:text-on-surface hover:bg-surface-2 text-sm font-medium transition"
+              <div className="md:col-span-3">
+                <label
+                  htmlFor={`edit-channel-${key}`}
+                  className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
                 >
-                  Abbrechen
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={() =>
-                    void handleSaveProgress(item, {
-                      preserveCompleted: true,
-                      logContactAttempt: false,
+                  Kontaktkanal
+                </label>
+                <select
+                  id={`edit-channel-${key}`}
+                  value={draft.contactChannel}
+                  onChange={(e) =>
+                    updateDraft(item, {
+                      contactChannel: e.target.value as EscalationContactChannel | '',
                     })
                   }
-                  className="focus-ring min-h-11 px-4 py-2 rounded-lg bg-accent text-on-accent hover:brightness-110 text-sm font-semibold transition disabled:opacity-50"
+                  className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
                 >
-                  {isSubmitting ? 'Speichere…' : 'Änderungen speichern'}
-                </button>
+                  <option value="">Bitte wählen…</option>
+                  <option value="phone">Telefon</option>
+                  <option value="email">E-Mail</option>
+                  <option value="in_person">Persönlich</option>
+                  <option value="other">Sonstiges</option>
+                </select>
               </div>
+
+              <div className="md:col-span-4">
+                <div className="flex items-center justify-between gap-2 mb-1.5">
+                  <label
+                    htmlFor={`edit-schedule-${key}`}
+                    className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted"
+                  >
+                    Nachholtermin
+                  </label>
+                  <span className="text-2xs text-on-surface-muted tabular-nums">
+                    {getViennaZoneLabel(draft.scheduledForLocal)}
+                  </span>
+                </div>
+                <input
+                  id={`edit-schedule-${key}`}
+                  type="datetime-local"
+                  value={draft.scheduledForLocal}
+                  onChange={(e) => updateDraft(item, { scheduledForLocal: e.target.value })}
+                  className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2 tabular-nums"
+                />
+              </div>
+
+              <div className="md:col-span-5">
+                <label
+                  htmlFor={`edit-notes-${key}`}
+                  className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
+                >
+                  Notizen
+                </label>
+                <input
+                  id={`edit-notes-${key}`}
+                  type="text"
+                  value={draft.notes}
+                  onChange={(e) => updateDraft(item, { notes: e.target.value })}
+                  className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  applyServerSnapshot(item);
+                  setEditingCompletedKey(null);
+                }}
+                className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface-variant hover:text-on-surface hover:bg-surface-2 text-sm font-medium transition"
+              >
+                Abbrechen
+              </button>
+              <button
+                type="button"
+                disabled={isSubmitting}
+                onClick={() =>
+                  void handleSaveProgress(item, {
+                    preserveCompleted: true,
+                    logContactAttempt: false,
+                  })
+                }
+                className="focus-ring min-h-11 px-4 py-2 rounded-lg bg-accent text-on-accent hover:brightness-110 text-sm font-semibold transition disabled:opacity-50"
+              >
+                {isSubmitting ? 'Speichere…' : 'Änderungen speichern'}
+              </button>
+            </div>
           </div>
         )}
 

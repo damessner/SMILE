@@ -20,7 +20,12 @@ const state = vi.hoisted(() => ({
     subjectCode: string;
     subjectName: string;
   }>,
-  globalAccess: { isAdmin: false, isHeadmaster: false, teacherId: 101, classIds: [1] as number[] | null },
+  globalAccess: {
+    isAdmin: false,
+    isHeadmaster: false,
+    teacherId: 101,
+    classIds: [1] as number[] | null,
+  },
   classAccess: {} as Record<number, Record<string, unknown>>,
   useRealGuards: false,
   selectTables: [] as string[],
@@ -47,7 +52,11 @@ vi.mock('../db/index.js', async (importOriginal) => {
       const params = whereExpr ? dialect.sqlToQuery(whereExpr as never).params : [];
       switch (name) {
         case 'school_classes':
-          if (state.useRealGuards && params.length > 0 && params.every((p) => typeof p === 'number')) {
+          if (
+            state.useRealGuards &&
+            params.length > 0 &&
+            params.every((p) => typeof p === 'number')
+          ) {
             return state.classes.filter((c) => params.includes(c.id as number));
           }
           return state.classes;
@@ -87,6 +96,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
         return query;
       },
       orderBy: () => query,
+      // biome-ignore lint/suspicious/noThenProperty: Drizzle query builder mock implements a thenable so callers can await it directly.
       then: <T>(resolve: (value: unknown[]) => T) => Promise.resolve(rows()).then(resolve),
       limit: async () => rows(),
     };
@@ -210,9 +220,31 @@ afterEach(() => {
     // `expiresAt` is explicit and in the future: an `active` row with no expiry is only
     // "current" for the rest of its own day (lib/timeout-activity.ts), so a fixed past
     // `sentAt` would model a stale incident rather than a pupil who is in the room now.
-    { id: 't-active', pupilId: 11, kind: 'timeout', status: 'active', sentAt: new Date(), expiresAt: new Date(Date.now() + 60 * 60 * 1000), taskAssignment: 'Arbeitsblatt' },
-    { id: 't-done', pupilId: 11, kind: 'timeout', status: 'resolved', sentAt: new Date('2026-11-10T08:00:00Z'), taskAssignment: 'Arbeitsblatt' },
-    { id: 'c-done', pupilId: 22, kind: 'cooldown', status: 'resolved', sentAt: new Date('2026-11-11T08:00:00Z'), taskAssignment: 'Pause' },
+    {
+      id: 't-active',
+      pupilId: 11,
+      kind: 'timeout',
+      status: 'active',
+      sentAt: new Date(),
+      expiresAt: new Date(Date.now() + 60 * 60 * 1000),
+      taskAssignment: 'Arbeitsblatt',
+    },
+    {
+      id: 't-done',
+      pupilId: 11,
+      kind: 'timeout',
+      status: 'resolved',
+      sentAt: new Date('2026-11-10T08:00:00Z'),
+      taskAssignment: 'Arbeitsblatt',
+    },
+    {
+      id: 'c-done',
+      pupilId: 22,
+      kind: 'cooldown',
+      status: 'resolved',
+      sentAt: new Date('2026-11-11T08:00:00Z'),
+      taskAssignment: 'Pause',
+    },
   ];
   state.ranks = [{ pupilId: 11, rank: 'Meister' }];
   state.globalAccess = { isAdmin: false, isHeadmaster: false, teacherId: 101, classIds: [1] };
@@ -273,9 +305,33 @@ describe('GET /api/behavior/overview', () => {
       { pupilId: 22, cardType: 'cooldown' },
     ];
     state.incidents = [
-      { id: 'cd-11', pupilId: 11, kind: 'cooldown', status: 'active', sentAt: new Date('2026-11-12T08:00:00Z'), expiresAt: future, taskAssignment: 'Pause' },
-      { id: 't-expired', pupilId: 22, kind: 'timeout', status: 'active', sentAt: new Date('2026-11-12T07:00:00Z'), expiresAt: past, taskAssignment: 'Abgelaufen' },
-      { id: 'cd-22', pupilId: 22, kind: 'cooldown', status: 'resolved', sentAt: new Date('2026-11-11T07:00:00Z'), expiresAt: past, taskAssignment: 'Pause' },
+      {
+        id: 'cd-11',
+        pupilId: 11,
+        kind: 'cooldown',
+        status: 'active',
+        sentAt: new Date('2026-11-12T08:00:00Z'),
+        expiresAt: future,
+        taskAssignment: 'Pause',
+      },
+      {
+        id: 't-expired',
+        pupilId: 22,
+        kind: 'timeout',
+        status: 'active',
+        sentAt: new Date('2026-11-12T07:00:00Z'),
+        expiresAt: past,
+        taskAssignment: 'Abgelaufen',
+      },
+      {
+        id: 'cd-22',
+        pupilId: 22,
+        kind: 'cooldown',
+        status: 'resolved',
+        sentAt: new Date('2026-11-11T07:00:00Z'),
+        expiresAt: past,
+        taskAssignment: 'Pause',
+      },
     ];
 
     const res = await fetchOverview();
@@ -318,7 +374,15 @@ describe('GET /api/behavior/overview', () => {
     yesterday.setDate(yesterday.getDate() - 1);
 
     state.incidents = [
-      { id: 't-stale', pupilId: 11, kind: 'timeout', status: 'active', sentAt: yesterday, expiresAt: null, taskAssignment: 'Gestern' },
+      {
+        id: 't-stale',
+        pupilId: 11,
+        kind: 'timeout',
+        status: 'active',
+        sentAt: yesterday,
+        expiresAt: null,
+        taskAssignment: 'Gestern',
+      },
     ];
 
     const res = await fetchOverview();
@@ -333,7 +397,15 @@ describe('GET /api/behavior/overview', () => {
 
   it('keeps a Time-Out without an expiry that was recorded today', async () => {
     state.incidents = [
-      { id: 't-today', pupilId: 11, kind: 'timeout', status: 'active', sentAt: new Date(), expiresAt: null, taskAssignment: 'Heute' },
+      {
+        id: 't-today',
+        pupilId: 11,
+        kind: 'timeout',
+        status: 'active',
+        sentAt: new Date(),
+        expiresAt: null,
+        taskAssignment: 'Heute',
+      },
     ];
 
     const res = await fetchOverview();
@@ -343,7 +415,12 @@ describe('GET /api/behavior/overview', () => {
 
   it('honours a leadership scope in restricted mode', async () => {
     (configModule.config as { behaviourSchoolWide: boolean }).behaviourSchoolWide = false;
-    state.globalAccess = { isAdmin: true, isHeadmaster: true, teacherId: undefined as never, classIds: null };
+    state.globalAccess = {
+      isAdmin: true,
+      isHeadmaster: true,
+      teacherId: undefined as never,
+      classIds: null,
+    };
 
     const res = await fetchOverview('admin');
     expect(res.statusCode).toBe(200);
@@ -428,11 +505,12 @@ describe('GET /api/behavior/overview', () => {
       // `teaching_assignments`, and `timetable_lessons`.
       const accessTables = state.selectTables
         .slice(1)
-        .filter((t) =>
-          t === 'teachers' ||
-          t === 'school_classes' ||
-          t === 'teaching_assignments' ||
-          t === 'timetable_lessons',
+        .filter(
+          (t) =>
+            t === 'teachers' ||
+            t === 'school_classes' ||
+            t === 'teaching_assignments' ||
+            t === 'timetable_lessons',
         );
       accessCounts[n] = accessTables.length;
       totalSelectCounts[n] = state.selectTables.length;

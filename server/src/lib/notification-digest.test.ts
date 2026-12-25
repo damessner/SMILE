@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const { smtpState, restoreState, sendMailMock, poolQueryMock, insertValuesMock } = vi.hoisted(() => ({
-  smtpState: { configured: false },
-  restoreState: { active: false },
-  sendMailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => true),
-  poolQueryMock: vi.fn(),
-  insertValuesMock: vi.fn(),
-}));
+const { smtpState, restoreState, sendMailMock, poolQueryMock, insertValuesMock } = vi.hoisted(
+  () => ({
+    smtpState: { configured: false },
+    restoreState: { active: false },
+    sendMailMock: vi.fn(
+      async (_mail: { to: string[]; subject: string; text: string; html: string }) => true,
+    ),
+    poolQueryMock: vi.fn(),
+    insertValuesMock: vi.fn(),
+  }),
+);
 
 vi.mock('../db/index.js', () => ({
   getPool: () => ({
@@ -62,7 +66,12 @@ describe('sendDueWeeklyDigests', () => {
     poolQueryMock
       .mockResolvedValueOnce({
         rows: [
-          { user_id: 'u-active', class_id: 3, email: 'active-teacher@example.test', class_name: '3a' },
+          {
+            user_id: 'u-active',
+            class_id: 3,
+            email: 'active-teacher@example.test',
+            class_name: '3a',
+          },
           { user_id: 'u-admin', class_id: 3, email: 'admin@example.test', class_name: '3a' },
         ],
       })
@@ -89,7 +98,10 @@ describe('sendDueWeeklyDigests', () => {
     expect(sendMailMock.mock.calls[0][0].text).toBe(sendMailMock.mock.calls[1][0].text);
     expect(sendMailMock.mock.calls[0][0].html).toBe(sendMailMock.mock.calls[1][0].html);
     expect(insertValuesMock).toHaveBeenCalledTimes(2);
-    expect(insertValuesMock.mock.calls.map(([vals]) => vals.userId)).toEqual(['u-active', 'u-admin']);
+    expect(insertValuesMock.mock.calls.map(([vals]) => vals.userId)).toEqual([
+      'u-active',
+      'u-admin',
+    ]);
   });
 
   it('loads each unique class once across multi-class subscriptions and preserves per-class content', async () => {
@@ -139,7 +151,9 @@ describe('sendDueWeeklyDigests', () => {
     expect(byRecipient.get('t5@example.test')?.html).toBe(byRecipient.get('t1@example.test')?.html);
 
     expect(byRecipient.get('t2@example.test')?.subject).toContain('Klasse 2b');
-    expect(byRecipient.get('t2@example.test')?.text).toContain('Ben: Grün 0, Gelb 1, Rot 0, Time-Out 1, Cool-Down 0');
+    expect(byRecipient.get('t2@example.test')?.text).toContain(
+      'Ben: Grün 0, Gelb 1, Rot 0, Time-Out 1, Cool-Down 0',
+    );
     expect(byRecipient.get('t4@example.test')?.html).toBe(byRecipient.get('t2@example.test')?.html);
   });
 
@@ -222,7 +236,10 @@ describe('sendDueWeeklyDigests', () => {
     expect(sent).toBe(2);
     expect(sendMailMock).toHaveBeenCalledTimes(4);
     expect(insertValuesMock).toHaveBeenCalledTimes(2);
-    expect(insertValuesMock.mock.calls.map(([vals]) => vals.userId).sort()).toEqual(['u-ok-1', 'u-ok-2']);
+    expect(insertValuesMock.mock.calls.map(([vals]) => vals.userId).sort()).toEqual([
+      'u-ok-1',
+      'u-ok-2',
+    ]);
   });
 
   it('stops new sends and skips log writes immediately when a restore starts mid-run', async () => {

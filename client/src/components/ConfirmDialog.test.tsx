@@ -48,9 +48,10 @@ describe('ConfirmDialog accessibility', () => {
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(dialog).toHaveAttribute('aria-describedby', 'confirm-message');
     expect(dialog.parentElement?.className).toContain('z-[110]');
-    expect(
-      screen.getByRole('heading', { level: 2, name: 'Eintrag löschen?' }),
-    ).toHaveAttribute('id', 'confirm-title');
+    expect(screen.getByRole('heading', { level: 2, name: 'Eintrag löschen?' })).toHaveAttribute(
+      'id',
+      'confirm-title',
+    );
 
     const cancelBtn = screen.getByRole('button', { name: 'Abbrechen' });
     const confirmBtn = screen.getByRole('button', { name: 'Löschen' });

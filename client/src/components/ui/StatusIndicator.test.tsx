@@ -163,7 +163,18 @@ describe('StatusIndicator view migrations (WCAG 1.1.1 & 1.4.1)', () => {
       classId: 1,
       fullName: 'Max Beispiel',
       isArchived: false,
-      evaluations: [{ id: 'eval-1', roundId: 'r1', pupilId: 1, classId: 1, subjectCode: 'D', teacherId: 1, isSubmitted: true, items: [] }],
+      evaluations: [
+        {
+          id: 'eval-1',
+          roundId: 'r1',
+          pupilId: 1,
+          classId: 1,
+          subjectCode: 'D',
+          teacherId: 1,
+          isSubmitted: true,
+          items: [],
+        },
+      ],
       cards: [],
       greenCardCount: 2,
       yellowCardCount: 1,
@@ -181,7 +192,14 @@ describe('StatusIndicator view migrations (WCAG 1.1.1 & 1.4.1)', () => {
         activeSubjectCode="D"
         onSelectFolder={vi.fn()}
         onSelectPupil={vi.fn()}
-        calculateRank={() => ({ rank: 'Meister', totalPoints: 16, ratedCount: 18, color: '', barColor: '', pos: 16 })}
+        calculateRank={() => ({
+          rank: 'Meister',
+          totalPoints: 16,
+          ratedCount: 18,
+          color: '',
+          barColor: '',
+          pos: 16,
+        })}
       />,
     );
 

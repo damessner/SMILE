@@ -213,7 +213,8 @@ export function useClassAbsences(classId: number | null): UseClassAbsencesResult
     try {
       const res = await getWebUntisAbsences(localDateKey(), targetClassId);
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
-      const items = Array.isArray(res?.absences) && res.absences.length > 0 ? res.absences : EMPTY_ABSENCES;
+      const items =
+        Array.isArray(res?.absences) && res.absences.length > 0 ? res.absences : EMPTY_ABSENCES;
       setAbsences(items);
       setClockTick(Date.now());
       setStatus('loaded');
@@ -312,7 +313,8 @@ export function useSchoolAbsences(enabled: boolean): UseClassAbsencesResult {
     try {
       const res = await getWebUntisAbsences(localDateKey());
       if (!mountedRef.current || seq !== reqSeqRef.current) return;
-      const items = Array.isArray(res?.absences) && res.absences.length > 0 ? res.absences : EMPTY_ABSENCES;
+      const items =
+        Array.isArray(res?.absences) && res.absences.length > 0 ? res.absences : EMPTY_ABSENCES;
       setAbsences(items);
       setClockTick(Date.now());
       setStatus('loaded');

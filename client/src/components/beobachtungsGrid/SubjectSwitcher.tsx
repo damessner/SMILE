@@ -57,7 +57,9 @@ export const SubjectSwitcher: React.FC<SubjectSwitcherProps> = ({
                   {typeof s.hours === 'number' && s.hours > 0 && (
                     <span
                       className={`text-2xs px-1.5 py-0.5 rounded font-mono font-bold ${
-                        isActive ? 'bg-surface-0/20 text-on-accent' : 'bg-surface-2 text-on-surface-muted'
+                        isActive
+                          ? 'bg-surface-0/20 text-on-accent'
+                          : 'bg-surface-2 text-on-surface-muted'
                       }`}
                     >
                       {s.hours}h

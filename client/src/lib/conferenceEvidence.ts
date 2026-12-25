@@ -46,9 +46,7 @@ const RANK_VISUALS: Record<
   },
 };
 
-export function getRankVisuals(
-  rank: AssessmentRank | null | undefined,
-): RankVisuals {
+export function getRankVisuals(rank: AssessmentRank | null | undefined): RankVisuals {
   if (rank && rank in RANK_VISUALS) {
     const { badgeBg, barColor, shortLabel } = RANK_VISUALS[rank];
     return {

@@ -88,12 +88,7 @@ async function loadTimeoutHistory(pupilId: number): Promise<TimeoutHistoryEntry[
     })
     .from(timeoutIncidents)
     .leftJoin(teachers, eq(teachers.id, timeoutIncidents.sentByTeacherId))
-    .where(
-      and(
-        eq(timeoutIncidents.pupilId, pupilId),
-        eq(timeoutIncidents.kind, 'timeout'),
-      ),
-    )
+    .where(and(eq(timeoutIncidents.pupilId, pupilId), eq(timeoutIncidents.kind, 'timeout')))
     .orderBy(desc(timeoutIncidents.sentAt), desc(timeoutIncidents.recordedAt));
 
   return rows.map((row) => ({
@@ -122,7 +117,8 @@ function formatTimeoutHistoryBlocks(
       : formatViennaTime(entry.sentAt);
     const retro = entry.retroactive ? ' (Nachtrag)' : '';
     const teacher = entry.teacherName.trim() || 'Schulleitung';
-    const note = entry.taskAssignment.replace(/\s*\r?\n\s*/g, ' ').trim() || 'Keine Notiz hinterlegt.';
+    const note =
+      entry.taskAssignment.replace(/\s*\r?\n\s*/g, ' ').trim() || 'Keine Notiz hinterlegt.';
     return { number, when, retro, teacher, note };
   });
 
@@ -172,7 +168,9 @@ function eventEmail(
   const subject = `SMILE: ${label} – ${event.pupilName} (${className})`;
   const headline = `${event.pupilName} (${className}) · ${label} · ${teacherName} · ${time}`;
   const historyBlock =
-    event.type === 'timeout' ? formatTimeoutHistoryBlocks(timeoutHistory) : { textLines: [], htmlBlock: '' };
+    event.type === 'timeout'
+      ? formatTimeoutHistoryBlocks(timeoutHistory)
+      : { textLines: [], htmlBlock: '' };
 
   const text = [
     headline,
@@ -342,14 +340,13 @@ export function queueClassEventNotifications(events: ReadonlyArray<ClassEvent>):
     );
     const timeoutHistoryPupilIds = Array.from(
       new Set(
-        deliverableEvents
-          .flatMap((entry) =>
-            entry.event.type === 'timeout' &&
-            entry.event.pupilId !== undefined &&
-            entry.recipients.some((recipient) => recipient.isLeadership)
-              ? [entry.event.pupilId]
-              : [],
-          ),
+        deliverableEvents.flatMap((entry) =>
+          entry.event.type === 'timeout' &&
+          entry.event.pupilId !== undefined &&
+          entry.recipients.some((recipient) => recipient.isLeadership)
+            ? [entry.event.pupilId]
+            : [],
+        ),
       ),
     );
 

@@ -69,7 +69,9 @@ describe('Meter accessibility modes', () => {
     );
     const _invalidDecorativeWithChildren = (
       // @ts-expect-error decorative Meter must not wrap children inside aria-hidden="true"
-      <Meter decorative value={50}>6</Meter>
+      <Meter decorative value={50}>
+        6
+      </Meter>
     );
     expect(_invalidMissingMode).toBeDefined();
     expect(_invalidDecorativeWithLabel).toBeDefined();

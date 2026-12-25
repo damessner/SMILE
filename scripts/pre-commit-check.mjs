@@ -37,10 +37,7 @@ export function normalizeRepoPath(filePath) {
  * Explicit path allowlist for secret content scanning.
  * Never disables secret rules globally — only covers documented placeholder/note files.
  */
-export const SECRET_SCAN_ALLOWLIST = new Set([
-  '.env.example',
-  'docs/SECURITY.md',
-]);
+export const SECRET_SCAN_ALLOWLIST = new Set(['.env.example', 'docs/SECURITY.md']);
 
 export function isSecretScanAllowlisted(filePath) {
   return SECRET_SCAN_ALLOWLIST.has(normalizeRepoPath(filePath));
@@ -61,13 +58,15 @@ const FORBIDDEN_PATH_RULES = [
   },
   {
     id: 'forbidden-data-dir',
-    test: (p) => p === 'data' || p.startsWith('data/') || p === 'server/data' || p.startsWith('server/data/'),
+    test: (p) =>
+      p === 'data' || p.startsWith('data/') || p === 'server/data' || p.startsWith('server/data/'),
     reason: 'Live pupil/staff data directories (data/, server/data/) must never be committed.',
   },
   {
     id: 'forbidden-reports-dir',
     test: (p) => /(?:^|\/)(?:reports|antigravity-report)(?:\/|$)/.test(p),
-    reason: 'Generated reports (reports/, antigravity-report/) may contain pupil data and must never be committed.',
+    reason:
+      'Generated reports (reports/, antigravity-report/) may contain pupil data and must never be committed.',
   },
   {
     id: 'forbidden-pupil-mappings',
@@ -77,7 +76,8 @@ const FORBIDDEN_PATH_RULES = [
   {
     id: 'forbidden-database-dump',
     test: (p) => /\.(?:dump|dump\.enc|sql\.gz)$/i.test(p),
-    reason: 'Database dumps (*.dump, *.dump.enc, *.sql.gz) contain pupil data and must never be committed.',
+    reason:
+      'Database dumps (*.dump, *.dump.enc, *.sql.gz) contain pupil data and must never be committed.',
   },
   {
     id: 'forbidden-backup-archive',
@@ -167,11 +167,9 @@ const BCRYPT_HASH_RE = /\$2[aby]\$\d{2}\$[./A-Za-z0-9]{53}/;
 const GITHUB_TOKEN_RE =
   /\b(?:(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9]{22}_[A-Za-z0-9]{59})\b/;
 
-const HARDCODED_JWT_SECRET_RE =
-  /\bJWT_SECRET\s*[:=]\s*(['"]?)([A-Za-z0-9+/=._!@#$%^&*-]{16,})\1/;
+const HARDCODED_JWT_SECRET_RE = /\bJWT_SECRET\s*[:=]\s*(['"]?)([A-Za-z0-9+/=._!@#$%^&*-]{16,})\1/;
 
-const HARDCODED_DB_URI_RE =
-  /\bpostgres(?:ql)?:\/\/[^:\s/'"]+:([^@\s/'"]+)@[^/\s'"]+\/[^\s'"]+/i;
+const HARDCODED_DB_URI_RE = /\bpostgres(?:ql)?:\/\/[^:\s/'"]+:([^@\s/'"]+)@[^/\s'"]+\/[^\s'"]+/i;
 
 const HARDCODED_KEYSTORE_PASSWORD_RE =
   /\b(?:storePassword|keyPassword)\s*[:=]\s*(?:(['"])([^'"]+)\1|([^\s'",;#`]+))/g;
@@ -264,7 +262,8 @@ export function scanAddedLineForSecrets(line, filePath = '') {
     ) {
       findings.push({
         rule: 'secret-hardcoded-database-url',
-        message: 'Contains a PostgreSQL connection string with a hardcoded password (value redacted).',
+        message:
+          'Contains a PostgreSQL connection string with a hardcoded password (value redacted).',
       });
     }
   }
@@ -404,10 +403,7 @@ function resolveBashBinary() {
 /**
  * Resolve an executable on PATH without spawning a subprocess.
  */
-export function resolveBinaryOnPath(
-  name,
-  { env = process.env, platform = process.platform } = {},
-) {
+export function resolveBinaryOnPath(name, { env = process.env, platform = process.platform } = {}) {
   const pathValue = env.PATH || env.Path || '';
   if (!pathValue) return null;
 
@@ -784,10 +780,7 @@ export function runGuard({
     }
   } else {
     // Pre-commit / staged mode
-    const stagedRaw = runGit(
-      ['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'],
-      cwd,
-    );
+    const stagedRaw = runGit(['diff', '--cached', '--name-only', '--diff-filter=ACMR', '-z'], cwd);
     const stagedFiles = stagedRaw.split('\0').filter(Boolean).map(normalizeRepoPath);
 
     for (const file of stagedFiles) {
@@ -811,16 +804,19 @@ export function runGuard({
       }
     }
 
-    if (!skipQuality && stagedFiles.length > 0 && pathViolations.length === 0 && secretViolations.length === 0) {
+    if (
+      !skipQuality &&
+      stagedFiles.length > 0 &&
+      pathViolations.length === 0 &&
+      secretViolations.length === 0
+    ) {
       qualityFailures = runQualityChecks(stagedFiles, cwd);
     }
   }
 
   return {
     ok:
-      pathViolations.length === 0 &&
-      secretViolations.length === 0 &&
-      qualityFailures.length === 0,
+      pathViolations.length === 0 && secretViolations.length === 0 && qualityFailures.length === 0,
     pathViolations,
     secretViolations,
     qualityFailures,
@@ -846,9 +842,7 @@ function parseCliArgs(argv) {
   return opts;
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  resolve(process.argv[1]) === resolve(import.meta.filename);
+const isDirectRun = process.argv[1] && resolve(process.argv[1]) === resolve(import.meta.filename);
 
 if (isDirectRun) {
   const opts = parseCliArgs(process.argv.slice(2));
@@ -877,9 +871,7 @@ if (isDirectRun) {
     );
     process.exit(0);
   } catch (err) {
-    console.error(
-      `[pre-commit-check] error: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    console.error(`[pre-commit-check] error: ${err instanceof Error ? err.message : String(err)}`);
     process.exit(1);
   }
 }

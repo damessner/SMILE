@@ -39,7 +39,14 @@ describe('PupilSelector search and keyboard navigation', () => {
         activeSubjectCode="E"
         onSelectFolder={vi.fn()}
         onSelectPupil={onSelectPupil}
-        calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
+        calculateRank={() => ({
+          rank: null,
+          totalPoints: 0,
+          ratedCount: 0,
+          color: '',
+          barColor: '',
+          pos: 0,
+        })}
       />,
     );
 
@@ -70,34 +77,7 @@ describe('PupilSelector search and keyboard navigation', () => {
       makePupil(3, 'Clara Test', 'E1'),
     ];
 
-    function StatefulHarness() {
-      const [selectedId, setSelectedId] = useState(1);
-      const [folderTab, setFolderTab] = useState<FolderTab>('offen');
-      const [groupMode, setGroupMode] = useState<'my_pupils' | 'all'>('my_pupils');
-
-      return (
-        <PupilSelector
-          folderTab={folderTab}
-          openCount={3}
-          submittedCount={1}
-          currentList={pupils}
-          selectedPupilId={selectedId}
-          isAllSubjectsMode={false}
-          subjectCodes={['E']}
-          activeSubjectCode="E"
-          isSubjectGrouped
-          groupFilterMode={groupMode}
-          onToggleGroupFilter={setGroupMode}
-          myPupilCount={2}
-          totalPupilCount={3}
-          onSelectFolder={setFolderTab}
-          onSelectPupil={setSelectedId}
-          calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
-        />
-      );
-    }
-
-    render(<StatefulHarness />);
+    render(<PupilSelectorStatefulHarness pupils={pupils} />);
 
     // Folder toggles expose aria-pressed inside a named group
     expect(screen.getByRole('group', { name: 'Ordnerauswahl' })).toBeInTheDocument();
@@ -170,7 +150,14 @@ describe('PupilSelector search and keyboard navigation', () => {
           activeSubjectCode="E"
           onSelectFolder={vi.fn()}
           onSelectPupil={vi.fn()}
-          calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
+          calculateRank={() => ({
+            rank: null,
+            totalPoints: 0,
+            ratedCount: 0,
+            color: '',
+            barColor: '',
+            pos: 0,
+          })}
         />,
       );
 
@@ -210,10 +197,7 @@ describe('PupilSelector search and keyboard navigation', () => {
 
   it('returns focus to the filter input when activating Filter zurücksetzen with the keyboard', async () => {
     const user = userEvent.setup();
-    const pupils = [
-      makePupil(1, 'Anna Beispiel', 'E1'),
-      makePupil(2, 'Ben Mustermann', 'E2'),
-    ];
+    const pupils = [makePupil(1, 'Anna Beispiel', 'E1'), makePupil(2, 'Ben Mustermann', 'E2')];
 
     render(
       <PupilSelector
@@ -227,7 +211,14 @@ describe('PupilSelector search and keyboard navigation', () => {
         activeSubjectCode="E"
         onSelectFolder={vi.fn()}
         onSelectPupil={vi.fn()}
-        calculateRank={() => ({ rank: null, totalPoints: 0, ratedCount: 0, color: '', barColor: '', pos: 0 })}
+        calculateRank={() => ({
+          rank: null,
+          totalPoints: 0,
+          ratedCount: 0,
+          color: '',
+          barColor: '',
+          pos: 0,
+        })}
       />,
     );
 
@@ -245,3 +236,41 @@ describe('PupilSelector search and keyboard navigation', () => {
     expect(document.activeElement).toBe(searchInput);
   });
 });
+
+function PupilSelectorStatefulHarness({
+  pupils,
+}: {
+  pupils: React.ComponentProps<typeof PupilSelector>['currentList'];
+}) {
+  const [selectedId, setSelectedId] = useState(1);
+  const [folderTab, setFolderTab] = useState<FolderTab>('offen');
+  const [groupMode, setGroupMode] = useState<'my_pupils' | 'all'>('my_pupils');
+
+  return (
+    <PupilSelector
+      folderTab={folderTab}
+      openCount={3}
+      submittedCount={1}
+      currentList={pupils}
+      selectedPupilId={selectedId}
+      isAllSubjectsMode={false}
+      subjectCodes={['E']}
+      activeSubjectCode="E"
+      isSubjectGrouped
+      groupFilterMode={groupMode}
+      onToggleGroupFilter={setGroupMode}
+      myPupilCount={2}
+      totalPupilCount={3}
+      onSelectFolder={setFolderTab}
+      onSelectPupil={setSelectedId}
+      calculateRank={() => ({
+        rank: null,
+        totalPoints: 0,
+        ratedCount: 0,
+        color: '',
+        barColor: '',
+        pos: 0,
+      })}
+    />
+  );
+}

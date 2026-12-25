@@ -1,10 +1,6 @@
 import { render } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  DEFAULT_DOCUMENT_TITLE,
-  formatDocumentTitle,
-  useDocumentTitle,
-} from './useDocumentTitle';
+import { DEFAULT_DOCUMENT_TITLE, formatDocumentTitle, useDocumentTitle } from './useDocumentTitle';
 
 function TitleHarness({ title }: { title: string }) {
   useDocumentTitle(title);

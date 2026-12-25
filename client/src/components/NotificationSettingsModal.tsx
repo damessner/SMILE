@@ -213,121 +213,119 @@ export function NotificationSettingsModal({
             <h2 id="notification-settings-title" className="text-lg font-bold text-on-surface">
               E-Mail-Benachrichtigungen
             </h2>
-              <p className="mt-0.5 text-sm text-on-surface-muted">
-                Eigene Meldungen pro Klasse zusammenstellen. Die Adresse wird ohne Bestätigung
-                gespeichert.
-              </p>
+            <p className="mt-0.5 text-sm text-on-surface-muted">
+              Eigene Meldungen pro Klasse zusammenstellen. Die Adresse wird ohne Bestätigung
+              gespeichert.
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-xl bg-surface-2 p-2 text-on-surface-muted transition hover:bg-surface-3 hover:text-on-surface"
+          aria-label="Schließen"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div ref={bodyScrollRef} className="flex-1 overflow-y-auto space-y-6 px-5 py-4">
+        <section
+          aria-labelledby="recovery-email-section-title"
+          className="rounded-2xl border border-hairline bg-surface-0/70 p-5 space-y-3.5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h3 id="recovery-email-section-title" className="text-base font-bold text-on-surface">
+              Konto &amp; Passwort-Wiederherstellung
+            </h3>
+            {isAdminAccount ? (
+              <Chip tone="muted" className="rounded-full">
+                Kein Self-Service-Reset
+              </Chip>
+            ) : savedRecoveryEmail ? (
+              <Chip tone="green" className="rounded-full">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-1.5 w-1.5 rounded-full bg-positive"
+                />
+                Reset bereit
+              </Chip>
+            ) : (
+              <Chip tone="amber" className="rounded-full">
+                Keine Adresse hinterlegt
+              </Chip>
+            )}
+          </div>
+          <p className="text-sm text-on-surface-muted">
+            Diese Adresse wird für „Passwort vergessen?“ genutzt und bleibt auch ohne
+            Klassen-Benachrichtigungen gespeichert.
+          </p>
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+            <div className="flex-1">
+              <FormField
+                id="recovery-email-input"
+                label="Wiederherstellungs-E-Mail"
+                labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
+                error={recoveryEmailError ?? undefined}
+                errorClassName="mt-1.5 text-2xs text-critical"
+                className=""
+              >
+                {(fieldProps) => (
+                  <div className="relative">
+                    <Mail
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
+                      aria-hidden="true"
+                    />
+                    <input
+                      {...fieldProps}
+                      type="email"
+                      value={recoveryEmail}
+                      onChange={(event) => {
+                        setRecoveryEmail(event.target.value);
+                        if (recoveryEmailError) setRecoveryEmailError(null);
+                      }}
+                      disabled={savingRecoveryEmail || isViewAs}
+                      placeholder="vorname.nachname@schule.at"
+                      className="field min-h-[44px] w-full rounded-xl bg-surface-1 pl-9 pr-3 text-sm focus:border-amber-400 focus-ring disabled:cursor-not-allowed disabled:opacity-60"
+                      autoComplete="email"
+                    />
+                  </div>
+                )}
+              </FormField>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                type="button"
+                variant="primary"
+                size="md"
+                disabled={savingRecoveryEmail || isViewAs}
+                onClick={() => void handleSaveRecoveryEmail()}
+              >
+                {savingRecoveryEmail ? 'Sichere…' : 'Adresse sichern'}
+              </Button>
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={!recoveryEmail.trim() || loading || loadFailed}
+                onClick={handleCopyRecoveryToNotification}
+              >
+                <Copy className="h-4 w-4" aria-hidden="true" />
+                <span>Für Benachrichtigungen übernehmen</span>
+              </Button>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-xl bg-surface-2 p-2 text-on-surface-muted transition hover:bg-surface-3 hover:text-on-surface"
-            aria-label="Schließen"
+        </section>
+
+        <div className="border-t border-hairline" />
+
+        <section aria-labelledby="class-notifications-section-title" className="space-y-4">
+          <h3
+            id="class-notifications-section-title"
+            className="text-base font-bold text-on-surface"
           >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <div ref={bodyScrollRef} className="flex-1 overflow-y-auto space-y-6 px-5 py-4">
-          <section
-            aria-labelledby="recovery-email-section-title"
-            className="rounded-2xl border border-hairline bg-surface-0/70 p-5 space-y-3.5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <h3
-                id="recovery-email-section-title"
-                className="text-base font-bold text-on-surface"
-              >
-                Konto &amp; Passwort-Wiederherstellung
-              </h3>
-              {isAdminAccount ? (
-                <Chip tone="muted" className="rounded-full">
-                  Kein Self-Service-Reset
-                </Chip>
-              ) : savedRecoveryEmail ? (
-                <Chip tone="green" className="rounded-full">
-                  <span
-                    aria-hidden="true"
-                    className="inline-block h-1.5 w-1.5 rounded-full bg-positive"
-                  />
-                  Reset bereit
-                </Chip>
-              ) : (
-                <Chip tone="amber" className="rounded-full">
-                  Keine Adresse hinterlegt
-                </Chip>
-              )}
-            </div>
-            <p className="text-sm text-on-surface-muted">
-              Diese Adresse wird für „Passwort vergessen?“ genutzt und bleibt auch ohne
-              Klassen-Benachrichtigungen gespeichert.
-            </p>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-              <div className="flex-1">
-                <FormField
-                  id="recovery-email-input"
-                  label="Wiederherstellungs-E-Mail"
-                  labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
-                  error={recoveryEmailError ?? undefined}
-                  errorClassName="mt-1.5 text-2xs text-critical"
-                  className=""
-                >
-                  {(fieldProps) => (
-                    <div className="relative">
-                      <Mail
-                        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-on-surface-muted"
-                        aria-hidden="true"
-                      />
-                      <input
-                        {...fieldProps}
-                        type="email"
-                        value={recoveryEmail}
-                        onChange={(event) => {
-                          setRecoveryEmail(event.target.value);
-                          if (recoveryEmailError) setRecoveryEmailError(null);
-                        }}
-                        disabled={savingRecoveryEmail || isViewAs}
-                        placeholder="vorname.nachname@schule.at"
-                        className="field min-h-[44px] w-full rounded-xl bg-surface-1 pl-9 pr-3 text-sm focus:border-amber-400 focus-ring disabled:cursor-not-allowed disabled:opacity-60"
-                        autoComplete="email"
-                      />
-                    </div>
-                  )}
-                </FormField>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="md"
-                  disabled={savingRecoveryEmail || isViewAs}
-                  onClick={() => void handleSaveRecoveryEmail()}
-                >
-                  {savingRecoveryEmail ? 'Sichere…' : 'Adresse sichern'}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="md"
-                  disabled={!recoveryEmail.trim() || loading || loadFailed}
-                  onClick={handleCopyRecoveryToNotification}
-                >
-                  <Copy className="h-4 w-4" aria-hidden="true" />
-                  <span>Für Benachrichtigungen übernehmen</span>
-                </Button>
-              </div>
-            </div>
-          </section>
-
-          <div className="border-t border-hairline" />
-
-          <section aria-labelledby="class-notifications-section-title" className="space-y-4">
-            <h3
-              id="class-notifications-section-title"
-              className="text-base font-bold text-on-surface"
-            >
-              Klassen-Benachrichtigungen
-            </h3>
+            Klassen-Benachrichtigungen
+          </h3>
           <FormField
             label="Empfängeradresse"
             labelClassName="mb-1.5 block text-2xs font-bold uppercase tracking-wide text-on-surface-muted"
@@ -400,7 +398,9 @@ export function NotificationSettingsModal({
                   className="sticky top-0 z-10 bg-surface-0/95 text-2xs uppercase tracking-wider text-on-surface-muted"
                 >
                   <tr>
-                    <th scope="col" className="px-3 py-2.5 font-bold">Klasse</th>
+                    <th scope="col" className="px-3 py-2.5 font-bold">
+                      Klasse
+                    </th>
                     {FLAGS.map((flag) => (
                       <th key={flag.key} scope="col" className="px-2 py-2.5 text-center font-bold">
                         <button
@@ -435,7 +435,9 @@ export function NotificationSettingsModal({
                           <input
                             type="checkbox"
                             checked={row[flag.key]}
-                            onChange={(event) => setFlag(row.classId, flag.key, event.target.checked)}
+                            onChange={(event) =>
+                              setFlag(row.classId, flag.key, event.target.checked)
+                            }
                             className={`h-5 w-5 cursor-pointer rounded border-(--field-border) bg-surface-1 ${flag.className}`}
                             aria-label={`${row.className}: ${flag.label}`}
                           />
@@ -447,38 +449,38 @@ export function NotificationSettingsModal({
               </table>
             </div>
           )}
-          </section>
-        </div>
+        </section>
+      </div>
 
-        <div className="flex flex-col gap-3 border-t border-hairline bg-surface-0/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-center gap-2 text-sm text-on-surface-muted">
-            <CalendarDays className="h-4 w-4 text-violet-400" />
-            <span>
-              Wochenübersicht: montags ab 07:00 für die Vorwoche, pro ausgewählter Klasse.
-            </span>
-          </div>
-          <div className="flex items-center justify-end gap-2">
-            {!loadFailed && (
-              <span className="mr-2 text-sm text-on-surface-muted">
-                {selectedCount} Klasse(n) aktiv
-              </span>
-            )}
-            <button
-              onClick={onClose}
-              className="min-h-[44px] rounded-xl bg-surface-2 px-4 text-sm font-bold text-on-surface-variant transition hover:bg-surface-3"
-            >
-              Abbrechen
-            </button>
-            <button
-              onClick={handleSave}
-              disabled={saving || loading || loadFailed}
-              className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-linear-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-on-accent shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              <Save className="h-4 w-4" />
-              {saving ? 'Speichere…' : 'Speichern'}
-            </button>
-          </div>
+      <div className="flex flex-col gap-3 border-t border-hairline bg-surface-0/60 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex items-center gap-2 text-sm text-on-surface-muted">
+          <CalendarDays className="h-4 w-4 text-violet-400" />
+          <span>Wochenübersicht: montags ab 07:00 für die Vorwoche, pro ausgewählter Klasse.</span>
         </div>
-      </Dialog>
+        <div className="flex items-center justify-end gap-2">
+          {!loadFailed && (
+            <span className="mr-2 text-sm text-on-surface-muted">
+              {selectedCount} Klasse(n) aktiv
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-[44px] rounded-xl bg-surface-2 px-4 text-sm font-bold text-on-surface-variant transition hover:bg-surface-3"
+          >
+            Abbrechen
+          </button>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || loading || loadFailed}
+            className="flex min-h-[44px] items-center gap-1.5 rounded-xl bg-linear-to-r from-amber-500 to-amber-600 px-4 text-sm font-bold text-on-accent shadow-lg transition hover:from-amber-400 hover:to-amber-500 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Save className="h-4 w-4" />
+            {saving ? 'Speichere…' : 'Speichern'}
+          </button>
+        </div>
+      </div>
+    </Dialog>
   );
 }

@@ -80,8 +80,9 @@ function resolveColorExpr(
     return resolveToken(varMatch[1], tokens, seen);
   }
 
-  const mixMatch =
-    /^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+?)\s*\)$/.exec(trimmed);
+  const mixMatch = /^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+?)\s*\)$/.exec(
+    trimmed,
+  );
   if (mixMatch) {
     const c1 = parseHex(resolveColorExpr(mixMatch[1], tokens, new Set(seen)));
     const p1 = parseFloat(mixMatch[2]) / 100;
@@ -97,7 +98,11 @@ function resolveColorExpr(
   return trimmed;
 }
 
-function resolveToken(name: string, tokens: Record<string, string>, seen = new Set<string>()): string {
+function resolveToken(
+  name: string,
+  tokens: Record<string, string>,
+  seen = new Set<string>(),
+): string {
   if (seen.has(name)) {
     throw new Error(`Circular CSS variable reference: ${name}`);
   }
@@ -189,9 +194,21 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
   { label: 'on-surface / surface-0', fg: '--color-on-surface', bg: '--color-surface-0' },
   { label: 'on-surface / surface-1', fg: '--color-on-surface', bg: '--color-surface-1' },
   { label: 'on-surface / surface-2', fg: '--color-on-surface', bg: '--color-surface-2' },
-  { label: 'on-surface-variant / surface-0', fg: '--color-on-surface-variant', bg: '--color-surface-0' },
-  { label: 'on-surface-variant / surface-1', fg: '--color-on-surface-variant', bg: '--color-surface-1' },
-  { label: 'on-surface-variant / surface-2', fg: '--color-on-surface-variant', bg: '--color-surface-2' },
+  {
+    label: 'on-surface-variant / surface-0',
+    fg: '--color-on-surface-variant',
+    bg: '--color-surface-0',
+  },
+  {
+    label: 'on-surface-variant / surface-1',
+    fg: '--color-on-surface-variant',
+    bg: '--color-surface-1',
+  },
+  {
+    label: 'on-surface-variant / surface-2',
+    fg: '--color-on-surface-variant',
+    bg: '--color-surface-2',
+  },
   // Muted text & placeholder tokens across all five surface levels (WCAG 1.4.3 — >= 4.5:1)
   ...SURFACE_LEVELS.map(({ name, token }) => ({
     label: `on-surface-muted / ${name}`,
@@ -282,7 +299,11 @@ describe('SMILE theme token WCAG AA contrast', () => {
         });
       }
 
-      for (const surface of ['--color-surface-0', '--color-surface-1', '--color-surface-2'] as const) {
+      for (const surface of [
+        '--color-surface-0',
+        '--color-surface-1',
+        '--color-surface-2',
+      ] as const) {
         it(`danger hover (critical on critical/15 over ${surface.slice(8)}) meets WCAG AA non-text (>= ${WCAG_AA_NON_TEXT}:1)`, () => {
           const fg = resolveToken('--color-critical', theme.tokens);
           const bg = resolveColorExpr(

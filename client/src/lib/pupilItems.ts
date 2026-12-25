@@ -209,7 +209,7 @@ export function isSubjectMatch(a: string, b: string): boolean {
 export function findItemForSubjects<T extends { itemKey: string; updatedAt?: string | Date }>(
   evaluations: Array<{ subjectCode: string; id?: string; items?: T[] }>,
   codes: string[],
-  itemKey: string
+  itemKey: string,
 ): T | null {
   for (const code of codes) {
     const candidates: Array<{ item: T; timestamp: number; evaluationId: string }> = [];
@@ -245,7 +245,7 @@ export function findItemForSubjects<T extends { itemKey: string; updatedAt?: str
 export function itemVersionForSubject<T extends { itemKey: string; version: number }>(
   evaluations: Array<{ subjectCode: string; items?: T[] }>,
   code: string,
-  itemKey: string
+  itemKey: string,
 ): number {
   // `??`, not `||`: version 0 is a legitimate value to send, and it is also the
   // one value that would match the row.
@@ -258,7 +258,7 @@ export function itemVersionForSubject<T extends { itemKey: string; version: numb
  */
 export function hasSubmittedForSubject(
   evaluations: Array<{ subjectCode: string; isSubmitted?: boolean }>,
-  code: string
+  code: string,
 ): boolean {
   return evaluations.some((e) => isSubjectMatch(e.subjectCode, code) && e.isSubmitted);
 }
@@ -271,15 +271,18 @@ export function hasSubmittedForSubject(
  * pupil could render editable while the folder list showed it submitted.
  * Returns null when the subject holds no evaluation.
  */
-export function evaluationForSubject<T extends { subjectCode: string; id?: string; updatedAt?: string | Date }>(
-  evaluations: T[],
-  code: string
-): T | null {
+export function evaluationForSubject<
+  T extends { subjectCode: string; id?: string; updatedAt?: string | Date },
+>(evaluations: T[], code: string): T | null {
   const candidates = evaluations
     .filter((e) => isSubjectMatch(e.subjectCode, code))
     .map((e) => {
       const ts = e.updatedAt ? new Date(e.updatedAt).getTime() : Number.NaN;
-      return { evaluation: e, timestamp: Number.isNaN(ts) ? 0 : ts, evaluationId: String(e.id ?? '') };
+      return {
+        evaluation: e,
+        timestamp: Number.isNaN(ts) ? 0 : ts,
+        evaluationId: String(e.id ?? ''),
+      };
     });
   if (candidates.length === 0) return null;
   return pickNewest(candidates).evaluation;
@@ -314,7 +317,7 @@ export function dedupeSubjectCodes(codes: string[]): string[] {
  */
 export function isPupilFullySubmitted(
   evaluations: Array<{ subjectCode: string; isSubmitted?: boolean }>,
-  codes: string[]
+  codes: string[],
 ): boolean {
   return codes.length > 0 && codes.every((code) => hasSubmittedForSubject(evaluations, code));
 }

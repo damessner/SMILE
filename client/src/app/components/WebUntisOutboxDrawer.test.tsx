@@ -48,11 +48,49 @@ describe('WebUntisOutboxDrawer', () => {
 
   it('renders badges for all five event kinds, student/class, attempts, delivery mode, and error details', () => {
     const items: WebUntisOutboxItem[] = [
-      makeItem({ id: 'ob-green', eventKind: 'green', pupilName: 'Mia Huber', className: '1a', deliveryMode: 'service', attempts: 1, maxAttempts: 8 }),
-      makeItem({ id: 'ob-yellow', eventKind: 'yellow', pupilName: 'Emma Pichler', className: '3a', deliveryMode: 'personal', attempts: 8, maxAttempts: 8 }),
-      makeItem({ id: 'ob-red', eventKind: 'red', status: 'pending', pupilName: 'Felix Steiner', className: '3a', lastError: null, attempts: 0 }),
-      makeItem({ id: 'ob-timeout', eventKind: 'timeout', pupilName: 'Anna Hofer', className: '3a', lastError: 'WebUntis-Sitzung abgelaufen.' }),
-      makeItem({ id: 'ob-cooldown', eventKind: 'cooldown', status: 'processing', pupilName: 'Lukas Mayr', className: '2b', lastError: null, attempts: 2 }),
+      makeItem({
+        id: 'ob-green',
+        eventKind: 'green',
+        pupilName: 'Mia Huber',
+        className: '1a',
+        deliveryMode: 'service',
+        attempts: 1,
+        maxAttempts: 8,
+      }),
+      makeItem({
+        id: 'ob-yellow',
+        eventKind: 'yellow',
+        pupilName: 'Emma Pichler',
+        className: '3a',
+        deliveryMode: 'personal',
+        attempts: 8,
+        maxAttempts: 8,
+      }),
+      makeItem({
+        id: 'ob-red',
+        eventKind: 'red',
+        status: 'pending',
+        pupilName: 'Felix Steiner',
+        className: '3a',
+        lastError: null,
+        attempts: 0,
+      }),
+      makeItem({
+        id: 'ob-timeout',
+        eventKind: 'timeout',
+        pupilName: 'Anna Hofer',
+        className: '3a',
+        lastError: 'WebUntis-Sitzung abgelaufen.',
+      }),
+      makeItem({
+        id: 'ob-cooldown',
+        eventKind: 'cooldown',
+        status: 'processing',
+        pupilName: 'Lukas Mayr',
+        className: '2b',
+        lastError: null,
+        attempts: 2,
+      }),
     ];
 
     render(

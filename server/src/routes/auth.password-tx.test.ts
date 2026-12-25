@@ -292,7 +292,9 @@ describe('POST /api/auth/password rate limiting and lockout', () => {
         if (i <= 5) {
           expect(res.json()).toMatchObject({ code: 'INVALID_CURRENT_PASSWORD' });
         } else {
-          expect(res.json()).toEqual({ error: 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.' });
+          expect(res.json()).toEqual({
+            error: 'Zu viele Fehlversuche. Bitte warten Sie 15 Minuten.',
+          });
         }
       }
 
@@ -342,7 +344,10 @@ describe('POST /api/auth/password rate limiting and lockout', () => {
       },
     });
     expect(unlockedRes.statusCode).toBe(200);
-    expect(unlockedRes.json()).toMatchObject({ success: true, user: { mustChangePassword: false } });
+    expect(unlockedRes.json()).toMatchObject({
+      success: true,
+      user: { mustChangePassword: false },
+    });
   });
 
   it('resets the failure counter after a successful password change within the limit', async () => {
@@ -431,7 +436,8 @@ describe('POST /api/auth/password rate limiting and lockout', () => {
       max: 600,
       timeWindow: '60s',
       hook: 'preHandler',
-      keyGenerator: (request) => (request.authUser ? `user:${request.authUser.id}` : `ip:${request.ip}`),
+      keyGenerator: (request) =>
+        request.authUser ? `user:${request.authUser.id}` : `ip:${request.ip}`,
     });
     rateLimitedApp.decorate('jwt', { sign: () => 'signed-test-token' } as never);
     rateLimitedApp.decorate('authenticate', async (request: FastifyRequest) => {
@@ -447,10 +453,13 @@ describe('POST /api/auth/password rate limiting and lockout', () => {
     rateLimitedApp.decorate('requireAccountAdministrator', async () => {});
     rateLimitedApp.decorate('rateLimitLoginMax', 3);
     rateLimitedApp.decorate('rateLimitLoginWindowSeconds', 300);
-    rateLimitedApp.decorateReply('setCookie', function (this: FastifyReply, name: string, value: string) {
-      this.header('set-cookie', `${name}=${value}`);
-      return this;
-    });
+    rateLimitedApp.decorateReply(
+      'setCookie',
+      function (this: FastifyReply, name: string, value: string) {
+        this.header('set-cookie', `${name}=${value}`);
+        return this;
+      },
+    );
     rateLimitedApp.decorateReply('clearCookie', function (this: FastifyReply) {
       return this;
     });

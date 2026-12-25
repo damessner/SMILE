@@ -149,10 +149,7 @@ interface OutboxTimetableLesson {
 }
 
 interface OutboxTimetableClient {
-  getDailyTimetable?: (
-    targetDate: string,
-    classId?: number,
-  ) => Promise<OutboxTimetableLesson[]>;
+  getDailyTimetable?: (targetDate: string, classId?: number) => Promise<OutboxTimetableLesson[]>;
 }
 
 type BatchTimetableCache = Map<object, Map<string, Promise<OutboxTimetableLesson[] | null>>>;
@@ -206,9 +203,7 @@ async function resolveLessonIdForOutbox(
   if (!lessons || lessons.length === 0) return undefined;
   const matching = lessons.filter(
     (lesson) =>
-      lesson.status !== 'cancelled' &&
-      lesson.startTime <= timeInt &&
-      lesson.endTime >= timeInt,
+      lesson.status !== 'cancelled' && lesson.startTime <= timeInt && lesson.endTime >= timeInt,
   );
   if (matching.length === 0) return undefined;
   if (teacherId != null) {
@@ -230,7 +225,10 @@ async function processItem(
   }
   const date = asDateString(payload);
   if (!date || !/^\d{2}:\d{2}$/.test(payload.time)) {
-    throw new WebUntisError('WEBUNTIS_INVALID_REQUEST', 'Ungültiges Datum oder Ungültige Uhrzeit im Outbox-Eintrag.');
+    throw new WebUntisError(
+      'WEBUNTIS_INVALID_REQUEST',
+      'Ungültiges Datum oder Ungültige Uhrzeit im Outbox-Eintrag.',
+    );
   }
 
   // Prefer the issuing teacher's personal WebUntis account; opted-in card
@@ -243,7 +241,8 @@ async function processItem(
     typeof getWebUntisServiceClient === 'function'
       ? await getWebUntisServiceClient()
       : null;
-  const resolved = personal ?? (serviceClient ? { client: serviceClient, account: 'service' as const } : null);
+  const resolved =
+    personal ?? (serviceClient ? { client: serviceClient, account: 'service' as const } : null);
   if (!resolved) {
     throw new WebUntisError(
       'WEBUNTIS_NOT_CONNECTED',
@@ -289,7 +288,13 @@ async function processItem(
  * workers cannot both write the same entry. A lost race simply skips the row.
  */
 export async function processWebUntisOutbox(
-  options: { limit?: number; now?: Date; userId?: string; concurrency?: number; ids?: string[] } = {},
+  options: {
+    limit?: number;
+    now?: Date;
+    userId?: string;
+    concurrency?: number;
+    ids?: string[];
+  } = {},
 ): Promise<OutboxProcessResult> {
   const now = options.now ?? new Date();
   const limit = Math.min(Math.max(options.limit ?? 10, 1), 100);
@@ -321,7 +326,9 @@ export async function processWebUntisOutbox(
         // retry can never write to WebUntis under other users' accounts. The
         // background worker omits it and intentionally processes the whole queue.
         ...(options.userId ? [eq(webuntisSyncOutbox.userId, options.userId)] : []),
-        ...(options.ids && options.ids.length > 0 ? [inArray(webuntisSyncOutbox.id, options.ids)] : []),
+        ...(options.ids && options.ids.length > 0
+          ? [inArray(webuntisSyncOutbox.id, options.ids)]
+          : []),
       ),
     )
     .orderBy(asc(webuntisSyncOutbox.createdAt))
@@ -338,10 +345,7 @@ export async function processWebUntisOutbox(
       updatedAt: now,
     })
     .where(
-      and(
-        inArray(webuntisSyncOutbox.id, candidateIds),
-        eq(webuntisSyncOutbox.status, 'pending'),
-      ),
+      and(inArray(webuntisSyncOutbox.id, candidateIds), eq(webuntisSyncOutbox.status, 'pending')),
     )
     .returning();
 
@@ -372,9 +376,7 @@ export async function processWebUntisOutbox(
           const retryable = isWebUntisError(err) ? err.retryable : false;
           const ageMs = now.getTime() - row.createdAt.getTime();
           const canRetry =
-            retryable &&
-            row.attempts < row.maxAttempts &&
-            ageMs < config.webuntis.sync.maxAgeMs;
+            retryable && row.attempts < row.maxAttempts && ageMs < config.webuntis.sync.maxAgeMs;
 
           const message = err instanceof Error ? err.message : String(err);
           failureUpdates.push({
@@ -425,10 +427,9 @@ export async function processWebUntisOutbox(
  *
  * `unref()` keeps the interval from holding the process open during shutdown.
  */
-export function registerWebUntisOutboxWorker(options: {
-  intervalMs?: number;
-  onError?: (err: unknown) => void;
-} = {}): () => void {
+export function registerWebUntisOutboxWorker(
+  options: { intervalMs?: number; onError?: (err: unknown) => void } = {},
+): () => void {
   const intervalMs = options.intervalMs ?? config.webuntis.sync.intervalMs;
   let stopped = false;
   let running = false;

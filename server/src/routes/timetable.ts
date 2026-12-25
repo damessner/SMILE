@@ -8,12 +8,12 @@ import { badRequest, forbid, parseIdParam, requireAuth } from '../lib/guards.js'
 import { PERIOD_TIMES, currentPeriod } from '../lib/period-times.js';
 
 function determinePeriodAndDay(customDay?: number, customPeriod?: number) {
-if (customDay && customPeriod) {
-const pInfo = PERIOD_TIMES.find((p) => p.period === customPeriod) || PERIOD_TIMES[0]!;
-return { dayOfWeek: customDay, period: customPeriod, periodInfo: pInfo, isSchoolHours: true };
-}
+  if (customDay && customPeriod) {
+    const pInfo = PERIOD_TIMES.find((p) => p.period === customPeriod) || PERIOD_TIMES[0]!;
+    return { dayOfWeek: customDay, period: customPeriod, periodInfo: pInfo, isSchoolHours: true };
+  }
 
-return currentPeriod(new Date());
+  return currentPeriod(new Date());
 }
 
 /** Weekday as `timetable_lessons.day_of_week` stores it (1=Mo … 5=Fr). */
@@ -50,7 +50,10 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
       customPeriod = parsed;
     }
 
-    const { dayOfWeek, period, periodInfo, isSchoolHours } = determinePeriodAndDay(customDay, customPeriod);
+    const { dayOfWeek, period, periodInfo, isSchoolHours } = determinePeriodAndDay(
+      customDay,
+      customPeriod,
+    );
 
     if (!user.teacherId) {
       return reply.send({
@@ -69,7 +72,12 @@ export const timetableRoutes: FastifyPluginAsync = async (fastify) => {
     const todayLessons = await db
       .select()
       .from(timetableLessons)
-      .where(and(eq(timetableLessons.teacherId, user.teacherId), eq(timetableLessons.dayOfWeek, dayOfWeek)))
+      .where(
+        and(
+          eq(timetableLessons.teacherId, user.teacherId),
+          eq(timetableLessons.dayOfWeek, dayOfWeek),
+        ),
+      )
       .orderBy(timetableLessons.period);
 
     const currentLesson = todayLessons.find((l) => l.period === period) ?? null;

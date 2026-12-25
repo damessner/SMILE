@@ -27,7 +27,10 @@ beforeAll(async () => {
   // Provide a minimal client dist dir so the static fallback handler is also active
   // and we can prove unmatched /docs paths return 404 rather than SPA index.html.
   tempClientDist = fs.mkdtempSync(path.join(os.tmpdir(), 'smile-docs-test-dist-'));
-  fs.writeFileSync(path.join(tempClientDist, 'index.html'), '<!DOCTYPE html><html><body>SPA</body></html>');
+  fs.writeFileSync(
+    path.join(tempClientDist, 'index.html'),
+    '<!DOCTYPE html><html><body>SPA</body></html>',
+  );
 
   const { buildServer } = await import('../index.js');
   try {

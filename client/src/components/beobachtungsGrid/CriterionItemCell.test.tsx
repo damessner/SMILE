@@ -89,10 +89,7 @@ describe('CriterionItemCell accessibility and shortcuts', () => {
       position: cIdx + 1,
       items: Array.from({ length: 3 }, (_, iIdx) => ({
         key: `k_${cIdx + 1}_${iIdx + 1}`,
-        desc:
-          cIdx === 5 && iIdx === 2
-            ? ''
-            : `Merkmal ${cIdx + 1}.${iIdx + 1} Beschreibung`,
+        desc: cIdx === 5 && iIdx === 2 ? '' : `Merkmal ${cIdx + 1}.${iIdx + 1} Beschreibung`,
       })),
     }));
 
@@ -123,9 +120,7 @@ describe('CriterionItemCell accessibility and shortcuts', () => {
 
     const groups = screen.getAllByRole('group');
     expect(groups).toHaveLength(18);
-    expect(
-      screen.getByRole('group', { name: 'Merkmal 1.1 Beschreibung' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Merkmal 1.1 Beschreibung' })).toBeInTheDocument();
     expect(screen.getByRole('group', { name: 'k_6_3' })).toBeInTheDocument();
   });
 });

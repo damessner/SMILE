@@ -351,8 +351,7 @@ function ToastViewport({
 
       if (rowHadFocus) {
         const index = toasts.findIndex((t) => t.id === id);
-        const nextToast =
-          index !== -1 ? (toasts[index + 1] ?? toasts[index - 1] ?? null) : null;
+        const nextToast = index !== -1 ? (toasts[index + 1] ?? toasts[index - 1] ?? null) : null;
 
         if (!nextToast || !focusToastPrimaryButton(nextToast.id)) {
           hadFocusInsideViewportRef.current = false;
@@ -383,6 +382,7 @@ function ToastViewport({
   }, [toasts, focusToastPrimaryButton]);
 
   const viewport = (
+    // biome-ignore lint/a11y/useSemanticElements: Toast viewport keeps div element for HTMLDivElement ref typing while exposing role="region".
     <div
       ref={viewportRef}
       // Above MobileBottomNav + safe-area on <md viewports; bottom-centre on md+
@@ -456,6 +456,7 @@ function ToastRow({
   const seconds = isPersistent ? 0 : Math.ceil(remaining / 1000);
 
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: Hover/focus handlers pause auto-dismiss timer; inner buttons handle interactive actions.
     <div
       ref={rowRef}
       className={`pointer-events-auto w-full rounded-2xl border px-4 py-2.5 shadow-lg
@@ -486,12 +487,16 @@ function ToastRow({
       )}
 
       {!isPersistent && seconds > 0 && (
-        <span aria-hidden="true" className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right">
+        <span
+          aria-hidden="true"
+          className="shrink-0 text-2xs tabular-nums opacity-60 w-6 text-right"
+        >
           {seconds}
         </span>
       )}
 
       <button
+        type="button"
         onClick={() => onDismiss(toast.id)}
         aria-label="Meldung schließen"
         className="pressable focus-ring shrink-0 min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg

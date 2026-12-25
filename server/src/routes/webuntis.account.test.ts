@@ -23,8 +23,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
         from: (tbl: unknown) => ({
           where: () => ({
             limit: () => {
-              if (tbl === userWebuntisAccounts && mockState.accountRow) return [mockState.accountRow];
-              if (tbl === webuntisSyncOutbox) return mockState.requeuedIds.map((r) => ({ id: r.id, payload: {} }));
+              if (tbl === userWebuntisAccounts && mockState.accountRow)
+                return [mockState.accountRow];
+              if (tbl === webuntisSyncOutbox)
+                return mockState.requeuedIds.map((r) => ({ id: r.id, payload: {} }));
               return [];
             },
           }),
@@ -40,6 +42,7 @@ vi.mock('../db/index.js', async (importOriginal) => {
           }
           return {
             onConflictDoUpdate: () => Promise.resolve(),
+            // biome-ignore lint/suspicious/noThenProperty: Intentional Drizzle-like thenable insert builder mock.
             then: (resolve: any) => Promise.resolve().then(resolve),
           };
         },
@@ -79,7 +82,11 @@ describe('WebUntis Account Connection Routes', () => {
   beforeAll(async () => {
     Object.assign(process.env, TEST_ENV);
     const { buildServer } = await import('../index.js');
-    app = await buildServer(async () => ({ sessionVersion: 0, mustChangePassword: false, teacherActive: true }));
+    app = await buildServer(async () => ({
+      sessionVersion: 0,
+      mustChangePassword: false,
+      teacherActive: true,
+    }));
     await app.ready();
   });
 
@@ -93,7 +100,12 @@ describe('WebUntis Account Connection Routes', () => {
 
   it('returns connected: false when no personal account is linked', async () => {
     mockState.accountRow = null;
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'GET',
@@ -114,7 +126,12 @@ describe('WebUntis Account Connection Routes', () => {
       error: 'Ungültige WebUntis-Anmeldedaten.',
     });
 
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -139,7 +156,12 @@ describe('WebUntis Account Connection Routes', () => {
       teacherShort: 'AND',
     });
 
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -159,7 +181,12 @@ describe('WebUntis Account Connection Routes', () => {
       teacherShort: 'OFJ',
     });
 
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -174,7 +201,12 @@ describe('WebUntis Account Connection Routes', () => {
   it('rejects a host outside the WebUntis allowlist before contacting it', async () => {
     const verifySpy = vi.spyOn(WebUntisClient, 'verifyCredentials');
 
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -197,7 +229,12 @@ describe('WebUntis Account Connection Routes', () => {
       teacherName: 'Max Mustermann',
     });
 
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -220,7 +257,12 @@ describe('WebUntis Account Connection Routes', () => {
   });
 
   it('returns connected: true after account is linked', async () => {
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'GET',
@@ -235,7 +277,12 @@ describe('WebUntis Account Connection Routes', () => {
   });
 
   it('disconnects the account on demand', async () => {
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -251,7 +298,12 @@ describe('WebUntis Account Connection Routes', () => {
 
   it('rejects outbox retry when no personal account is connected', async () => {
     mockState.accountRow = null;
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',
@@ -286,7 +338,12 @@ describe('WebUntis Account Connection Routes', () => {
       }),
     );
 
-    const token = app.jwt.sign({ id: '00000000-0000-0000-0000-000000000001', role: 'teacher', username: 'OFJ', teacherId: 242 });
+    const token = app.jwt.sign({
+      id: '00000000-0000-0000-0000-000000000001',
+      role: 'teacher',
+      username: 'OFJ',
+      teacherId: 242,
+    });
 
     const res = await app.inject({
       method: 'POST',

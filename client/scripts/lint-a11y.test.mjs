@@ -539,8 +539,14 @@ describe('lint-a11y WCAG 2.5.8 target size rules', () => {
     `;
     const violations = lintSourceText(code, 'SmallCheckboxes.tsx');
     assert.equal(violations.length, 2);
-    assert.match(violations[0], /violates 24x24px target size minimum.*sub-24px width \(w-5\).*sub-24px height \(h-5\)/);
-    assert.match(violations[1], /violates 24x24px target size minimum.*sub-24px width \(size-4\).*sub-24px height \(size-4\)/);
+    assert.match(
+      violations[0],
+      /violates 24x24px target size minimum.*sub-24px width \(w-5\).*sub-24px height \(h-5\)/,
+    );
+    assert.match(
+      violations[1],
+      /violates 24x24px target size minimum.*sub-24px width \(size-4\).*sub-24px height \(size-4\)/,
+    );
   });
 
   it('flags <button> elements with text-2xs paired with py-0 or py-0.5 without min-h-6', () => {
@@ -656,8 +662,14 @@ describe('lint-a11y WCAG 2.5.8 target size rules', () => {
     `;
     const violations = lintSourceText(code, 'PopoverTriggers.tsx');
     assert.equal(violations.length, 3);
-    assert.match(violations[0], /<InfoPopover> violates 24x24px target size minimum.*sub-24px height override \(h-5\) in triggerClassName/);
-    assert.match(violations[1], /<InfoPopover> violates 24x24px target size minimum.*sub-24px min-height override \(min-h-0\) in triggerClassName/);
+    assert.match(
+      violations[0],
+      /<InfoPopover> violates 24x24px target size minimum.*sub-24px height override \(h-5\) in triggerClassName/,
+    );
+    assert.match(
+      violations[1],
+      /<InfoPopover> violates 24x24px target size minimum.*sub-24px min-height override \(min-h-0\) in triggerClassName/,
+    );
     assert.match(
       violations[2],
       /<InfoPopover> violates 24x24px target size minimum.*sub-24px width override \(w-4\).*sub-24px height override \(h-4\).*sub-24px min-width override \(min-w-0\).*sub-24px min-height override \(min-h-auto\)/,

@@ -218,7 +218,9 @@ describe('pg_dump / pg_restore invocation', () => {
 
     const chmodSpy = vi
       .spyOn(fs.promises, 'chmod')
-      .mockRejectedValueOnce(Object.assign(new Error('Operation not permitted'), { code: 'EPERM' }));
+      .mockRejectedValueOnce(
+        Object.assign(new Error('Operation not permitted'), { code: 'EPERM' }),
+      );
 
     const err = await runPgDump(DB_URL, outPath).catch((e: unknown) => e);
 
@@ -242,11 +244,10 @@ describe('runTool guard and redaction', () => {
   it('passes a passphrase to openssl through the environment, not argv', async () => {
     respondWith(null);
     const passphrase = 'backup-key-do-not-leak-42';
-    await runTool(
-      'openssl',
-      ['enc', '-d', '-pass', 'env:SMILE_BACKUP_PASSPHRASE'],
-      { env: { SMILE_BACKUP_PASSPHRASE: passphrase }, secrets: [passphrase] },
-    );
+    await runTool('openssl', ['enc', '-d', '-pass', 'env:SMILE_BACKUP_PASSPHRASE'], {
+      env: { SMILE_BACKUP_PASSPHRASE: passphrase },
+      secrets: [passphrase],
+    });
     expect(allArgvText()).not.toContain(passphrase);
     expect(lastInvocation().env.SMILE_BACKUP_PASSPHRASE).toBe(passphrase);
   });

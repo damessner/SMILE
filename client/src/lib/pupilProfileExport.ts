@@ -257,7 +257,9 @@ export function buildPupilProfileCsv({
     if (entry.statusLabel) feedbackParts.push(entry.statusLabel);
     if (entry.retroactive) feedbackParts.push('Nachtrag');
     if (entry.resolutionNote) {
-      const prefix = entry.resolvedByShort ? `Rückmeldung (${entry.resolvedByShort}): ` : 'Rückmeldung: ';
+      const prefix = entry.resolvedByShort
+        ? `Rückmeldung (${entry.resolvedByShort}): `
+        : 'Rückmeldung: ';
       feedbackParts.push(`${prefix}${entry.resolutionNote}`);
     }
 
@@ -279,11 +281,15 @@ export function buildPupilProfileCsv({
   });
 
   const actionRows: UnifiedCsvRow[] = profile.actions.map((action) => {
-    const levelPrefix = action.stage_level > 0 ? `+${action.stage_level}` : String(action.stage_level);
+    const levelPrefix =
+      action.stage_level > 0 ? `+${action.stage_level}` : String(action.stage_level);
     return {
       sortMs: parseSortMs(action.action_date || action.created_at),
       cells: [
-        formatDeAtDateTime(action.action_date || action.created_at, formatDeAtDate(action.action_date, '')),
+        formatDeAtDateTime(
+          action.action_date || action.created_at,
+          formatDeAtDate(action.action_date, ''),
+        ),
         'Maßnahme',
         `Stufe ${levelPrefix} · ${action.stage_title}`,
         action.tag_label ?? '',

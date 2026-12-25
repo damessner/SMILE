@@ -34,13 +34,9 @@ vi.mock('../lib/webuntis/client.js', async (importOriginal) => {
   return {
     ...actual,
     getWebUntisClientForUser: vi.fn(async () =>
-      mockState.hasPersonalClient
-        ? ({ client: {} as any, account: 'personal' as const })
-        : null,
+      mockState.hasPersonalClient ? { client: {} as any, account: 'personal' as const } : null,
     ),
-    getWebUntisServiceClient: vi.fn(() =>
-      mockState.hasServiceClient ? ({} as any) : null,
-    ),
+    getWebUntisServiceClient: vi.fn(() => (mockState.hasServiceClient ? ({} as any) : null)),
   };
 });
 
@@ -68,7 +64,9 @@ function extractEqFilters(expr: any): Array<{ column: string; value: unknown }> 
   const results: Array<{ column: string; value: unknown }> = [];
   const chunks = expr.queryChunks;
   if (Array.isArray(chunks)) {
-    const colChunk = chunks.find((c: any) => c && typeof c === 'object' && 'name' in c && 'table' in c);
+    const colChunk = chunks.find(
+      (c: any) => c && typeof c === 'object' && 'name' in c && 'table' in c,
+    );
     if (colChunk) {
       const params = collectParams(chunks);
       if (params.length > 0) {
@@ -86,7 +84,10 @@ function extractEqFilters(expr: any): Array<{ column: string; value: unknown }> 
   return results;
 }
 
-function matchesRow(row: MockOutboxRow, filters: Array<{ column: string; value: unknown }>): boolean {
+function matchesRow(
+  row: MockOutboxRow,
+  filters: Array<{ column: string; value: unknown }>,
+): boolean {
   const mapCol = (col: string): unknown => {
     if (col === 'id') return row.id;
     if (col === 'user_id') return row.userId;
@@ -515,7 +516,12 @@ describe('WebUntis Outbox Routes (fallback retry, single retry, discard)', () =>
   });
 
   it('rejects pupil and viewAs sessions across all outbox routes', async () => {
-    const pupilToken = app.jwt.sign({ id: USER_ID, role: 'pupil', username: 'pupil1', pupilId: 101 });
+    const pupilToken = app.jwt.sign({
+      id: USER_ID,
+      role: 'pupil',
+      username: 'pupil1',
+      pupilId: 101,
+    });
     const viewAsToken = signTeacher({
       viewAs: true,
       act: OTHER_USER_ID,
@@ -530,9 +536,17 @@ describe('WebUntis Outbox Routes (fallback retry, single retry, discard)', () =>
       ['DELETE', '/api/webuntis/outbox/failed'],
       ['DELETE', `/api/webuntis/outbox/${ROW_FALLBACK_ID}`],
     ] as const) {
-      const r1 = await app.inject({ method, url, headers: { authorization: `Bearer ${pupilToken}` } });
+      const r1 = await app.inject({
+        method,
+        url,
+        headers: { authorization: `Bearer ${pupilToken}` },
+      });
       expect(r1.statusCode).toBe(403);
-      const r2 = await app.inject({ method, url, headers: { authorization: `Bearer ${viewAsToken}` } });
+      const r2 = await app.inject({
+        method,
+        url,
+        headers: { authorization: `Bearer ${viewAsToken}` },
+      });
       expect(r2.statusCode).toBe(403);
     }
   });

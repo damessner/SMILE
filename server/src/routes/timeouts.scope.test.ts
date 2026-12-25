@@ -22,12 +22,30 @@ const TEST_ENV: Record<string, string> = {
   SMILE_ENV_FILE: 'no-such-env-file-for-tests',
 };
 
-const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, dbLeftJoinMock, dbUpdateSetMock, dbUpdateReturningMock, dbDeleteReturningMock, dbInsertValuesMock, classAccessMock, globalAccessMock, findPupilMock, getPupilMock, broadcastMock, broadcastToClassMock, queueEscalationUpdateMock } = vi.hoisted(() => ({
+const {
+  queryMock,
+  poolMock,
+  timeoutVisibility,
+  canActOnTimeout,
+  dbSelectMock,
+  dbLeftJoinMock,
+  dbUpdateSetMock,
+  dbUpdateReturningMock,
+  dbDeleteReturningMock,
+  dbInsertValuesMock,
+  classAccessMock,
+  globalAccessMock,
+  findPupilMock,
+  getPupilMock,
+  broadcastMock,
+  broadcastToClassMock,
+  queueEscalationUpdateMock,
+} = vi.hoisted(() => ({
   queryMock: vi.fn(async (_sql: string, _params?: unknown[]) => ({ rows: [] as unknown[] })),
   poolMock: vi.fn(() => ({ query: queryMock })),
-  timeoutVisibility: vi.fn<(user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>>(
-    async () => ({ onDuty: false, classIds: [] }),
-  ),
+  timeoutVisibility: vi.fn<
+    (user: unknown) => Promise<{ onDuty: boolean; classIds: number[] | null; forbidden?: boolean }>
+  >(async () => ({ onDuty: false, classIds: [] })),
   canActOnTimeout: vi.fn<(user: unknown, classId: number) => Promise<boolean>>(async () => false),
   dbSelectMock: vi.fn<() => any[]>(() => []),
   dbUpdateSetMock: vi.fn((_values?: Record<string, unknown>) => undefined),
@@ -40,7 +58,11 @@ const { queryMock, poolMock, timeoutVisibility, canActOnTimeout, dbSelectMock, d
     classIds: null,
   })),
   findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
-  getPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId, classId: 3, fullName: 'Lukas Berger' })),
+  getPupilMock: vi.fn(async (pupilId: number) => ({
+    id: pupilId,
+    classId: 3,
+    fullName: 'Lukas Berger',
+  })),
   broadcastMock: vi.fn(),
   broadcastToClassMock: vi.fn(),
   queueEscalationUpdateMock: vi.fn(),
@@ -130,7 +152,12 @@ vi.mock('../lib/notification-events.js', async (importOriginal) => {
 
 let app: FastifyInstance | null = null;
 /** Swapped per test to decide which identity `authenticate` puts on the request. */
-let currentUser: { id: string; username: string; role: 'admin' | 'teacher' | 'pupil'; teacherId?: number } = {
+let currentUser: {
+  id: string;
+  username: string;
+  role: 'admin' | 'teacher' | 'pupil';
+  teacherId?: number;
+} = {
   id: 'u1',
   username: 'tester',
   role: 'teacher',
@@ -251,7 +278,14 @@ describe('GET /api/timeouts/history — scoping', () => {
   it('grants an on-duty teacher an unrestricted cross-class history read', async () => {
     timeoutVisibility.mockResolvedValue({ onDuty: true, classIds: null });
     queryMock.mockResolvedValue({
-      rows: [{ id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' }],
+      rows: [
+        {
+          id: 'h1',
+          pupil_name: 'Fremdkind',
+          resolution_note: 'Ruhig gearbeitet',
+          resolved_by_short: 'MUE',
+        },
+      ],
     });
 
     const res = await getHistory();
@@ -259,7 +293,12 @@ describe('GET /api/timeouts/history — scoping', () => {
     const [, params] = queryMock.mock.calls[0]!;
     expect(params).toEqual([true, null, 50, 0]);
     expect(res.json()).toEqual([
-      { id: 'h1', pupil_name: 'Fremdkind', resolution_note: 'Ruhig gearbeitet', resolved_by_short: 'MUE' },
+      {
+        id: 'h1',
+        pupil_name: 'Fremdkind',
+        resolution_note: 'Ruhig gearbeitet',
+        resolved_by_short: 'MUE',
+      },
     ]);
   });
 
@@ -375,7 +414,10 @@ describe('GET /api/timeouts/history — scoping', () => {
 
 describe('GET /api/timeouts/history/export — CSV export, escaping, scoping & ceiling', () => {
   const getExport = (qs = '') =>
-    app!.inject({ method: 'GET', url: qs ? `/api/timeouts/history/export?${qs}` : '/api/timeouts/history/export' });
+    app!.inject({
+      method: 'GET',
+      url: qs ? `/api/timeouts/history/export?${qs}` : '/api/timeouts/history/export',
+    });
 
   it('refuses a pupil caller with 403 without querying', async () => {
     currentUser = { id: 'p1', username: 'pupil', role: 'pupil', teacherId: 7 };
@@ -400,7 +442,9 @@ describe('GET /api/timeouts/history/export — CSV export, escaping, scoping & c
     const res = await getExport();
     expect(res.statusCode).toBe(200);
     expect(res.headers['content-type']).toBe('text/csv; charset=utf-8');
-    expect(res.headers['content-disposition']).toMatch(/^attachment; filename="lernwerkstatt_verlauf_\d{4}-\d{2}-\d{2}\.csv"$/);
+    expect(res.headers['content-disposition']).toMatch(
+      /^attachment; filename="lernwerkstatt_verlauf_\d{4}-\d{2}-\d{2}\.csv"$/,
+    );
     expect(res.body.startsWith('\ufeff')).toBe(true);
     expect(res.body).toBe(
       '\ufeff"Schüler*in";"Klasse";"Art";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"\r\n',
@@ -537,7 +581,9 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     });
     // Closing the time-out and recording who closed it commit together.
     expect(dbMock.transaction).toHaveBeenCalledTimes(1);
-    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_RESOLVED')).toBe(true);
+    expect(
+      dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_RESOLVED'),
+    ).toBe(true);
     expect(broadcastMock).toHaveBeenCalledWith(
       3,
       expect.objectContaining({ type: 'TIMEOUT_RESOLVED', classId: 3, incident: resolvedIncident }),
@@ -554,14 +600,18 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
     // the duty supervisor or the class teacher.
     dbSelectMock.mockReturnValue([{ ...sampleIncident, sentByTeacherId: 42 }]);
     canActOnTimeout.mockResolvedValue(false);
-    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, status: 'resolved', resolvedBy: 42 }]);
+    dbUpdateReturningMock.mockReturnValue([
+      { ...sampleIncident, status: 'resolved', resolvedBy: 42 },
+    ]);
 
     const res = await post(VALID_ID);
     expect(res.statusCode).toBe(200);
     expect(canActOnTimeout).not.toHaveBeenCalled();
     expect(
       dbInsertValuesMock.mock.calls.some(
-        ([row]) => (row as any)?.action === 'TIMEOUT_RESOLVED' && (row as any)?.payload?.releasedByIssuer === true,
+        ([row]) =>
+          (row as any)?.action === 'TIMEOUT_RESOLVED' &&
+          (row as any)?.payload?.releasedByIssuer === true,
       ),
     ).toBe(true);
   });
@@ -598,7 +648,9 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
 
     // Timeout with empty note -> Arbeitsauftrag in Lernwerkstatt erledigt
     dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout' }]);
-    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, kind: 'timeout', status: 'resolved' }]);
+    dbUpdateReturningMock.mockReturnValue([
+      { ...sampleIncident, kind: 'timeout', status: 'resolved' },
+    ]);
     const timeoutRes = await post(VALID_ID, { resolutionNote: '   ' });
     expect(timeoutRes.statusCode).toBe(200);
     expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
@@ -607,7 +659,9 @@ describe('POST /api/timeouts/:id/resolve — the duty supervisor is not refused'
 
     // Cooldown with empty note -> Cool-Down beendet
     dbSelectMock.mockReturnValue([{ ...sampleIncident, kind: 'cooldown' }]);
-    dbUpdateReturningMock.mockReturnValue([{ ...sampleIncident, kind: 'cooldown', status: 'resolved' }]);
+    dbUpdateReturningMock.mockReturnValue([
+      { ...sampleIncident, kind: 'cooldown', status: 'resolved' },
+    ]);
     const cooldownRes = await post(VALID_ID, {});
     expect(cooldownRes.statusCode).toBe(200);
     expect(dbUpdateSetMock).toHaveBeenLastCalledWith(
@@ -633,7 +687,13 @@ describe('consequence-free Cool-Down', () => {
     app!.inject({
       method: 'POST',
       url: '/api/timeouts',
-      payload: { pupilId: 5, classId: 3, kind: 'cooldown', taskAssignment: 'Kurz beruhigen', ...body },
+      payload: {
+        pupilId: 5,
+        classId: 3,
+        kind: 'cooldown',
+        taskAssignment: 'Kurz beruhigen',
+        ...body,
+      },
     });
 
   it('records a timeout without creating a red card', async () => {
@@ -728,7 +788,9 @@ describe('administrative writes fail closed when the account has no teacher reco
     expect(dbMock.transaction).toHaveBeenCalledTimes(1);
     const actions = dbInsertValuesMock.mock.calls.map(([row]) => (row as any)?.action);
     expect(actions).toContain('TIMEOUT_ESCALATION_RESOLVED');
-    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.handledBy === 0)).toBe(false);
+    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.handledBy === 0)).toBe(
+      false,
+    );
   });
 
   it('still attributes a time-out to the real teacher record', async () => {
@@ -887,9 +949,7 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
 
   it('PATCH /api/timeouts/escalations schedules makeup, logs audit, broadcasts WS, and queues email', async () => {
     currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
-    dbSelectMock
-      .mockReturnValueOnce([{ count: 3 }])
-      .mockReturnValueOnce([]);
+    dbSelectMock.mockReturnValueOnce([{ count: 3 }]).mockReturnValueOnce([]);
 
     const res = await app!.inject({
       method: 'PATCH',
@@ -918,11 +978,21 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
     expect(auditRow).toBeDefined();
     expect(broadcastToClassMock).toHaveBeenCalledWith(
       3,
-      expect.objectContaining({ type: 'TIMEOUT_ESCALATION_UPDATED', classId: 3, pupilId: 5, milestoneCount: 3 }),
+      expect.objectContaining({
+        type: 'TIMEOUT_ESCALATION_UPDATED',
+        classId: 3,
+        pupilId: 5,
+        milestoneCount: 3,
+      }),
     );
     expect(broadcastToClassMock).toHaveBeenCalledWith(
       999,
-      expect.objectContaining({ type: 'TIMEOUT_ESCALATION_UPDATED', classId: 3, pupilId: 5, milestoneCount: 3 }),
+      expect.objectContaining({
+        type: 'TIMEOUT_ESCALATION_UPDATED',
+        classId: 3,
+        pupilId: 5,
+        milestoneCount: 3,
+      }),
     );
     expect(queueEscalationUpdateMock).toHaveBeenCalledWith(
       expect.objectContaining({ action: 'scheduled', classId: 3, pupilId: 5, milestoneCount: 3 }),
@@ -931,21 +1001,19 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
 
   it('PATCH /api/timeouts/escalations reopens a completed milestone with audit log, WS broadcast, and email', async () => {
     currentUser = { id: 'admin-1', username: 'admin', role: 'admin', teacherId: 42 };
-    dbSelectMock
-      .mockReturnValueOnce([{ count: 3 }])
-      .mockReturnValueOnce([
-        {
-          id: 'esc-3',
-          pupilId: 5,
-          milestoneCount: 3,
-          status: 'completed',
-          contactChannel: 'phone',
-          contactAttempts: 1,
-          scheduledFor: new Date('2026-12-09T13:00:00Z'),
-          completedAt: new Date('2026-12-09T14:30:00Z'),
-          notes: 'Abgeschlossen',
-        },
-      ]);
+    dbSelectMock.mockReturnValueOnce([{ count: 3 }]).mockReturnValueOnce([
+      {
+        id: 'esc-3',
+        pupilId: 5,
+        milestoneCount: 3,
+        status: 'completed',
+        contactChannel: 'phone',
+        contactAttempts: 1,
+        scheduledFor: new Date('2026-12-09T13:00:00Z'),
+        completedAt: new Date('2026-12-09T14:30:00Z'),
+        notes: 'Abgeschlossen',
+      },
+    ]);
 
     const res = await app!.inject({
       method: 'PATCH',
@@ -1281,11 +1349,13 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
 
     expect(body.totalPendingCount).toBe(3);
     expect(
-      body.pendingEscalations.map((e: { pupilId: number; milestoneCount: number; status: string }) => [
-        e.pupilId,
-        e.milestoneCount,
-        e.status,
-      ]),
+      body.pendingEscalations.map(
+        (e: { pupilId: number; milestoneCount: number; status: string }) => [
+          e.pupilId,
+          e.milestoneCount,
+          e.status,
+        ],
+      ),
     ).toEqual([
       [10, 6, 'scheduled'],
       [10, 9, 'open'],
@@ -1293,11 +1363,13 @@ describe('GET /api/timeouts/escalations — milestone counting includes auto-res
     ]);
 
     expect(
-      body.handledEscalations.map((e: { pupilId: number; milestoneCount: number; status: string }) => [
-        e.pupilId,
-        e.milestoneCount,
-        e.status,
-      ]),
+      body.handledEscalations.map(
+        (e: { pupilId: number; milestoneCount: number; status: string }) => [
+          e.pupilId,
+          e.milestoneCount,
+          e.status,
+        ],
+      ),
     ).toEqual([
       [10, 3, 'completed'],
       [20, 3, 'completed'],
@@ -1529,7 +1601,9 @@ describe('GET /api/timeouts/history — backward compatibility, filtering, and c
 describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation workflow', () => {
   beforeEach(() => {
     dbMock.transaction.mockReset();
-    dbMock.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) => callback(dbMock));
+    dbMock.transaction.mockImplementation(async (callback: (tx: unknown) => unknown) =>
+      callback(dbMock),
+    );
   });
 
   const VALID_ID = '11111111-2222-3333-4444-555555555555';
@@ -1570,7 +1644,9 @@ describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation 
       success: true,
       incident: { id: VALID_ID, checkedInBy: 42 },
     });
-    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_CHECKED_IN')).toBe(true);
+    expect(
+      dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_CHECKED_IN'),
+    ).toBe(true);
     expect(broadcastMock).toHaveBeenCalledWith(
       3,
       expect.objectContaining({
@@ -1598,7 +1674,10 @@ describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation 
 
     const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/check-in` });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ success: true, incident: { id: VALID_ID, checkedInBy: 42 } });
+    expect(res.json()).toMatchObject({
+      success: true,
+      incident: { id: VALID_ID, checkedInBy: 42 },
+    });
     expect(dbMock.transaction).not.toHaveBeenCalled();
   });
 
@@ -1649,7 +1728,9 @@ describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation 
       success: true,
       incident: { id: VALID_ID, status: 'no_show' },
     });
-    expect(dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_NO_SHOW')).toBe(true);
+    expect(
+      dbInsertValuesMock.mock.calls.some(([row]) => (row as any)?.action === 'TIMEOUT_NO_SHOW'),
+    ).toBe(true);
     expect(broadcastMock).toHaveBeenCalledWith(
       3,
       expect.objectContaining({
@@ -1710,7 +1791,11 @@ describe('POST /api/timeouts/:id/check-in and /no-show — arrival confirmation 
     dbSelectMock.mockReturnValue([activeIncident]);
     canActOnTimeout.mockResolvedValue(false);
 
-    const res = await app!.inject({ method: 'POST', url: `/api/timeouts/${VALID_ID}/no-show`, payload: {} });
+    const res = await app!.inject({
+      method: 'POST',
+      url: `/api/timeouts/${VALID_ID}/no-show`,
+      payload: {},
+    });
     expect(res.statusCode).toBe(403);
   });
 

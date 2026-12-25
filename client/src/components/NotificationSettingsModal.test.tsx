@@ -104,9 +104,7 @@ describe('NotificationSettingsModal', () => {
     );
 
     await screen.findByText('1A');
-    await userEvent.click(
-      screen.getByTitle('Time-Outs: alle Klassen ein-/ausschalten'),
-    );
+    await userEvent.click(screen.getByTitle('Time-Outs: alle Klassen ein-/ausschalten'));
 
     expect(screen.getByLabelText('1A: Time-Outs')).toBeChecked();
     expect(screen.getByLabelText('1B: Time-Outs')).toBeChecked();
@@ -117,9 +115,7 @@ describe('NotificationSettingsModal', () => {
       .mockRejectedValueOnce(new Error('Server nicht erreichbar. Bitte später erneut versuchen.'))
       .mockResolvedValueOnce({
         email: 'lehrkraft@schule.at',
-        classes: [
-          { ...baseClass, classId: 1, className: '1A', yellow: true },
-        ],
+        classes: [{ ...baseClass, classId: 1, className: '1A', yellow: true }],
       });
 
     render(
@@ -132,7 +128,9 @@ describe('NotificationSettingsModal', () => {
       await screen.findByText('Benachrichtigungen konnten nicht geladen werden'),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Server nicht erreichbar\. Bitte später erneut versuchen\. Ihre gespeicherten Einstellungen bleiben unverändert\./),
+      screen.getByText(
+        /Server nicht erreichbar\. Bitte später erneut versuchen\. Ihre gespeicherten Einstellungen bleiben unverändert\./,
+      ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(screen.getByPlaceholderText('lehrkraft@schule.at')).toBeDisabled();
@@ -153,19 +151,7 @@ describe('NotificationSettingsModal', () => {
   it('exposes dialog semantics, traps Tab, closes on Escape, and restores focus', async () => {
     const user = userEvent.setup();
 
-    function Harness() {
-      const [open, setOpen] = React.useState(false);
-      return (
-        <ToastProvider>
-          <button type="button" onClick={() => setOpen(true)}>
-            Benachrichtigungen öffnen
-          </button>
-          {open && <NotificationSettingsModal onClose={() => setOpen(false)} />}
-        </ToastProvider>
-      );
-    }
-
-    render(<Harness />);
+    render(<NotificationSettingsHarness />);
     const trigger = screen.getByRole('button', { name: 'Benachrichtigungen öffnen' });
     await user.click(trigger);
 
@@ -200,9 +186,7 @@ describe('NotificationSettingsModal', () => {
     await userEvent.click(screen.getByRole('button', { name: /Speichern/i }));
 
     expect(emailInput).toBeInvalid();
-    expect(emailInput).toHaveAccessibleDescription(
-      /Bitte eine gültige E-Mail-Adresse eingeben\./,
-    );
+    expect(emailInput).toHaveAccessibleDescription(/Bitte eine gültige E-Mail-Adresse eingeben\./);
 
     // Editing email clears the inline error
     await userEvent.type(emailInput, 'a');
@@ -293,8 +277,9 @@ describe('NotificationSettingsModal', () => {
     vi.stubGlobal('ResizeObserver', MockResizeObserver);
 
     let theadHeight = 44;
-    const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(
-      function (this: HTMLElement) {
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+      .mockImplementation(function (this: HTMLElement) {
         const height = this.tagName === 'THEAD' ? theadHeight : 0;
         return {
           height,
@@ -307,8 +292,7 @@ describe('NotificationSettingsModal', () => {
           y: 0,
           toJSON: () => ({}),
         } as DOMRect;
-      },
-    );
+      });
 
     try {
       render(
@@ -335,3 +319,15 @@ describe('NotificationSettingsModal', () => {
     }
   });
 });
+
+function NotificationSettingsHarness() {
+  const [open, setOpen] = React.useState(false);
+  return (
+    <ToastProvider>
+      <button type="button" onClick={() => setOpen(true)}>
+        Benachrichtigungen öffnen
+      </button>
+      {open && <NotificationSettingsModal onClose={() => setOpen(false)} />}
+    </ToastProvider>
+  );
+}

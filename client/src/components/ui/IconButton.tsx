@@ -9,12 +9,15 @@ export type IconButtonSize = 'xs' | 'sm' | 'md' | 'lg';
   themes style icon buttons consistently with Button.tsx.
 */
 const VARIANT: Record<IconButtonVariant, string> = {
-  primary: 'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
+  primary:
+    'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
   secondary:
     'bg-(--btn-secondary-bg) hover:bg-(--btn-secondary-bg-hover) text-(--btn-secondary-fg) border border-(--btn-secondary-border)',
-  ghost: 'bg-transparent hover:bg-(--btn-ghost-bg-hover) text-(--btn-secondary-fg) border border-transparent',
+  ghost:
+    'bg-transparent hover:bg-(--btn-ghost-bg-hover) text-(--btn-secondary-fg) border border-transparent',
   danger: 'bg-(--btn-danger-bg) hover:bg-(--btn-danger-bg-hover) text-(--btn-danger-fg) shadow-md',
-  success: 'bg-(--btn-success-bg) hover:bg-(--btn-success-bg-hover) text-(--btn-success-fg) shadow-md',
+  success:
+    'bg-(--btn-success-bg) hover:bg-(--btn-success-bg-hover) text-(--btn-success-fg) shadow-md',
   info: 'bg-(--btn-info-bg) hover:bg-(--btn-info-bg-hover) text-(--btn-info-fg) shadow-md',
 };
 

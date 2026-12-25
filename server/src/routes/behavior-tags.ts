@@ -12,10 +12,7 @@ import {
   safeTeacherId,
   type AuthUser,
 } from '../lib/guards.js';
-import {
-  BEHAVIOR_TAG_TARGET_TYPES,
-  type BehaviorTagTargetType,
-} from '../lib/behavior-tags.js';
+import { BEHAVIOR_TAG_TARGET_TYPES, type BehaviorTagTargetType } from '../lib/behavior-tags.js';
 
 const TARGET_TYPE_ENUM = [...BEHAVIOR_TAG_TARGET_TYPES];
 
@@ -81,7 +78,11 @@ export const behaviorTagRoutes: FastifyPluginAsync = async (fastify) => {
         })
         .from(behaviorTags)
         .where(conditions.length > 0 ? and(...conditions) : undefined)
-        .orderBy(asc(behaviorTags.targetType), asc(behaviorTags.sortOrder), asc(behaviorTags.label));
+        .orderBy(
+          asc(behaviorTags.targetType),
+          asc(behaviorTags.sortOrder),
+          asc(behaviorTags.label),
+        );
 
       return reply.send({ tags: rows });
     },
@@ -330,7 +331,9 @@ export const behaviorTagRoutes: FastifyPluginAsync = async (fastify) => {
           await tx
             .update(behaviorTags)
             .set({ sortOrder: i, updatedAt: now })
-            .where(and(eq(behaviorTags.id, orderedIds[i]!), eq(behaviorTags.targetType, targetType)));
+            .where(
+              and(eq(behaviorTags.id, orderedIds[i]!), eq(behaviorTags.targetType, targetType)),
+            );
         }
 
         await tx.insert(auditLogs).values({

@@ -29,7 +29,9 @@ describe('SchulalltagActionSheets mandatory field semantics', () => {
       />,
     );
 
-    const textarea = screen.getByLabelText(/Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i);
+    const textarea = screen.getByLabelText(
+      /Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i,
+    );
     expect(textarea).toBeRequired();
     expect(textarea).toHaveAttribute('aria-required', 'true');
   });

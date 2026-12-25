@@ -130,18 +130,11 @@ describe('LernwerkstattIntakeModal', () => {
     await userEvent.click(screen.getByRole('button', { name: /Im Raum eintragen/i }));
 
     await waitFor(() => {
-      expect(apiMocks.sendToTimeout).toHaveBeenCalledWith(
-        101,
-        3,
-        '',
-        undefined,
-        'tag-to-1',
-        {
-          sentByTeacherId: 88,
-          arrived: true,
-          confirmDuplicateDay: false,
-        },
-      );
+      expect(apiMocks.sendToTimeout).toHaveBeenCalledWith(101, 3, '', undefined, 'tag-to-1', {
+        sentByTeacherId: 88,
+        arrived: true,
+        confirmDuplicateDay: false,
+      });
     });
     expect(onCreated).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -180,13 +173,9 @@ describe('LernwerkstattIntakeModal', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: /Im Raum eintragen/i }));
 
-    expect(
-      await screen.findByText(/Handelt es sich um denselben Vorfall\?/),
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/Handelt es sich um denselben Vorfall\?/)).toBeInTheDocument();
 
-    await userEvent.click(
-      screen.getByRole('button', { name: /Nein, weiterer Vorfall/i }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: /Nein, weiterer Vorfall/i }));
 
     await waitFor(() => {
       expect(apiMocks.sendToTimeout).toHaveBeenCalledWith(

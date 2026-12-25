@@ -1,15 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import {
-  Archive,
-  ArrowDown,
-  ArrowUp,
-  Check,
-  Pencil,
-  Plus,
-  RotateCcw,
-  Tag,
-  X,
-} from 'lucide-react';
+import { Archive, ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw, Tag, X } from 'lucide-react';
 import type { BehaviorTag, BehaviorTagTargetType } from '../types';
 import {
   archiveBehaviorTag,
@@ -302,7 +292,9 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
 
           <LiveRegion>
             {loading ? (
-              <p className="text-sm text-on-surface-muted py-4 text-center">Lade Verhaltenstags...</p>
+              <p className="text-sm text-on-surface-muted py-4 text-center">
+                Lade Verhaltenstags...
+              </p>
             ) : activeTagsForType.length === 0 ? (
               <p className="text-sm text-on-surface-muted italic py-4 text-center rounded-2xl border border-hairline bg-surface-0/40">
                 Keine aktiven Tags in dieser Kategorie.
@@ -320,6 +312,7 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                     className="flex items-center justify-between gap-2 rounded-2xl border border-hairline bg-surface-0/60 px-3.5 py-2.5"
                   >
                     {isEditing ? (
+                      // biome-ignore lint/a11y/noStaticElementInteractions: Captures Escape key bubbling from the inline rename input and action buttons.
                       <div
                         className="flex-1 flex items-center gap-2"
                         onKeyDown={(e) => {
@@ -440,7 +433,8 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
               Archivierte Tags ({archivedTagsForType.length})
             </h3>
             <p className="text-2xs text-on-surface-muted">
-              Archivierte Tags bleiben an historischen Einträgen sichtbar, können aber nicht neu ausgewählt werden.
+              Archivierte Tags bleiben an historischen Einträgen sichtbar, können aber nicht neu
+              ausgewählt werden.
             </p>
             <ul className="space-y-1.5">
               {archivedTagsForType.map((tag) => (
@@ -448,7 +442,9 @@ export const BehaviorTagManagerModal: React.FC<BehaviorTagManagerModalProps> = (
                   key={tag.id}
                   className="flex items-center justify-between gap-2 rounded-xl border border-hairline/70 bg-surface-0/30 px-3 py-2"
                 >
-                  <span className="text-sm text-on-surface-muted line-through truncate">{tag.label}</span>
+                  <span className="text-sm text-on-surface-muted line-through truncate">
+                    {tag.label}
+                  </span>
                   <button
                     type="button"
                     onClick={() => void handleReactivate(tag)}

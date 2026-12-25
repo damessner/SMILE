@@ -5,13 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast } from './Toast';
 import { Dialog } from './ui/Dialog';
 
-function ToastHarness({
-  onRetry,
-  onUndo,
-}: {
-  onRetry?: () => void;
-  onUndo?: () => void;
-}) {
+function ToastHarness({ onRetry, onUndo }: { onRetry?: () => void; onUndo?: () => void }) {
   const toast = useToast();
   return (
     <div>
@@ -486,7 +480,9 @@ describe('Toast --toast-viewport-offset and Escape dismissal', () => {
     act(() => {
       for (const cb of resizeCallbacks) cb();
     });
-    expect(document.documentElement.style.getPropertyValue('--toast-viewport-offset')).toBe('148px');
+    expect(document.documentElement.style.getPropertyValue('--toast-viewport-offset')).toBe(
+      '148px',
+    );
 
     fireEvent.click(screen.getByRole('button', { name: 'Meldung schließen' }));
     expect(disconnectSpy).toHaveBeenCalledTimes(1);

@@ -1,11 +1,4 @@
-import React, {
-  useCallback,
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from 'react';
+import React, { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import clsx from 'clsx';
 import { DIALOG_INERT_EXEMPT_ATTR } from './dialogStack';
@@ -150,9 +143,17 @@ export const InfoPopover: React.FC<InfoPopoverProps> = ({
     const spaceAbove = triggerRect.top - VIEWPORT_PADDING;
 
     let resolvedPlacement = placement;
-    if (placement === 'bottom' && panelRect.height + PANEL_GAP > spaceBelow && spaceAbove > spaceBelow) {
+    if (
+      placement === 'bottom' &&
+      panelRect.height + PANEL_GAP > spaceBelow &&
+      spaceAbove > spaceBelow
+    ) {
       resolvedPlacement = 'top';
-    } else if (placement === 'top' && panelRect.height + PANEL_GAP > spaceAbove && spaceBelow > spaceAbove) {
+    } else if (
+      placement === 'top' &&
+      panelRect.height + PANEL_GAP > spaceAbove &&
+      spaceBelow > spaceAbove
+    ) {
       resolvedPlacement = 'bottom';
     }
 
@@ -163,7 +164,10 @@ export const InfoPopover: React.FC<InfoPopoverProps> = ({
 
     top = Math.max(
       VIEWPORT_PADDING,
-      Math.min(top, Math.max(VIEWPORT_PADDING, viewportHeight - panelRect.height - VIEWPORT_PADDING)),
+      Math.min(
+        top,
+        Math.max(VIEWPORT_PADDING, viewportHeight - panelRect.height - VIEWPORT_PADDING),
+      ),
     );
 
     let left = triggerRect.left;
@@ -175,7 +179,10 @@ export const InfoPopover: React.FC<InfoPopoverProps> = ({
 
     left = Math.max(
       VIEWPORT_PADDING,
-      Math.min(left, Math.max(VIEWPORT_PADDING, viewportWidth - panelRect.width - VIEWPORT_PADDING)),
+      Math.min(
+        left,
+        Math.max(VIEWPORT_PADDING, viewportWidth - panelRect.width - VIEWPORT_PADDING),
+      ),
     );
 
     setCoords({ top, left });
@@ -201,9 +208,7 @@ export const InfoPopover: React.FC<InfoPopoverProps> = ({
 
     const isInside = (target: EventTarget | null) => {
       if (!(target instanceof Node)) return false;
-      return Boolean(
-        triggerRef.current?.contains(target) || panelRef.current?.contains(target),
-      );
+      return Boolean(triggerRef.current?.contains(target) || panelRef.current?.contains(target));
     };
 
     const handleOutsidePointer = (event: Event) => {

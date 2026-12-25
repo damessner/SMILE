@@ -136,7 +136,9 @@ export const PupilDossierPrintModal: React.FC<PupilDossierPrintModalProps> = ({
     : `${unifiedHistory.length} ${unifiedHistory.length === 1 ? 'Eintrag' : 'Einträge'}`;
 
   const stageLevelLabel =
-    calculation.currentStage > 0 ? `+${calculation.currentStage}` : String(calculation.currentStage);
+    calculation.currentStage > 0
+      ? `+${calculation.currentStage}`
+      : String(calculation.currentStage);
 
   const handlePrint = () => {
     window.print();
@@ -217,13 +219,21 @@ export const PupilDossierPrintModal: React.FC<PupilDossierPrintModalProps> = ({
             </div>
             <div className="text-2xs font-medium text-on-surface-variant tabular flex flex-wrap items-center gap-x-2 gap-y-1">
               <span className="text-positive font-semibold">{counts.green} Grün</span>
-              <span aria-hidden="true" className="text-hairline-strong">·</span>
+              <span aria-hidden="true" className="text-hairline-strong">
+                ·
+              </span>
               <span className="text-caution font-semibold">{counts.yellow} Gelb</span>
-              <span aria-hidden="true" className="text-hairline-strong">·</span>
+              <span aria-hidden="true" className="text-hairline-strong">
+                ·
+              </span>
               <span className="text-critical font-semibold">{counts.red} Rot</span>
-              <span aria-hidden="true" className="text-hairline-strong">·</span>
+              <span aria-hidden="true" className="text-hairline-strong">
+                ·
+              </span>
               <span className="text-info font-semibold">{counts.timeout} Time-Out</span>
-              <span aria-hidden="true" className="text-hairline-strong">·</span>
+              <span aria-hidden="true" className="text-hairline-strong">
+                ·
+              </span>
               <span className="text-on-surface-muted font-medium">{counts.cooldown} Cool-Down</span>
             </div>
           </div>
@@ -249,11 +259,21 @@ export const PupilDossierPrintModal: React.FC<PupilDossierPrintModalProps> = ({
               >
                 <thead>
                   <tr className="bg-surface-1 border-b border-hairline text-2xs font-semibold uppercase tracking-wider text-on-surface-variant">
-                    <th scope="col" className="py-2.5 px-3.5 w-24">Stufe</th>
-                    <th scope="col" className="py-2.5 px-3.5 w-40">Maßnahme</th>
-                    <th scope="col" className="py-2.5 px-3.5">Notiz</th>
-                    <th scope="col" className="py-2.5 px-3.5 w-24">Lehrkraft</th>
-                    <th scope="col" className="py-2.5 px-3.5 w-28 text-right">Datum</th>
+                    <th scope="col" className="py-2.5 px-3.5 w-24">
+                      Stufe
+                    </th>
+                    <th scope="col" className="py-2.5 px-3.5 w-40">
+                      Maßnahme
+                    </th>
+                    <th scope="col" className="py-2.5 px-3.5">
+                      Notiz
+                    </th>
+                    <th scope="col" className="py-2.5 px-3.5 w-24">
+                      Lehrkraft
+                    </th>
+                    <th scope="col" className="py-2.5 px-3.5 w-28 text-right">
+                      Datum
+                    </th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-hairline text-sm text-on-surface bg-surface-0">

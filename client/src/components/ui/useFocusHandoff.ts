@@ -43,9 +43,7 @@ export function useFocusOnChange<T>(
  * Returns a stable callback that hands off focus to `targetRef.current` using
  * `focusSafeTarget`.
  */
-export function useFocusHandoff(
-  targetRef: React.RefObject<HTMLElement | null>,
-): () => boolean {
+export function useFocusHandoff(targetRef: React.RefObject<HTMLElement | null>): () => boolean {
   const latestTargetRef = useRef(targetRef);
   latestTargetRef.current = targetRef;
 

@@ -74,7 +74,12 @@ describe('useAppLiveSync reconnect reload', () => {
 
       const first = MockWebSocket.instances[0]!;
       act(() => {
-        first.simulateMessage({ type: 'SYNCED', classId: 101, isLockedByConference: false, canRate: true });
+        first.simulateMessage({
+          type: 'SYNCED',
+          classId: 101,
+          isLockedByConference: false,
+          canRate: true,
+        });
       });
 
       expect(loadClassData).not.toHaveBeenCalled();
@@ -87,7 +92,12 @@ describe('useAppLiveSync reconnect reload', () => {
       expect(second).toBeDefined();
       act(() => second.onopen?.());
       act(() => {
-        second.simulateMessage({ type: 'SYNCED', classId: 101, isLockedByConference: false, canRate: true });
+        second.simulateMessage({
+          type: 'SYNCED',
+          classId: 101,
+          isLockedByConference: false,
+          canRate: true,
+        });
       });
 
       expect(loadClassData).toHaveBeenCalledTimes(1);
@@ -279,7 +289,9 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
     MockWebSocket.instances = [];
   });
 
-  const wrapper = ({ children }: { children: ReactNode }) => <ToastProvider>{children}</ToastProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <ToastProvider>{children}</ToastProvider>
+  );
 
   it('shows live toasts for TIMEOUT_RESOLVED, TIMEOUT_NO_SHOW, and TIMEOUT_OVERDUE targeting the class or teacher', async () => {
     const teacherUser: User = { ...mockUser, teacherId: 42 };
@@ -449,11 +461,36 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
 
       expect(loadClassData).not.toHaveBeenCalled();
       expect(receivedDetails).toEqual([
-        { eventType: 'TIMEOUT_ISSUED', classId: 202, kind: 'timeout', isEscalationTriggered: false },
-        { eventType: 'TIMEOUT_CHECKED_IN', classId: 202, kind: undefined, isEscalationTriggered: undefined },
-        { eventType: 'TIMEOUT_RESOLVED', classId: 202, kind: undefined, isEscalationTriggered: undefined },
-        { eventType: 'TIMEOUT_NO_SHOW', classId: 202, kind: undefined, isEscalationTriggered: undefined },
-        { eventType: 'TIMEOUT_OVERDUE', classId: 202, kind: undefined, isEscalationTriggered: undefined },
+        {
+          eventType: 'TIMEOUT_ISSUED',
+          classId: 202,
+          kind: 'timeout',
+          isEscalationTriggered: false,
+        },
+        {
+          eventType: 'TIMEOUT_CHECKED_IN',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+        {
+          eventType: 'TIMEOUT_RESOLVED',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+        {
+          eventType: 'TIMEOUT_NO_SHOW',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
+        {
+          eventType: 'TIMEOUT_OVERDUE',
+          classId: 202,
+          kind: undefined,
+          isEscalationTriggered: undefined,
+        },
       ]);
     } finally {
       window.removeEventListener('smile:timeouts-updated', onTimeoutsUpdated);
@@ -514,7 +551,9 @@ describe('useAppLiveSync timeout return, no-show, and overdue alerts', () => {
 
       expect(loadClassData).toHaveBeenCalledTimes(3);
       expect(loadClassData).toHaveBeenCalledWith(101, { rerunIfInFlight: true });
-      expect(screen.getAllByText(/Rückkehr aus der Lernwerkstatt: Jonas Frei/i).length).toBeGreaterThanOrEqual(1);
+      expect(
+        screen.getAllByText(/Rückkehr aus der Lernwerkstatt: Jonas Frei/i).length,
+      ).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText(/Nicht erschienen: Eva Lang/i).length).toBeGreaterThanOrEqual(1);
       expect(screen.getAllByText(/Überfällig: Paul Stark/i).length).toBeGreaterThanOrEqual(1);
     } finally {

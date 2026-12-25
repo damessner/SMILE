@@ -18,6 +18,24 @@ const mockUser: User = {
   role: 'admin',
 };
 
+function ModalAccessibilityHarness() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Gesamtexport öffnen
+      </button>
+      {open && (
+        <AllClassesConferenceExportModal
+          classes={mockClasses}
+          currentUser={mockUser}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
 describe('AllClassesConferenceExportModal accessibility', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -32,25 +50,7 @@ describe('AllClassesConferenceExportModal accessibility', () => {
   it('exposes dialog semantics, preserves print IDs/classes, traps Tab, closes on Escape, and restores focus', async () => {
     const user = userEvent.setup();
 
-    function Harness() {
-      const [open, setOpen] = useState(false);
-      return (
-        <div>
-          <button type="button" onClick={() => setOpen(true)}>
-            Gesamtexport öffnen
-          </button>
-          {open && (
-            <AllClassesConferenceExportModal
-              classes={mockClasses}
-              currentUser={mockUser}
-              onClose={() => setOpen(false)}
-            />
-          )}
-        </div>
-      );
-    }
-
-    render(<Harness />);
+    render(<ModalAccessibilityHarness />);
     const trigger = screen.getByRole('button', { name: 'Gesamtexport öffnen' });
     await user.click(trigger);
 
@@ -209,9 +209,7 @@ describe('AllClassesConferenceExportModal phase filters, live dates, print CSS, 
 
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(api.getAllClasses).mockResolvedValue([
-      { id: 1, name: '4A', grade: 4 },
-    ] as any);
+    vi.mocked(api.getAllClasses).mockResolvedValue([{ id: 1, name: '4A', grade: 4 }] as any);
   });
 
   it('switches rows, columns, and rank counts between Vollständig, Vor Konferenz, and Nach Konferenz', async () => {
@@ -256,7 +254,9 @@ describe('AllClassesConferenceExportModal phase filters, live dates, print CSS, 
 
     // Vor Konferenz hides Konferenz-Beschluss and computes counts from suggestedRank (1 Lehrling, 1 Geselle, 0 Meister)
     await user.click(screen.getByRole('button', { name: 'Vor Konferenz' }));
-    expect(screen.queryByRole('columnheader', { name: 'Konferenz-Beschluss' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('columnheader', { name: 'Konferenz-Beschluss' }),
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('columnheader', { name: 'Vorschlag' })).toBeInTheDocument();
     expect(screen.getByText('Lena Gruber')).toBeInTheDocument();
     expect(screen.getByText('Lukas Hofer')).toBeInTheDocument();

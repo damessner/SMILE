@@ -3,10 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
-import {
-  LernwerkstattHistoryPanel,
-  computeHistoryDateFrom,
-} from './LernwerkstattHistoryPanel';
+import { LernwerkstattHistoryPanel, computeHistoryDateFrom } from './LernwerkstattHistoryPanel';
 
 const getTimeoutHistoryMock = vi.fn();
 const exportTimeoutHistoryCsvMock = vi.fn();

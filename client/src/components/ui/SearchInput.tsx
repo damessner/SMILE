@@ -103,7 +103,7 @@ export function SearchInput({
           <X className={clearIconClassName} aria-hidden="true" />
         </button>
       ) : (
-        trailingHint ?? null
+        (trailingHint ?? null)
       )}
     </div>
   );

@@ -103,11 +103,7 @@ describe('SearchInput', () => {
 
   it('renders trailingHint only when empty and forwards ref to the input element', async () => {
     const user = userEvent.setup();
-    render(
-      <ControlledSearchHarness
-        trailingHint={<kbd data-testid="shortcut-hint">⌘K</kbd>}
-      />,
-    );
+    render(<ControlledSearchHarness trailingHint={<kbd data-testid="shortcut-hint">⌘K</kbd>} />);
 
     const input = screen.getByRole('textbox', { name: 'Suchen' });
     expect(screen.getByTestId('shortcut-hint')).toBeInTheDocument();

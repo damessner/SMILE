@@ -152,11 +152,7 @@ describe('pupilProfileExport', () => {
     ).toBe('verhaltensprofil_anna_hofer_mueller_3a_bis_2026-12-12.csv');
 
     expect(
-      buildPupilProfileCsvFilename(
-        SAMPLE_PROFILE.pupil,
-        { startDate: '', endDate: '' },
-        fixedDate,
-      ),
+      buildPupilProfileCsvFilename(SAMPLE_PROFILE.pupil, { startDate: '', endDate: '' }, fixedDate),
     ).toBe('verhaltensprofil_anna_hofer_mueller_3a_2026-12-17.csv');
   });
 

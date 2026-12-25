@@ -6,13 +6,7 @@ import {
   useStickyScrollPadding,
 } from './useStickyScrollPadding';
 
-function StickyHarness({
-  enabled = true,
-  bufferPx,
-}: {
-  enabled?: boolean;
-  bufferPx?: number;
-}) {
+function StickyHarness({ enabled = true, bufferPx }: { enabled?: boolean; bufferPx?: number }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
   useStickyScrollPadding(containerRef, headerRef, { enabled, bufferPx });

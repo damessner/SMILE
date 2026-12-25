@@ -22,8 +22,26 @@ vi.mock('../services/api', () => ({
   issueCard: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1' } }),
   issueBulkCards: vi.fn().mockResolvedValue({
     cards: [
-      { id: 'bc-1', pupilId: 1, classId: 3, teacherId: 1, cardType: 'green', note: null, createdAt: '', revokedAt: null },
-      { id: 'bc-2', pupilId: 2, classId: 3, teacherId: 1, cardType: 'green', note: null, createdAt: '', revokedAt: null },
+      {
+        id: 'bc-1',
+        pupilId: 1,
+        classId: 3,
+        teacherId: 1,
+        cardType: 'green',
+        note: null,
+        createdAt: '',
+        revokedAt: null,
+      },
+      {
+        id: 'bc-2',
+        pupilId: 2,
+        classId: 3,
+        teacherId: 1,
+        cardType: 'green',
+        note: null,
+        createdAt: '',
+        revokedAt: null,
+      },
     ],
     alertTriggered: false,
     alertPupilIds: [],
@@ -132,7 +150,13 @@ function renderSchulalltag(
   extraProps: Partial<React.ComponentProps<typeof Schulalltag>> = {},
 ) {
   const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects };
-  const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1, ...userOverrides };
+  const currentUser: User = {
+    id: 'u1',
+    username: 'teacher1',
+    role: 'teacher',
+    teacherId: 1,
+    ...userOverrides,
+  };
 
   return render(
     <ToastProvider>
@@ -301,10 +325,14 @@ describe('Schulalltag subject-scoped results and independent red card demotions'
     };
     renderSchulalltag([emil, preRed]);
 
-    const emilRow = (await screen.findByText('Emil PostYellow')).closest<HTMLElement>('div.cursor-pointer')!;
+    const emilRow = (await screen.findByText('Emil PostYellow')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     await waitFor(() => expect(within(emilRow).getByText('Geselle')).toBeInTheDocument());
 
-    const preRedRow = (await screen.findByText('Fabio PreRed')).closest<HTMLElement>('div.cursor-pointer')!;
+    const preRedRow = (await screen.findByText('Fabio PreRed')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     await waitFor(() => expect(within(preRedRow).getByText('Geselle')).toBeInTheDocument());
   });
 
@@ -325,7 +353,9 @@ describe('Schulalltag subject-scoped results and independent red card demotions'
     const anna = pupil(1, 'Anna Yellow', [submittedEvaluation('D', 'Meister')]);
     renderSchulalltag([anna]);
 
-    const row = (await screen.findByText('Anna Yellow')).closest<HTMLElement>('div.cursor-pointer')!;
+    const row = (await screen.findByText('Anna Yellow')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     await waitFor(() => expect(within(row).getByText('Geselle')).toBeInTheDocument());
   });
 
@@ -439,7 +469,9 @@ describe('Schulalltag drawer (Verlauf only), red card modal, and configured rubr
     // The pending subject is explicitly excluded from the demotion
     expect(screen.getByText(/nicht betroffen|kein Rangverlust/i)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }),
+    );
     // Step 2 repeats the true demotion
     expect(screen.getByText(/M: Meister\s*➔\s*Geselle/i)).toBeInTheDocument();
   });
@@ -454,12 +486,18 @@ describe('Schulalltag drawer (Verlauf only), red card modal, and configured rubr
     const anna = pupil(1, 'Anna Mixed', [evaluation('D', dItems as any)]);
 
     const { unmount } = renderSchulalltag([anna]);
-    const annaRow = (await screen.findByText('Anna Mixed')).closest<HTMLElement>('div.cursor-pointer')!;
+    const annaRow = (await screen.findByText('Anna Mixed')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     expect(within(annaRow).getByText('Lehrling')).toBeInTheDocument();
     unmount();
 
     // Without a configured rubric nothing can be scored: the tile stays pending.
-    renderSchulalltag([pupil(2, 'Bella NoRubric', [evaluation('D', dItems as any)])], [GERMAN, MATHS], []);
+    renderSchulalltag(
+      [pupil(2, 'Bella NoRubric', [evaluation('D', dItems as any)])],
+      [GERMAN, MATHS],
+      [],
+    );
     const bella = await screen.findByText('Bella NoRubric');
     const bellaRow = bella.closest<HTMLElement>('div.cursor-pointer')!;
     expect(within(bellaRow).getByText('Ausstehend')).toBeInTheDocument();
@@ -475,21 +513,15 @@ describe('Schulalltag retroactive Time-Out', () => {
 
     const row = (await screen.findByText('Anna Retro')).closest<HTMLElement>('div.cursor-pointer')!;
     await userEvent.click(row);
-    await userEvent.click(
-      screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/),
-    );
+    await userEvent.click(screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
 
-    await userEvent.click(
-      await screen.findByLabelText(/Time-Out nachträglich erfassen/),
-    );
+    await userEvent.click(await screen.findByLabelText(/Time-Out nachträglich erfassen/));
     await userEvent.type(
       screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
       'Arbeitsblatt nachholen',
     );
     await userEvent.selectOptions(screen.getByLabelText('Schulstunde'), '3');
-    await userEvent.click(
-      screen.getByRole('button', { name: /Time-Out nachtragen/i }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: /Time-Out nachtragen/i }));
 
     await waitFor(() => {
       expect(api.sendToTimeout).toHaveBeenCalledWith(
@@ -503,11 +535,7 @@ describe('Schulalltag retroactive Time-Out', () => {
 });
 
 describe('Schulalltag pupil sorting', () => {
-  function behaviourCard(
-    id: string,
-    pupilId: number,
-    cardType: 'green' | 'yellow' | 'red',
-  ) {
+  function behaviourCard(id: string, pupilId: number, cardType: 'green' | 'yellow' | 'red') {
     return {
       id,
       pupil_id: pupilId,
@@ -541,11 +569,7 @@ describe('Schulalltag pupil sorting', () => {
     return screen.getAllByTestId('pupil-name').map((el) => el.textContent ?? '');
   }
 
-  const threePupils = () => [
-    pupil(1, 'Anna'),
-    pupil(2, 'Bella'),
-    pupil(3, 'Carl'),
-  ];
+  const threePupils = () => [pupil(1, 'Anna'), pupil(2, 'Bella'), pupil(3, 'Carl')];
 
   it('sorts alphabetically by name', async () => {
     renderSchulalltag([pupil(3, 'Carl'), pupil(1, 'Anna'), pupil(2, 'Bella')]);
@@ -701,7 +725,12 @@ describe('school-wide Alle Klassen view', () => {
       className: '3a',
       grade: 3,
       rank: null,
-      stage: { level: 0, title: 'Regulärer Schulalltag (Neutrale Basis)', type: 'neutral', behaviorGrade: 'Gut' },
+      stage: {
+        level: 0,
+        title: 'Regulärer Schulalltag (Neutrale Basis)',
+        type: 'neutral',
+        behaviorGrade: 'Gut',
+      },
       counts: { green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
       activeIncident: null,
       canRecord: true,
@@ -709,7 +738,7 @@ describe('school-wide Alle Klassen view', () => {
     };
   }
 
-  it('shows every class and records a card in the pupil\'s own class', async () => {
+  it("shows every class and records a card in the pupil's own class", async () => {
     const api = await import('../services/api');
     vi.mocked(api.getBehaviorOverview).mockResolvedValue({
       schoolWide: true,
@@ -737,8 +766,13 @@ describe('school-wide Alle Klassen view', () => {
     await userEvent.click(greenButtons[1]!);
 
     expect(await screen.findByText(/Klasse 4b\)/)).toBeInTheDocument();
-    await userEvent.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Hilfsbereit in Mathematik');
-    const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+    await userEvent.type(
+      screen.getByPlaceholderText(/Vorbildliches Engagement/),
+      'Hilfsbereit in Mathematik',
+    );
+    const retroCheckbox = screen.getByRole('checkbox', {
+      name: /Stunde \/ Nachtrag zuordnen/i,
+    }) as HTMLInputElement;
     if (retroCheckbox.checked) await userEvent.click(retroCheckbox);
     await userEvent.click(screen.getByRole('button', { name: 'Karte jetzt vergeben' }));
 
@@ -777,7 +811,9 @@ describe('school-wide Alle Klassen view', () => {
     await userEvent.click(screen.getByRole('button', { name: /^Rot für Lukas Weber/ }));
     expect(await screen.findByText(/Gesamtrang: Meister/)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }));
+    await userEvent.click(
+      screen.getByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }),
+    );
     await userEvent.type(
       screen.getByPlaceholderText(/Beschreiben Sie präzise/i),
       'Wiederholte Störung am Gang',
@@ -862,7 +898,13 @@ describe('school-wide Alle Klassen view', () => {
       ],
     } as never);
     vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce({
-      pupil: { id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', currentRank: 'Geselle' },
+      pupil: {
+        id: 22,
+        fullName: 'Bert Beispiel',
+        classId: 4,
+        className: '4b',
+        currentRank: 'Geselle',
+      },
       calculation: {
         currentStage: 0,
         behaviorGrade: 'Gut',
@@ -902,7 +944,13 @@ describe('school-wide Alle Klassen view', () => {
       ],
       pupils: [
         overviewPupil({ id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', grade: 4 }),
-        overviewPupil({ id: 11, fullName: 'Anna Muster', classId: CLASS_ID, className: '3a', grade: 3 }),
+        overviewPupil({
+          id: 11,
+          fullName: 'Anna Muster',
+          classId: CLASS_ID,
+          className: '3a',
+          grade: 3,
+        }),
       ],
     } as never);
 
@@ -1032,12 +1080,13 @@ describe('Schulalltag retroactive card note editing', () => {
     await screen.findByText(/Nachträglich ergänzt/);
 
     // Edit existing note on green card
-    let greenCardContainer: HTMLElement | null = (await screen.findByText(/Alte Notiz/)).parentElement;
+    let greenCardContainer: HTMLElement | null = (await screen.findByText(/Alte Notiz/))
+      .parentElement;
     while (greenCardContainer && !greenCardContainer.textContent?.includes('Notiz ändern')) {
       greenCardContainer = greenCardContainer.parentElement;
     }
-    const greenEditButton = Array.from(greenCardContainer?.querySelectorAll('button') ?? []).find((btn) =>
-      /Notiz ändern/.test(btn.textContent ?? ''),
+    const greenEditButton = Array.from(greenCardContainer?.querySelectorAll('button') ?? []).find(
+      (btn) => /Notiz ändern/.test(btn.textContent ?? ''),
     );
     expect(greenEditButton).toBeTruthy();
     await userEvent.click(greenEditButton!);
@@ -1082,7 +1131,9 @@ describe('Schulalltag retroactive card note editing', () => {
 
     renderSchulalltag([pupil(1, 'Anna Rechte')]);
 
-    const row = (await screen.findByText('Anna Rechte')).closest<HTMLElement>('div.cursor-pointer')!;
+    const row = (await screen.findByText('Anna Rechte')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     await userEvent.click(row);
 
     // Only own red card shows edit button; other teacher's yellow card does not.
@@ -1097,7 +1148,9 @@ describe('Schulalltag retroactive card note editing', () => {
     expect(api.updateCardNote).not.toHaveBeenCalled();
     const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
     expect(
-      await within(toastViewport).findByText(/Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i),
+      await within(toastViewport).findByText(
+        /Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i,
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -1119,23 +1172,34 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       },
     ] as any);
 
-    renderSchulalltag([
-      pupil(1, 'David Eder'),
-      pupil(2, 'Jonas Maier'),
-    ]);
+    renderSchulalltag([pupil(1, 'David Eder'), pupil(2, 'Jonas Maier')]);
 
-    const davidRow = (await screen.findByText('David Eder')).closest<HTMLElement>('div.cursor-pointer')!;
-    const jonasRow = (await screen.findByText('Jonas Maier')).closest<HTMLElement>('div.cursor-pointer')!;
+    const davidRow = (await screen.findByText('David Eder')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
+    const jonasRow = (await screen.findByText('Jonas Maier')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
 
     expect(within(davidRow).queryByText('unauffällig')).toBeNull();
     await waitFor(() => {
       expect(within(jonasRow).getByTitle(/Gelbe Karte vergeben.*bisher 1/)).toBeInTheDocument();
     });
-    expect(within(jonasRow).getByRole('button', { name: 'Grüne Karte für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Gelbe Karte für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Rote Karte für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Time-Out für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Cool-Down für Jonas Maier' })).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Grüne Karte für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Gelbe Karte für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Rote Karte für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Time-Out für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Cool-Down für Jonas Maier' }),
+    ).toBeInTheDocument();
 
     await userEvent.click(jonasRow);
 
@@ -1163,10 +1227,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       },
     ] as any);
 
-    renderSchulalltag([
-      pupil(1, 'David Clean'),
-      pupil(2, 'Jonas Flagged'),
-    ]);
+    renderSchulalltag([pupil(1, 'David Clean'), pupil(2, 'Jonas Flagged')]);
 
     await screen.findByText('David Clean');
     await waitFor(() => {
@@ -1191,7 +1252,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     } as any;
 
     const onViewModeChange = vi.fn();
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
     render(
@@ -1236,7 +1302,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     }) as any;
 
   function renderLwView(_sentBy: number) {
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
     return render(
       <ToastProvider>
@@ -1258,7 +1329,6 @@ describe('Schulalltag streamlined rows and quick filters', () => {
   }
 
   describe('Time-Out löschen (doppelte/versehentliche Einträge)', () => {
-
     it('shows the delete button to the issuing teacher and deletes after confirm', async () => {
       const api = await import('../services/api');
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
@@ -1312,7 +1382,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna Multi')]);
 
-      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(row);
 
       // resolved Time-Out shows in the Verlauf with a delete button for the issuer
@@ -1365,7 +1437,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna LiveUndo')]);
 
-      const row = (await screen.findByText('Anna LiveUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna LiveUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(within(row).getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
       await userEvent.type(
         screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
@@ -1393,7 +1467,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna RetroUndo')]);
 
-      const row = (await screen.findByText('Anna RetroUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna RetroUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(within(row).getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
       await userEvent.click(screen.getByLabelText(/Time-Out nachträglich erfassen/));
       await userEvent.type(
@@ -1427,8 +1503,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna CooldownUndo')]);
 
-      const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>('div.cursor-pointer')!;
-      await userEvent.click(within(row).getByRole('button', { name: 'Cool-Down für Anna CooldownUndo' }));
+      const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
+      await userEvent.click(
+        within(row).getByRole('button', { name: 'Cool-Down für Anna CooldownUndo' }),
+      );
       await userEvent.click(screen.getByRole('button', { name: /Cool-Down senden/i }));
 
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
@@ -1451,7 +1531,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna NoteUndo')]);
 
-      const row = (await screen.findByText('Anna NoteUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna NoteUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(row);
 
       const input = await screen.findByPlaceholderText(/Kurznotiz hinzufügen/i);
@@ -1459,7 +1541,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
 
       await waitFor(() => {
-        expect(api.issueCard).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'Hat Mitschülerin geholfen');
+        expect(api.issueCard).toHaveBeenCalledWith(
+          1,
+          CLASS_ID,
+          'green',
+          'Hat Mitschülerin geholfen',
+        );
       });
       const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
       expect(await within(toastViewport).findByText('Notiz gespeichert.')).toBeInTheDocument();
@@ -1502,10 +1589,14 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
       expect(
-        await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/),
+        await screen.findByText(
+          /Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/,
+        ),
       ).toBeInTheDocument();
       expect(await screen.findByTestId('lw-arrived-badge')).toHaveTextContent('Angekommen');
-      expect(screen.queryByRole('button', { name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i }),
+      ).toBeNull();
       unmount();
 
       vi.mocked(api.getClassTimeouts).mockResolvedValue([
@@ -1526,7 +1617,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       ) as HTMLTextAreaElement;
       expect(textarea.maxLength).toBe(2000);
 
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Arbeitsauftrag ruhig erledigt' }));
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Arbeitsauftrag ruhig erledigt' }),
+      );
       expect(textarea.value).toBe('Arbeitsauftrag ruhig erledigt');
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
@@ -1572,7 +1665,13 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       const arrivedAt = new Date(Date.now() - 2 * 60_000).toISOString();
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([
         { ...activeItem(1), id: 't1', sent_at: tenMinAgo, arrived_at: null },
-        { ...activeItem(2), id: 't2', pupil_id: 2, pupil_name: 'Ben Zweiter', arrived_at: arrivedAt },
+        {
+          ...activeItem(2),
+          id: 't2',
+          pupil_id: 2,
+          pupil_name: 'Ben Zweiter',
+          arrived_at: arrivedAt,
+        },
       ]);
       vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
 
@@ -1603,12 +1702,20 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       const api = await import('../services/api');
       vi.mocked(api.getClassTimeouts).mockResolvedValueOnce([
         { ...activeItem(1), id: 't1', pupil_id: 1, class_id: CLASS_ID, arrived_at: null },
-        { ...activeItem(2), id: 't2', pupil_id: 2, class_id: CLASS_ID, arrived_at: '2026-10-07T08:05:00.000Z' },
+        {
+          ...activeItem(2),
+          id: 't2',
+          pupil_id: 2,
+          class_id: CLASS_ID,
+          arrived_at: '2026-10-07T08:05:00.000Z',
+        },
       ]);
 
       renderSchulalltag([pupil(1, 'Anna Unterwegs'), pupil(2, 'Ben ImRaum')]);
 
-      const row1 = (await screen.findByText('Anna Unterwegs')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row1 = (await screen.findByText('Anna Unterwegs')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(row1);
       expect(await screen.findByText(/Unterwegs zur Lernwerkstatt/i)).toBeInTheDocument();
 
@@ -1644,7 +1751,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna Multi')]);
 
-      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await waitFor(() => expect(within(row).getByText('2+ Gelbe Karten')).toBeInTheDocument());
       expect(screen.getByText('Rot · Rangverlust')).toBeInTheDocument();
       expect(screen.queryByText('Rot · Mahnstufe')).toBeNull();
@@ -1690,7 +1799,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         const match = screen
           .getAllByRole('alert')
-          .find((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+          .find((el) =>
+            /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+          );
         expect(match).toBeDefined();
         alert = match!;
       });
@@ -1701,7 +1812,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         expect(
           screen
             .getAllByRole('alert')
-            .some((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+            .some((el) =>
+              /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+            ),
         ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
@@ -1723,7 +1836,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         const match = screen
           .getAllByRole('alert')
-          .find((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+          .find((el) =>
+            /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+          );
         expect(match).toBeDefined();
         alert = match!;
       });
@@ -1734,7 +1849,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         expect(
           screen
             .getAllByRole('alert')
-            .some((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+            .some((el) =>
+              /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+            ),
         ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
@@ -1893,12 +2010,19 @@ describe('Schulalltag timeout polling gating (connection, visibility, view, in-f
     });
   }
 
-  function buildTree(props: {
-    isLiveConnected?: boolean;
-    viewMode?: 'class' | 'lw' | 'all';
-    onActiveTimeoutCountChange?: (count: number) => void;
-  } = {}) {
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+  function buildTree(
+    props: {
+      isLiveConnected?: boolean;
+      viewMode?: 'class' | 'lw' | 'all';
+      onActiveTimeoutCountChange?: (count: number) => void;
+    } = {},
+  ) {
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
     return (
       <ToastProvider>
@@ -2154,7 +2278,10 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
     vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
     vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
     vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
-    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      lessons: [],
+      currentPeriod: null,
+    } as any);
 
     const makeItems = (prefix: string, positives: number) =>
       Array.from({ length: 18 }, (_, i) => ({
@@ -2165,9 +2292,18 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
       }));
 
     const pupilsList = [
-      pupil(1, 'Anna Eins', [evaluation('D', makeItems('1d', 15) as any), evaluation('M', makeItems('1m', 12) as any)]),
-      pupil(2, 'Bella Zwei', [evaluation('D', makeItems('2d', 10) as any), evaluation('M', makeItems('2m', 16) as any)]),
-      pupil(3, 'Carl Drei', [evaluation('D', makeItems('3d', 5) as any), evaluation('M', makeItems('3m', 8) as any)]),
+      pupil(1, 'Anna Eins', [
+        evaluation('D', makeItems('1d', 15) as any),
+        evaluation('M', makeItems('1m', 12) as any),
+      ]),
+      pupil(2, 'Bella Zwei', [
+        evaluation('D', makeItems('2d', 10) as any),
+        evaluation('M', makeItems('2m', 16) as any),
+      ]),
+      pupil(3, 'Carl Drei', [
+        evaluation('D', makeItems('3d', 5) as any),
+        evaluation('M', makeItems('3m', 8) as any),
+      ]),
     ];
 
     const scoreSpy = vi.spyOn(pupilItems, 'scoreSubject');
@@ -2217,7 +2353,7 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
           Array.from({ length: 18 }, (_, i) => ({
             id: `it-${id}-${sIdx}-${i}`,
             itemKey: `item_${i + 1}`,
-            rating: i < ((id + sIdx) % 18) ? 'smile' : 'struggle',
+            rating: i < (id + sIdx) % 18 ? 'smile' : 'struggle',
             updatedAt: '2026-10-01T10:00:00Z',
           })) as any,
         ),
@@ -2257,7 +2393,10 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
     vi.mocked(api.getClassTimeouts).mockResolvedValue(largeTimeouts as any);
     vi.mocked(api.getActiveTimeouts).mockResolvedValue(largeTimeouts.slice(0, 5) as any);
     vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
-    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      lessons: [],
+      currentPeriod: null,
+    } as any);
 
     const scoreSpy = vi.spyOn(pupilItems, 'scoreSubject');
     try {
@@ -2267,7 +2406,9 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
         expect(screen.getAllByTitle(/Grüne Karte vergeben.*bisher/).length).toBe(30);
       });
 
-      const firstRow = screen.getAllByTestId('pupil-name')[0]!.closest<HTMLElement>('div.cursor-pointer')!;
+      const firstRow = screen
+        .getAllByTestId('pupil-name')[0]!
+        .closest<HTMLElement>('div.cursor-pointer')!;
       fireEvent.click(firstRow);
       const noteInput = screen.getByPlaceholderText(/Kurznotiz hinzufügen/i);
 
@@ -2311,9 +2452,17 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
     expect(screen.getByTitle(/Grüne Karte vergeben \(Lob · Tastatur: 1\)/)).toBeInTheDocument();
     expect(screen.getByTitle(/Gelbe Karte vergeben \(Mahnung · Tastatur: 2\)/)).toBeInTheDocument();
-    expect(screen.getByTitle(/Rote Karte vergeben \(sofortiger Rangverlust · Tastatur: 3\)/)).toBeInTheDocument();
-    expect(screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken \(Tastatur: 4\)/)).toBeInTheDocument();
-    expect(screen.getByTitle(/Cool-Down in die Lernwerkstatt \(kein Rangverlust, Notiz möglich · Tastatur: 5\)/)).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/Rote Karte vergeben \(sofortiger Rangverlust · Tastatur: 3\)/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken \(Tastatur: 4\)/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTitle(
+        /Cool-Down in die Lernwerkstatt \(kein Rangverlust, Notiz möglich · Tastatur: 5\)/,
+      ),
+    ).toBeInTheDocument();
 
     fireEvent.keyDown(window, { key: '1' });
     expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
@@ -2337,17 +2486,29 @@ describe('Schulalltag single-key shortcuts toggle', () => {
     expect(screen.queryByTitle(/Tastatur: 4/)).toBeNull();
     expect(screen.queryByTitle(/Tastatur: 5/)).toBeNull();
     expect(screen.getByTitle(/^Grüne Karte vergeben \(Lob\) — bisher \d+$/)).toBeInTheDocument();
-    expect(screen.getByTitle(/^Gelbe Karte vergeben \(Mahnung\) — bisher \d+$/)).toBeInTheDocument();
-    expect(screen.getByTitle(/^Rote Karte vergeben \(sofortiger Rangverlust\) — bisher \d+$/)).toBeInTheDocument();
-    expect(screen.getByTitle(/^Ins Time-Out \(Lernwerkstatt\) schicken — bisher \d+$/)).toBeInTheDocument();
-    expect(screen.getByTitle(/^Cool-Down in die Lernwerkstatt \(kein Rangverlust, Notiz möglich\) — bisher \d+$/)).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/^Gelbe Karte vergeben \(Mahnung\) — bisher \d+$/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/^Rote Karte vergeben \(sofortiger Rangverlust\) — bisher \d+$/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTitle(/^Ins Time-Out \(Lernwerkstatt\) schicken — bisher \d+$/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByTitle(
+        /^Cool-Down in die Lernwerkstatt \(kein Rangverlust, Notiz möglich\) — bisher \d+$/,
+      ),
+    ).toBeInTheDocument();
 
     // None of the 15 single-character keys open a card or Time-Out modal.
     for (const key of ['1', '2', '3', '4', '5', 'g', 'G', 'y', 'Y', 'r', 'R', 't', 'T', 'c', 'C']) {
       fireEvent.keyDown(window, { key });
     }
     expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }),
+    ).toBeNull();
     expect(screen.queryByPlaceholderText(/Aufgaben oder Arbeitsblätter/)).toBeNull();
 
     // Cmd/Ctrl+K still focuses the search input.
@@ -2471,7 +2632,9 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       expect(screen.getByText(/Grüne Karte an 2 Schüler\*innen vergeben/)).toBeInTheDocument();
       const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
       await user.type(noteInput, 'Starke Gruppenarbeit');
-      const retroCheckbox = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+      const retroCheckbox = screen.getByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement;
       if (retroCheckbox.checked) await user.click(retroCheckbox);
 
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
@@ -2517,10 +2680,7 @@ describe('Schulalltag single-key shortcuts toggle', () => {
 
     it('uses 44px touch targets for toolbar buttons, clears data-keyboard-target when shortcuts are off, and adds mobile clearance padding on bulk selection', async () => {
       const user = userEvent.setup();
-      const { container } = renderSchulalltag([
-        pupil(1, 'Anna Gruber'),
-        pupil(2, 'Lukas Bauer'),
-      ]);
+      const { container } = renderSchulalltag([pupil(1, 'Anna Gruber'), pupil(2, 'Lukas Bauer')]);
 
       await screen.findByText('Anna Gruber');
 
@@ -2553,7 +2713,12 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       const user = userEvent.setup();
       const api = await import('../services/api');
       const onRefreshClassData = vi.fn();
-      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentClass: SchoolClass = {
+        id: CLASS_ID,
+        name: '3a',
+        grade: 3,
+        mySubjects: [GERMAN],
+      };
       const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
       render(
@@ -2584,7 +2749,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       onRefreshClassData.mockClear();
 
       fireEvent.keyDown(window, { key: '1' });
-      await user.type(await screen.findByPlaceholderText(/Vorbildliches Engagement/), 'Aktive Mitarbeit');
+      await user.type(
+        await screen.findByPlaceholderText(/Vorbildliches Engagement/),
+        'Aktive Mitarbeit',
+      );
       const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
       await user.click(submitBtn);
 
@@ -2601,7 +2769,12 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       const user = userEvent.setup();
       const api = await import('../services/api');
       const onRefreshClassData = vi.fn();
-      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentClass: SchoolClass = {
+        id: CLASS_ID,
+        name: '3a',
+        grade: 3,
+        mySubjects: [GERMAN],
+      };
       const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
       render(
@@ -2632,7 +2805,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       onRefreshClassData.mockClear();
 
       fireEvent.keyDown(window, { key: '2' });
-      await user.type(await screen.findByPlaceholderText(/Wiederholte Störung/), 'Wiederholt dazwischen gerufen');
+      await user.type(
+        await screen.findByPlaceholderText(/Wiederholte Störung/),
+        'Wiederholt dazwischen gerufen',
+      );
       const submitBtn = await screen.findByRole('button', { name: 'Karte jetzt vergeben' });
       await user.click(submitBtn);
 
@@ -2652,10 +2828,21 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       const api = await import('../services/api');
       vi.mocked(api.issueCard).mockResolvedValue({
         success: true,
-        card: { id: 'note-card-99', pupilId: 1, classId: CLASS_ID, teacherId: 1, cardType: 'green' },
+        card: {
+          id: 'note-card-99',
+          pupilId: 1,
+          classId: CLASS_ID,
+          teacherId: 1,
+          cardType: 'green',
+        },
       } as any);
 
-      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN] };
+      const currentClass: SchoolClass = {
+        id: CLASS_ID,
+        name: '3a',
+        grade: 3,
+        mySubjects: [GERMAN],
+      };
       const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
       render(
@@ -2681,7 +2868,10 @@ describe('Schulalltag single-key shortcuts toggle', () => {
       await user.click(screen.getByRole('button', { name: 'Ganze Klasse' }));
       const actionBar = await screen.findByTestId('bulk-card-action-bar');
       await user.click(within(actionBar).getByRole('button', { name: 'Grüne Karte (2)' }));
-      await user.type(await screen.findByPlaceholderText(/Vorbildliches Engagement/), 'Super Teamarbeit');
+      await user.type(
+        await screen.findByPlaceholderText(/Vorbildliches Engagement/),
+        'Super Teamarbeit',
+      );
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
 
       const bulkUndoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
@@ -2770,7 +2960,12 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
     const panelRenderSpy = vi.spyOn(bulkCardActionBarModule, 'BulkCardActionBar');
 
     try {
-      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentClass: SchoolClass = {
+        id: CLASS_ID,
+        name: '3a',
+        grade: 3,
+        mySubjects: [GERMAN, MATHS],
+      };
       const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
       render(
@@ -2818,10 +3013,10 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 
       // 2. Red card step-2 modal
-      fireEvent.click(
-        screen.getByRole('button', { name: /^Rot für Anna Muster/ }),
-      );
-      const step2Button = await screen.findByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/ });
+      fireEvent.click(screen.getByRole('button', { name: /^Rot für Anna Muster/ }));
+      const step2Button = await screen.findByRole('button', {
+        name: /Ja, weiter zur Vorfallsbeschreibung/,
+      });
       fireEvent.click(step2Button);
       const redTextarea = await screen.findByPlaceholderText(/Beschreiben Sie präzise/);
 
@@ -2837,9 +3032,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Abbrechen' }));
 
       // 3. Time-Out modal
-      fireEvent.click(
-        screen.getByRole('button', { name: /^Time-Out für Anna Muster/ }),
-      );
+      fireEvent.click(screen.getByRole('button', { name: /^Time-Out für Anna Muster/ }));
       const timeoutTextarea = await screen.findByPlaceholderText(/Aufgaben oder Arbeitsblätter/);
 
       schulalltagRenderSpy.mockClear();
@@ -2887,7 +3080,10 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       expect(noteInput).toHaveValue('n'.repeat(20));
 
       // Successful save clears the local draft
-      vi.mocked(api.issueCard).mockResolvedValueOnce({ success: true, card: { id: 'c-ok' } } as any);
+      vi.mocked(api.issueCard).mockResolvedValueOnce({
+        success: true,
+        card: { id: 'c-ok' },
+      } as any);
       fireEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
       await waitFor(() => {
         expect(noteInput).toHaveValue('');
@@ -2931,7 +3127,12 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
     const profilerDurations: number[] = [];
 
     try {
-      const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const currentClass: SchoolClass = {
+        id: CLASS_ID,
+        name: '3a',
+        grade: 3,
+        mySubjects: [GERMAN, MATHS],
+      };
       const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
       render(
@@ -2960,9 +3161,7 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       await screen.findByText('Schueler 001');
 
-      fireEvent.click(
-        screen.getByRole('button', { name: /^Grün für Schueler 001/ }),
-      );
+      fireEvent.click(screen.getByRole('button', { name: /^Grün für Schueler 001/ }));
       const greenTextarea = await screen.findByPlaceholderText(/Vorbildliches Engagement/);
 
       schulalltagRenderSpy.mockClear();
@@ -3031,7 +3230,9 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       expect(screen.queryByText(/WebUntis Abwesenheit.*Krank/)).toBeNull();
       expect(document.activeElement).toBe(badge);
 
-      const absentRow = screen.getByText('Noah Abwesend').closest<HTMLElement>('[data-absent="true"]');
+      const absentRow = screen
+        .getByText('Noah Abwesend')
+        .closest<HTMLElement>('[data-absent="true"]');
       expect(absentRow).not.toBeNull();
       expect(absentRow?.className).toContain('row-absent');
       expect(absentRow?.className).not.toContain('opacity-60');
@@ -3173,9 +3374,16 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
         }),
       );
 
-      const { unmount } = renderSchulalltag([pupil(1, 'Anna Eins')], undefined, undefined, undefined, null, {
-        onOpenWebUntisConnect,
-      });
+      const { unmount } = renderSchulalltag(
+        [pupil(1, 'Anna Eins')],
+        undefined,
+        undefined,
+        undefined,
+        null,
+        {
+          onOpenWebUntisConnect,
+        },
+      );
 
       const connectBtn = await screen.findByTestId('absences-unavailable-hint');
       expect(connectBtn.tagName).toBe('BUTTON');
@@ -3266,7 +3474,9 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       const noteInput = screen.getByPlaceholderText(/Vorbildliches Engagement/);
       await user.type(noteInput, 'Super');
-      const retroCheckbox1 = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+      const retroCheckbox1 = screen.getByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement;
       if (retroCheckbox1.checked) await user.click(retroCheckbox1);
       await user.click(screen.getByRole('button', { name: '2 Karten vergeben' }));
 
@@ -3297,8 +3507,13 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
 
       // Select tag, enter mandatory note and queue offline -> flush verifies tagId is forwarded
       await user.click(tagBtn2);
-      await user.type(screen.getByPlaceholderText(/Vorbildliches Engagement/), 'Freundlicher Umgang');
-      const retroCheckbox2 = screen.getByRole('checkbox', { name: /Stunde \/ Nachtrag zuordnen/i }) as HTMLInputElement;
+      await user.type(
+        screen.getByPlaceholderText(/Vorbildliches Engagement/),
+        'Freundlicher Umgang',
+      );
+      const retroCheckbox2 = screen.getByRole('checkbox', {
+        name: /Stunde \/ Nachtrag zuordnen/i,
+      }) as HTMLInputElement;
       if (retroCheckbox2.checked) await user.click(retroCheckbox2);
       Object.defineProperty(window.navigator, 'onLine', {
         configurable: true,
@@ -3404,14 +3619,18 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       try {
         renderSchulalltag([pupil(1, 'Anna Berger')]);
 
-        const row = (await screen.findByText('Anna Berger')).closest<HTMLElement>('div.cursor-pointer')!;
+        const row = (await screen.findByText('Anna Berger')).closest<HTMLElement>(
+          'div.cursor-pointer',
+        )!;
         await user.click(row);
 
         const editButtons = await screen.findAllByRole('button', { name: /Notiz ändern/ });
         await user.click(editButtons[0]!);
 
         // Compact BehaviorTagPicker shows pre-selected tag and allows switching
-        const currentTagChip = await screen.findByRole('button', { name: 'Vorbildliche Mitarbeit' });
+        const currentTagChip = await screen.findByRole('button', {
+          name: 'Vorbildliche Mitarbeit',
+        });
         expect(currentTagChip).toHaveAttribute('aria-pressed', 'true');
 
         const newTagChip = screen.getByRole('button', { name: 'Teamarbeit' });
@@ -3458,7 +3677,10 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       const api = await import('../services/api');
       let resolveTimeouts!: (value: any[]) => void;
       vi.mocked(api.getActiveTimeouts).mockImplementation(
-        () => new Promise((resolve) => { resolveTimeouts = resolve; }),
+        () =>
+          new Promise((resolve) => {
+            resolveTimeouts = resolve;
+          }),
       );
       vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
 
@@ -3478,7 +3700,12 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
       unmount();
 
       // Render Lernwerkstatt view while timeouts are still loading.
-      const lwClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+      const lwClass: SchoolClass = {
+        id: CLASS_ID,
+        name: '3a',
+        grade: 3,
+        mySubjects: [GERMAN, MATHS],
+      };
       const lwUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
       render(
         <ToastProvider>
@@ -3581,7 +3808,9 @@ describe('Schulalltag shortcut guards for selects and open dialogs', () => {
 
   function expectNoActionModalOpened() {
     expect(screen.queryByRole('button', { name: 'Karte jetzt vergeben' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /Ja, weiter zur Vorfallsbeschreibung/i }),
+    ).toBeNull();
     expect(screen.queryByPlaceholderText(/Aufgaben oder Arbeitsblätter/)).toBeNull();
   }
 
@@ -3661,21 +3890,30 @@ describe('Schulalltag shortcut guards for selects and open dialogs', () => {
       });
 
       fireEvent.keyDown(window, { key: '1' });
-      expect(await screen.findByRole('button', { name: 'Karte jetzt vergeben' })).toBeInTheDocument();
+      expect(
+        await screen.findByRole('button', { name: 'Karte jetzt vergeben' }),
+      ).toBeInTheDocument();
     } finally {
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
     }
   });
 
   it('blocks shortcuts and Cmd/Ctrl+K while an open portaled Dialog is mounted and restores them on close', async () => {
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
     render(<PortaledDialogHost currentClass={currentClass} currentUser={currentUser} />);
     await screen.findByText('Anna Portal');
 
     const externalDialog = screen.getByRole('dialog', { name: 'Externer Dialog' });
-    const closeExternalBtn = within(externalDialog).getByRole('button', { name: 'Dialog schließen' });
+    const closeExternalBtn = within(externalDialog).getByRole('button', {
+      name: 'Dialog schließen',
+    });
     const searchInput = screen.getByLabelText('Lernende suchen');
 
     for (const key of BLOCKED_SINGLE_KEYS) {
@@ -3706,7 +3944,12 @@ describe('Schulalltag shortcut guards for selects and open dialogs', () => {
       className: '3a',
       grade: 3,
       rank: null,
-      stage: { level: 0, title: 'Regulärer Schulalltag (Neutrale Basis)', type: 'neutral', behaviorGrade: 'Gut' },
+      stage: {
+        level: 0,
+        title: 'Regulärer Schulalltag (Neutrale Basis)',
+        type: 'neutral',
+        behaviorGrade: 'Gut',
+      },
       counts: { green: 0, yellow: 0, red: 0, timeout: 0, cooldown: 0 },
       activeIncident: null,
       canRecord: true,
@@ -3727,7 +3970,13 @@ describe('Schulalltag shortcut guards for selects and open dialogs', () => {
     };
     vi.mocked(api.getBehaviorOverview).mockResolvedValue(overviewResponse as never);
     vi.mocked(api.getPupilBehaviorProfile).mockResolvedValue({
-      pupil: { id: 22, fullName: 'Bert Beispiel', classId: 4, className: '4b', currentRank: 'Geselle' },
+      pupil: {
+        id: 22,
+        fullName: 'Bert Beispiel',
+        classId: 4,
+        className: '4b',
+        currentRank: 'Geselle',
+      },
       calculation: {
         currentStage: 0,
         behaviorGrade: 'Gut',
@@ -3815,7 +4064,9 @@ describe('Schulalltag shortcut guards for selects and open dialogs', () => {
     );
 
     // Close modal and click Klasse 4b header -> calls onSelectClass(4) and switches to class view
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /Schließen/i }));
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole('button', { name: /Schließen/i }),
+    );
     await user.click(screen.getByRole('button', { name: /^Klasse 4b/i }));
     expect(onSelectClass).toHaveBeenCalledWith(4);
     expect(onViewModeChange).toHaveBeenCalledWith('class');
@@ -3917,12 +4168,13 @@ describe('Schulalltag retroactive card note editing', () => {
     await screen.findByText(/Nachträglich ergänzt/);
 
     // Edit existing note on green card
-    let greenCardContainer: HTMLElement | null = (await screen.findByText(/Alte Notiz/)).parentElement;
+    let greenCardContainer: HTMLElement | null = (await screen.findByText(/Alte Notiz/))
+      .parentElement;
     while (greenCardContainer && !greenCardContainer.textContent?.includes('Notiz ändern')) {
       greenCardContainer = greenCardContainer.parentElement;
     }
-    const greenEditButton = Array.from(greenCardContainer?.querySelectorAll('button') ?? []).find((btn) =>
-      /Notiz ändern/.test(btn.textContent ?? ''),
+    const greenEditButton = Array.from(greenCardContainer?.querySelectorAll('button') ?? []).find(
+      (btn) => /Notiz ändern/.test(btn.textContent ?? ''),
     );
     expect(greenEditButton).toBeTruthy();
     await userEvent.click(greenEditButton!);
@@ -3967,7 +4219,9 @@ describe('Schulalltag retroactive card note editing', () => {
 
     renderSchulalltag([pupil(1, 'Anna Rechte')]);
 
-    const row = (await screen.findByText('Anna Rechte')).closest<HTMLElement>('div.cursor-pointer')!;
+    const row = (await screen.findByText('Anna Rechte')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     await userEvent.click(row);
 
     // Only own red card shows edit button; other teacher's yellow card does not.
@@ -3982,7 +4236,9 @@ describe('Schulalltag retroactive card note editing', () => {
     expect(api.updateCardNote).not.toHaveBeenCalled();
     const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
     expect(
-      await within(toastViewport).findByText(/Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i),
+      await within(toastViewport).findByText(
+        /Begründung \/ Vorfallsbeschreibung zwingend erforderlich/i,
+      ),
     ).toBeInTheDocument();
   });
 });
@@ -4004,23 +4260,34 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       },
     ] as any);
 
-    renderSchulalltag([
-      pupil(1, 'David Eder'),
-      pupil(2, 'Jonas Maier'),
-    ]);
+    renderSchulalltag([pupil(1, 'David Eder'), pupil(2, 'Jonas Maier')]);
 
-    const davidRow = (await screen.findByText('David Eder')).closest<HTMLElement>('div.cursor-pointer')!;
-    const jonasRow = (await screen.findByText('Jonas Maier')).closest<HTMLElement>('div.cursor-pointer')!;
+    const davidRow = (await screen.findByText('David Eder')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
+    const jonasRow = (await screen.findByText('Jonas Maier')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
 
     expect(within(davidRow).queryByText('unauffällig')).toBeNull();
     await waitFor(() => {
       expect(within(jonasRow).getByTitle(/Gelbe Karte vergeben.*bisher 1/)).toBeInTheDocument();
     });
-    expect(within(jonasRow).getByRole('button', { name: 'Grüne Karte für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Gelbe Karte für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Rote Karte für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Time-Out für Jonas Maier' })).toBeInTheDocument();
-    expect(within(jonasRow).getByRole('button', { name: 'Cool-Down für Jonas Maier' })).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Grüne Karte für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Gelbe Karte für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Rote Karte für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Time-Out für Jonas Maier' }),
+    ).toBeInTheDocument();
+    expect(
+      within(jonasRow).getByRole('button', { name: 'Cool-Down für Jonas Maier' }),
+    ).toBeInTheDocument();
 
     await userEvent.click(jonasRow);
 
@@ -4048,10 +4315,7 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       },
     ] as any);
 
-    renderSchulalltag([
-      pupil(1, 'David Clean'),
-      pupil(2, 'Jonas Flagged'),
-    ]);
+    renderSchulalltag([pupil(1, 'David Clean'), pupil(2, 'Jonas Flagged')]);
 
     await screen.findByText('David Clean');
     await waitFor(() => {
@@ -4076,7 +4340,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     } as any;
 
     const onViewModeChange = vi.fn();
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
 
     render(
@@ -4121,7 +4390,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
     }) as any;
 
   function renderLwView(_sentBy: number) {
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
     return render(
       <ToastProvider>
@@ -4143,7 +4417,6 @@ describe('Schulalltag streamlined rows and quick filters', () => {
   }
 
   describe('Time-Out löschen (doppelte/versehentliche Einträge)', () => {
-
     it('shows the delete button to the issuing teacher and deletes after confirm', async () => {
       const api = await import('../services/api');
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([activeItem(1)]);
@@ -4197,7 +4470,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna Multi')]);
 
-      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(row);
 
       // resolved Time-Out shows in the Verlauf with a delete button for the issuer
@@ -4250,7 +4525,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna LiveUndo')]);
 
-      const row = (await screen.findByText('Anna LiveUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna LiveUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(within(row).getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
       await userEvent.type(
         screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
@@ -4278,7 +4555,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna RetroUndo')]);
 
-      const row = (await screen.findByText('Anna RetroUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna RetroUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(within(row).getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
       await userEvent.click(screen.getByLabelText(/Time-Out nachträglich erfassen/));
       await userEvent.type(
@@ -4312,8 +4591,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna CooldownUndo')]);
 
-      const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>('div.cursor-pointer')!;
-      await userEvent.click(within(row).getByRole('button', { name: 'Cool-Down für Anna CooldownUndo' }));
+      const row = (await screen.findByText('Anna CooldownUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
+      await userEvent.click(
+        within(row).getByRole('button', { name: 'Cool-Down für Anna CooldownUndo' }),
+      );
       await userEvent.click(screen.getByRole('button', { name: /Cool-Down senden/i }));
 
       const undoBtn = await screen.findByRole('button', { name: 'Rückgängig' });
@@ -4336,7 +4619,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna NoteUndo')]);
 
-      const row = (await screen.findByText('Anna NoteUndo')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna NoteUndo')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(row);
 
       const input = await screen.findByPlaceholderText(/Kurznotiz hinzufügen/i);
@@ -4344,7 +4629,12 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Kurznotiz speichern' }));
 
       await waitFor(() => {
-        expect(api.issueCard).toHaveBeenCalledWith(1, CLASS_ID, 'green', 'Hat Mitschülerin geholfen');
+        expect(api.issueCard).toHaveBeenCalledWith(
+          1,
+          CLASS_ID,
+          'green',
+          'Hat Mitschülerin geholfen',
+        );
       });
       const toastViewport = screen.getByRole('region', { name: 'Benachrichtigungen' });
       expect(await within(toastViewport).findByText('Notiz gespeichert.')).toBeInTheDocument();
@@ -4387,10 +4677,14 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       expect(await screen.findByText(/folgenfreie Cool-Downs/i)).toBeInTheDocument();
       expect(screen.queryByText(/consequence-free/i)).toBeNull();
       expect(
-        await screen.findByText(/Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/),
+        await screen.findByText(
+          /Rückmeldung: Aufgaben vollständig und ruhig bearbeitet · (?:Erledigt )?von MUE/,
+        ),
       ).toBeInTheDocument();
       expect(await screen.findByTestId('lw-arrived-badge')).toHaveTextContent('Angekommen');
-      expect(screen.queryByRole('button', { name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i })).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: /Arbeitsauftrag erledigt \/ Zurück in die Klasse/i }),
+      ).toBeNull();
       unmount();
 
       vi.mocked(api.getClassTimeouts).mockResolvedValue([
@@ -4410,7 +4704,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       ) as HTMLTextAreaElement;
       expect(textarea.maxLength).toBe(2000);
 
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Arbeitsauftrag ruhig erledigt' }));
+      fireEvent.click(
+        within(dialog).getByRole('button', { name: 'Arbeitsauftrag ruhig erledigt' }),
+      );
       expect(textarea.value).toBe('Arbeitsauftrag ruhig erledigt');
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Abschließen' }));
@@ -4456,7 +4752,13 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       const arrivedAt = new Date(Date.now() - 2 * 60_000).toISOString();
       vi.mocked(api.getActiveTimeouts).mockResolvedValue([
         { ...activeItem(1), id: 't1', sent_at: tenMinAgo, arrived_at: null },
-        { ...activeItem(2), id: 't2', pupil_id: 2, pupil_name: 'Ben Zweiter', arrived_at: arrivedAt },
+        {
+          ...activeItem(2),
+          id: 't2',
+          pupil_id: 2,
+          pupil_name: 'Ben Zweiter',
+          arrived_at: arrivedAt,
+        },
       ]);
       vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
 
@@ -4487,12 +4789,20 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       const api = await import('../services/api');
       vi.mocked(api.getClassTimeouts).mockResolvedValueOnce([
         { ...activeItem(1), id: 't1', pupil_id: 1, class_id: CLASS_ID, arrived_at: null },
-        { ...activeItem(2), id: 't2', pupil_id: 2, class_id: CLASS_ID, arrived_at: '2026-10-07T08:05:00.000Z' },
+        {
+          ...activeItem(2),
+          id: 't2',
+          pupil_id: 2,
+          class_id: CLASS_ID,
+          arrived_at: '2026-10-07T08:05:00.000Z',
+        },
       ]);
 
       renderSchulalltag([pupil(1, 'Anna Unterwegs'), pupil(2, 'Ben ImRaum')]);
 
-      const row1 = (await screen.findByText('Anna Unterwegs')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row1 = (await screen.findByText('Anna Unterwegs')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await userEvent.click(row1);
       expect(await screen.findByText(/Unterwegs zur Lernwerkstatt/i)).toBeInTheDocument();
 
@@ -4528,7 +4838,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
 
       renderSchulalltag([pupil(1, 'Anna Multi')]);
 
-      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>('div.cursor-pointer')!;
+      const row = (await screen.findByText('Anna Multi')).closest<HTMLElement>(
+        'div.cursor-pointer',
+      )!;
       await waitFor(() => expect(within(row).getByText('2+ Gelbe Karten')).toBeInTheDocument());
       expect(screen.getByText('Rot · Rangverlust')).toBeInTheDocument();
       expect(screen.queryByText('Rot · Mahnstufe')).toBeNull();
@@ -4574,7 +4886,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         const match = screen
           .getAllByRole('alert')
-          .find((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+          .find((el) =>
+            /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+          );
         expect(match).toBeDefined();
         alert = match!;
       });
@@ -4585,7 +4899,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         expect(
           screen
             .getAllByRole('alert')
-            .some((el) => /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+            .some((el) =>
+              /Verhaltenskarten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+            ),
         ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
@@ -4607,7 +4923,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
       await waitFor(() => {
         const match = screen
           .getAllByRole('alert')
-          .find((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''));
+          .find((el) =>
+            /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+          );
         expect(match).toBeDefined();
         alert = match!;
       });
@@ -4618,7 +4936,9 @@ describe('Schulalltag streamlined rows and quick filters', () => {
         expect(
           screen
             .getAllByRole('alert')
-            .some((el) => /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? '')),
+            .some((el) =>
+              /Lernwerkstatt-Daten konnten nicht geladen werden/i.test(el.textContent ?? ''),
+            ),
         ).toBe(false);
       });
       consoleErrorSpy.mockRestore();
@@ -4777,12 +5097,19 @@ describe('Schulalltag timeout polling gating (connection, visibility, view, in-f
     });
   }
 
-  function buildTree(props: {
-    isLiveConnected?: boolean;
-    viewMode?: 'class' | 'lw' | 'all';
-    onActiveTimeoutCountChange?: (count: number) => void;
-  } = {}) {
-    const currentClass: SchoolClass = { id: CLASS_ID, name: '3a', grade: 3, mySubjects: [GERMAN, MATHS] };
+  function buildTree(
+    props: {
+      isLiveConnected?: boolean;
+      viewMode?: 'class' | 'lw' | 'all';
+      onActiveTimeoutCountChange?: (count: number) => void;
+    } = {},
+  ) {
+    const currentClass: SchoolClass = {
+      id: CLASS_ID,
+      name: '3a',
+      grade: 3,
+      mySubjects: [GERMAN, MATHS],
+    };
     const currentUser: User = { id: 'u1', username: 'teacher1', role: 'teacher', teacherId: 1 };
     return (
       <ToastProvider>
@@ -5038,7 +5365,10 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
     vi.mocked(api.getClassTimeouts).mockResolvedValue([]);
     vi.mocked(api.getActiveTimeouts).mockResolvedValue([]);
     vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
-    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      lessons: [],
+      currentPeriod: null,
+    } as any);
 
     const makeItems = (prefix: string, positives: number) =>
       Array.from({ length: 18 }, (_, i) => ({
@@ -5049,9 +5379,18 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
       }));
 
     const pupilsList = [
-      pupil(1, 'Anna Eins', [evaluation('D', makeItems('1d', 15) as any), evaluation('M', makeItems('1m', 12) as any)]),
-      pupil(2, 'Bella Zwei', [evaluation('D', makeItems('2d', 10) as any), evaluation('M', makeItems('2m', 16) as any)]),
-      pupil(3, 'Carl Drei', [evaluation('D', makeItems('3d', 5) as any), evaluation('M', makeItems('3m', 8) as any)]),
+      pupil(1, 'Anna Eins', [
+        evaluation('D', makeItems('1d', 15) as any),
+        evaluation('M', makeItems('1m', 12) as any),
+      ]),
+      pupil(2, 'Bella Zwei', [
+        evaluation('D', makeItems('2d', 10) as any),
+        evaluation('M', makeItems('2m', 16) as any),
+      ]),
+      pupil(3, 'Carl Drei', [
+        evaluation('D', makeItems('3d', 5) as any),
+        evaluation('M', makeItems('3m', 8) as any),
+      ]),
     ];
 
     const scoreSpy = vi.spyOn(pupilItems, 'scoreSubject');
@@ -5101,7 +5440,7 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
           Array.from({ length: 18 }, (_, i) => ({
             id: `it-${id}-${sIdx}-${i}`,
             itemKey: `item_${i + 1}`,
-            rating: i < ((id + sIdx) % 18) ? 'smile' : 'struggle',
+            rating: i < (id + sIdx) % 18 ? 'smile' : 'struggle',
             updatedAt: '2026-10-01T10:00:00Z',
           })) as any,
         ),
@@ -5141,7 +5480,10 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
     vi.mocked(api.getClassTimeouts).mockResolvedValue(largeTimeouts as any);
     vi.mocked(api.getActiveTimeouts).mockResolvedValue(largeTimeouts.slice(0, 5) as any);
     vi.mocked(api.getTimeoutHistory).mockResolvedValue([]);
-    vi.mocked(api.getCurrentTimetable).mockResolvedValue({ lessons: [], currentPeriod: null } as any);
+    vi.mocked(api.getCurrentTimetable).mockResolvedValue({
+      lessons: [],
+      currentPeriod: null,
+    } as any);
 
     const scoreSpy = vi.spyOn(pupilItems, 'scoreSubject');
     try {
@@ -5151,7 +5493,9 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
         expect(screen.getAllByTitle(/Grüne Karte vergeben.*bisher/).length).toBe(30);
       });
 
-      const firstRow = screen.getAllByTestId('pupil-name')[0]!.closest<HTMLElement>('div.cursor-pointer')!;
+      const firstRow = screen
+        .getAllByTestId('pupil-name')[0]!
+        .closest<HTMLElement>('div.cursor-pointer')!;
       fireEvent.click(firstRow);
       const noteInput = screen.getByPlaceholderText(/Kurznotiz hinzufügen/i);
 
@@ -5196,29 +5540,25 @@ describe('Schulalltag pre-indexing and inlineNotes render performance', () => {
     const anna = pupil(1, 'Anna Doppelt');
     renderSchulalltag([anna]);
 
-    const row = (await screen.findByText('Anna Doppelt')).closest<HTMLElement>('div.cursor-pointer')!;
+    const row = (await screen.findByText('Anna Doppelt')).closest<HTMLElement>(
+      'div.cursor-pointer',
+    )!;
     await userEvent.click(row);
-    await userEvent.click(
-      screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/),
-    );
-    await userEvent.click(
-      await screen.findByLabelText(/Time-Out nachträglich erfassen/),
-    );
+    await userEvent.click(screen.getByTitle(/Ins Time-Out \(Lernwerkstatt\) schicken/));
+    await userEvent.click(await screen.findByLabelText(/Time-Out nachträglich erfassen/));
     await userEvent.type(
       screen.getByPlaceholderText(/Aufgaben oder Arbeitsblätter/),
       'Zweiter Nachtrag',
     );
-    await userEvent.click(
-      screen.getByRole('button', { name: /Time-Out nachtragen/i }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: /Time-Out nachtragen/i }));
 
     expect(
-      await screen.findByText(/ist für den .* bereits für ein Time-Out gemeldet .* Handelt es sich um denselben Vorfall\?/i),
+      await screen.findByText(
+        /ist für den .* bereits für ein Time-Out gemeldet .* Handelt es sich um denselben Vorfall\?/i,
+      ),
     ).toBeInTheDocument();
 
-    await userEvent.click(
-      screen.getByRole('button', { name: /Nein, weiterer Vorfall/i }),
-    );
+    await userEvent.click(screen.getByRole('button', { name: /Nein, weiterer Vorfall/i }));
 
     await waitFor(() => {
       expect(api.sendToTimeout).toHaveBeenCalledWith(

@@ -163,7 +163,7 @@ describe('live-sync module source', () => {
 
     // The subscribe handler must not copy teacherId/teacherName/userId off the payload.
     const subscribeBlock = src.slice(
-      src.indexOf('case \'SUBSCRIBE_CLASS\''),
+      src.indexOf("case 'SUBSCRIBE_CLASS'"),
       src.indexOf("case 'UNSUBSCRIBE_CLASS'"),
     );
     expect(subscribeBlock).not.toMatch(/client\.teacherId\s*=/);

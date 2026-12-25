@@ -1,26 +1,14 @@
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import { config } from '../config.js';
 import { db, getPool } from '../db/index.js';
-import {
-  behaviorCards,
-  finalRanks,
-  pupils,
-  schoolClasses,
-  teachers,
-} from '../db/schema.js';
+import { behaviorCards, finalRanks, pupils, schoolClasses, teachers } from '../db/schema.js';
 import { runWithBoundedConcurrency } from './bounded-concurrency.js';
 import { demoteBy, isRank, type Rank } from './ranking.js';
 import { getLatestRound } from './rounds.js';
 import { formatViennaTime } from './notification-format.js';
 import { isEmailConfigured, sendRedCardEmail } from './email.js';
-import {
-  summarizeSubmittedTeacherVotes,
-  type ConferenceTeacherVote,
-} from './conference-rank.js';
-import {
-  effectiveCardDemotionSteps,
-  type CardDemotionInput,
-} from './rank-demotion.js';
+import { summarizeSubmittedTeacherVotes, type ConferenceTeacherVote } from './conference-rank.js';
+import { effectiveCardDemotionSteps, type CardDemotionInput } from './rank-demotion.js';
 import { normalizeSubject } from '../utils/subject.js';
 
 /**
@@ -94,9 +82,11 @@ export interface TeamsWebhookPayload {
 export function buildRedCardCard(event: RedCardMessage): TeamsWebhookPayload {
   const isIssued = event.direction === 'issued';
   const sourceLabel = event.source || 'Rote Karte';
-  const title = `${isIssued
-    ? `${sourceLabel} – Rangverlust`
-    : `${sourceLabel} zurückgezogen – Rang wiederhergestellt`}${event.retroactive ? ' (Nachtrag)' : ''}`;
+  const title = `${
+    isIssued
+      ? `${sourceLabel} – Rangverlust`
+      : `${sourceLabel} zurückgezogen – Rang wiederhergestellt`
+  }${event.retroactive ? ' (Nachtrag)' : ''}`;
 
   const body: Record<string, unknown>[] = [
     {
@@ -218,7 +208,10 @@ export function rankChangeFromSuggestion(
 
 export function buildBeforeAndAfterCards(
   activeCards: ReadonlyArray<CardDemotionInput & { id?: string }>,
-  event: Pick<RedCardRankChangeEvent, 'direction' | 'cardType' | 'cardId' | 'cardCreatedAt' | 'occurredAt'>,
+  event: Pick<
+    RedCardRankChangeEvent,
+    'direction' | 'cardType' | 'cardId' | 'cardCreatedAt' | 'occurredAt'
+  >,
 ): { before: CardDemotionInput[]; after: CardDemotionInput[] } {
   const cardType = event.cardType ?? 'red';
   if (event.direction === 'issued') {
@@ -226,7 +219,11 @@ export function buildBeforeAndAfterCards(
     let removed = false;
     const before: CardDemotionInput[] = [];
     for (const card of activeCards) {
-      if (!removed && ((event.cardId && card.id === event.cardId) || (!event.cardId && card.cardType === cardType))) {
+      if (
+        !removed &&
+        ((event.cardId && card.id === event.cardId) ||
+          (!event.cardId && card.cardType === cardType))
+      ) {
         removed = true;
         continue;
       }
@@ -270,9 +267,7 @@ function rankChangeFromEvaluationRows(
     const normalized = normalizeSubject(row.subject_code);
     const upperSubject = row.subject_code.trim().toUpperCase();
     const hours =
-      (row.teacher_id !== null
-        ? hoursMap.get(`${row.teacher_id}_${upperSubject}`)
-        : undefined) ??
+      (row.teacher_id !== null ? hoursMap.get(`${row.teacher_id}_${upperSubject}`) : undefined) ??
       (row.teacher_id !== null
         ? hoursMap.get(`${row.teacher_id}_${normalized.code}`)
         : undefined) ??
@@ -300,11 +295,7 @@ function rankChangeFromEvaluationRows(
 }
 
 function cleanTeacherNote(note: string | null | undefined): string | null {
-  return (
-    note
-      ?.replace(/^\[TIME-OUT LW\]\s*(Arbeitsauftrag:\s*)?/i, '')
-      .trim() || null
-  );
+  return note?.replace(/^\[TIME-OUT LW\]\s*(Arbeitsauftrag:\s*)?/i, '').trim() || null;
 }
 
 async function loadRedCardMessages(
@@ -578,8 +569,7 @@ export function queueRedCardRankChange(event: RedCardRankChangeEvent): void {
  */
 export function queueRedCardRankChanges(events: ReadonlyArray<RedCardRankChangeEvent>): void {
   if (events.length === 0) return;
-  const teamsConfigured =
-    config.teams.notificationsEnabled && Boolean(config.teams.webhookUrl);
+  const teamsConfigured = config.teams.notificationsEnabled && Boolean(config.teams.webhookUrl);
   if (!teamsConfigured && !isEmailConfigured()) return;
 
   void (async () => {
@@ -589,10 +579,7 @@ export function queueRedCardRankChanges(events: ReadonlyArray<RedCardRankChangeE
       messages,
       MAX_RANK_NOTIFICATION_CONCURRENCY,
       async (message) => {
-        await Promise.all([
-          postTeamsCard(buildRedCardCard(message)),
-          sendRedCardEmail(message),
-        ]);
+        await Promise.all([postTeamsCard(buildRedCardCard(message)), sendRedCardEmail(message)]);
       },
     );
   })().catch((error) => {

@@ -37,7 +37,7 @@ export interface ParsePupilGroupResult {
  * Rows with duplicate (pupilId, canonicalSubjectCode, teacherId) are unified, preserving group names.
  */
 export function parsePupilGroupMappings(
-  data: RawPupilGroupMapping | string
+  data: RawPupilGroupMapping | string,
 ): ParsePupilGroupResult {
   const raw: RawPupilGroupMapping = typeof data === 'string' ? JSON.parse(data) : data;
 
@@ -77,7 +77,11 @@ export function parsePupilGroupMappings(
           // If existing has no group name, update it with primaryGroup
           if (!existing.groupName && primaryGroup) {
             existing.groupName = primaryGroup;
-          } else if (existing.groupName && primaryGroup && !existing.groupName.includes(primaryGroup)) {
+          } else if (
+            existing.groupName &&
+            primaryGroup &&
+            !existing.groupName.includes(primaryGroup)
+          ) {
             existing.groupName = `${existing.groupName}, ${primaryGroup}`;
           }
         } else {

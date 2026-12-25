@@ -1,6 +1,14 @@
 import React from 'react';
 
-export type ChipTone = 'neutral' | 'green' | 'amber' | 'rose' | 'sky' | 'orange' | 'purple' | 'muted';
+export type ChipTone =
+  | 'neutral'
+  | 'green'
+  | 'amber'
+  | 'rose'
+  | 'sky'
+  | 'orange'
+  | 'purple'
+  | 'muted';
 
 /*
   Tones consume the --chip-* component tokens: fg is the semantic color (the

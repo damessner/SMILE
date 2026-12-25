@@ -90,7 +90,12 @@ describe('ForcePasswordChange', () => {
     const onChanged = vi.fn();
     vi.mocked(api.changePassword).mockResolvedValueOnce({
       success: true,
-      user: { ...mockUser, mustChangePassword: false, email: 'ofj@schule.at', hasRecoveryEmail: true },
+      user: {
+        ...mockUser,
+        mustChangePassword: false,
+        email: 'ofj@schule.at',
+        hasRecoveryEmail: true,
+      },
     });
 
     render(<ForcePasswordChange user={mockUser} onChanged={onChanged} onLogout={vi.fn()} />);

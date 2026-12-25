@@ -131,10 +131,10 @@ describe('PupilProfileModal error recovery', () => {
       </ToastProvider>,
     );
 
-    await userEvent.click(
-      await screen.findByRole('tab', { name: /Karten- & Vorfallshistorie/i }),
-    );
-    expect(await screen.findByText('Arbeitsblatt bis Aufgabe 5 sauber gelöst.')).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole('tab', { name: /Karten- & Vorfallshistorie/i }));
+    expect(
+      await screen.findByText('Arbeitsblatt bis Aufgabe 5 sauber gelöst.'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/Rückmeldung · von MUE:/)).toBeInTheDocument();
   });
 
@@ -548,7 +548,11 @@ describe('PupilProfileModal CSV export and full-dossier print view', () => {
               pupilId={9}
               currentUser={CURRENT_USER}
               initialTab="history"
-              initialHistoryFilter={{ types: ['yellow'], startDate: '2026-12-01', endDate: '2026-12-12' }}
+              initialHistoryFilter={{
+                types: ['yellow'],
+                startDate: '2026-12-01',
+                endDate: '2026-12-12',
+              }}
               onClose={vi.fn()}
             />
           </ConfirmProvider>
@@ -629,7 +633,9 @@ describe('PupilProfileModal CSV export and full-dossier print view', () => {
       expect(printDialog).toHaveTextContent('Stufe -1 · Ermahnung / Verwarnung (§ 49 SchUG)');
       expect(printDialog).toHaveTextContent('2. Dokumentierte Maßnahmen (1)');
       expect(printDialog).toHaveTextContent('Elterngespräch');
-      expect(printDialog).toHaveTextContent('Gemeinsame Vereinbarung zur Unterrichtsruhe getroffen.');
+      expect(printDialog).toHaveTextContent(
+        'Gemeinsame Vereinbarung zur Unterrichtsruhe getroffen.',
+      );
       expect(printDialog).toHaveTextContent('3. Karten- & Vorfallshistorie (2 von 3 Einträgen)');
       expect(printDialog).toHaveTextContent('Wiederholtes Dazwischenreden im Deutschunterricht');
       expect(printDialog).toHaveTextContent('Reflexionsbogen nach Konflikt in der Pause');

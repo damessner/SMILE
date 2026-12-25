@@ -67,8 +67,9 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
   return {
     ...actual,
     getClassAccess: vi.fn(async (_user: unknown, classId: number) => makeClassAccess(classId)),
-    getClassAccessMap: vi.fn(async (_user: unknown, classIds: number[]) =>
-      new Map(classIds.map((classId) => [classId, makeClassAccess(classId)])),
+    getClassAccessMap: vi.fn(
+      async (_user: unknown, classIds: number[]) =>
+        new Map(classIds.map((classId) => [classId, makeClassAccess(classId)])),
     ),
     findPupilInClass: vi.fn(async (pupilId: number, classId: number) => ({
       id: pupilId,
@@ -76,13 +77,14 @@ vi.mock('../lib/guards.js', async (importOriginal) => {
       fullName: `Pupil ${pupilId}`,
       isArchived: false,
     })),
-    findPupilsInClasses: vi.fn(async (items: Array<{ pupilId: number; classId: number }>) =>
-      new Map(
-        items.map(({ pupilId, classId }) => [
-          pupilId,
-          { id: pupilId, classId, fullName: `Pupil ${pupilId}`, isArchived: false },
-        ]),
-      ),
+    findPupilsInClasses: vi.fn(
+      async (items: Array<{ pupilId: number; classId: number }>) =>
+        new Map(
+          items.map(({ pupilId, classId }) => [
+            pupilId,
+            { id: pupilId, classId, fullName: `Pupil ${pupilId}`, isArchived: false },
+          ]),
+        ),
     ),
     isSchoolLeader: vi.fn(async () => state.isSchoolLeader),
   };
@@ -142,7 +144,10 @@ vi.mock('../db/index.js', async (importOriginal) => {
       let lastColumn: string | null = null;
       for (const chunk of chunks) {
         if (!chunk || typeof chunk !== 'object') continue;
-        if ('queryChunks' in chunk && Array.isArray((chunk as { queryChunks?: unknown[] }).queryChunks)) {
+        if (
+          'queryChunks' in chunk &&
+          Array.isArray((chunk as { queryChunks?: unknown[] }).queryChunks)
+        ) {
           visit(chunk);
         } else if ('name' in chunk && typeof (chunk as { name?: unknown }).name === 'string') {
           lastColumn = (chunk as { name: string }).name;
@@ -791,7 +796,11 @@ describe('Server route idempotency', () => {
     });
 
     it('returns 403 on POST /api/cards/bulk replay after class permission is revoked', async () => {
-      const payload = { items: [{ pupilId: 101, classId: 3 }], cardType: 'green', note: 'Gute Arbeit' };
+      const payload = {
+        items: [{ pupilId: 101, classId: 3 }],
+        cardType: 'green',
+        note: 'Gute Arbeit',
+      };
       const first = await app!.inject({
         method: 'POST',
         url: '/api/cards/bulk',

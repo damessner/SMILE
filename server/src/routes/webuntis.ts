@@ -106,8 +106,7 @@ function isOutboxRowRetryable(
   serviceAccountAvailable: boolean,
 ): boolean {
   return (
-    hasPersonalAccount ||
-    (payload?.allowServiceAccountFallback === true && serviceAccountAvailable)
+    hasPersonalAccount || (payload?.allowServiceAccountFallback === true && serviceAccountAvailable)
   );
 }
 
@@ -411,7 +410,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         requestedClassId = parsed;
       }
 
-      const start = query.startDate || query.date ? parseDateOnly(query.startDate ?? query.date!) : new Date();
+      const start =
+        query.startDate || query.date ? parseDateOnly(query.startDate ?? query.date!) : new Date();
       const end = query.endDate || query.date ? parseDateOnly(query.endDate ?? query.date!) : start;
       if (!start || !end) return badRequest(reply, 'Ungültiges Datum.');
       // A reversed or multi-year range would be forwarded verbatim to WebUntis;
@@ -584,7 +584,10 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         if (isWebUntisError(err) && err.code === 'WEBUNTIS_PERMISSION_DENIED') {
           // Standard teacher accounts in WebUntis do not have permission to read getClassregEvents JSON-RPC.
           // They can still create events via dialogs. Return empty events rather than blocking the UI.
-          request.log.info({ userId: user.id }, 'WebUntis account lacks permission for getClassregEvents; returning empty list');
+          request.log.info(
+            { userId: user.id },
+            'WebUntis account lacks permission for getClassregEvents; returning empty list',
+          );
           return reply.send({ events: [] });
         }
         throw err;
@@ -639,7 +642,10 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
       }
       if (pupil.isArchived) {
-        return badRequest(reply, 'Für archivierte Schüler*innen können keine Einträge erstellt werden.');
+        return badRequest(
+          reply,
+          'Für archivierte Schüler*innen können keine Einträge erstellt werden.',
+        );
       }
 
       const resolvedCategoryId = categoryId ?? 2;
@@ -670,7 +676,9 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
       });
 
       if (!res.success) {
-        return reply.status(502).send({ error: 'Klassenbucheintrag konnte nicht in WebUntis angelegt werden.' });
+        return reply
+          .status(502)
+          .send({ error: 'Klassenbucheintrag konnte nicht in WebUntis angelegt werden.' });
       }
 
       await db.insert(auditLogs).values({
@@ -760,12 +768,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           : Promise.resolve([]),
       ]);
 
-      const pupilNameById = new Map<number, string>(
-        pupilRows.map((p) => [p.id, p.fullName]),
-      );
-      const classNameById = new Map<number, string>(
-        classRows.map((c) => [c.id, c.name]),
-      );
+      const pupilNameById = new Map<number, string>(pupilRows.map((p) => [p.id, p.fullName]));
+      const classNameById = new Map<number, string>(classRows.map((c) => [c.id, c.name]));
 
       const items = rows.map((row) => {
         const p = (row.payload ?? {}) as Partial<ClassregOutboxPayload>;
@@ -780,9 +784,9 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           isOutboxRowRetryable(p, hasPersonalAccount, serviceAccountAvailable);
         const pupilName =
           p.pupilName ??
-          (typeof p.pupilId === 'number' ? pupilNameById.get(p.pupilId) ?? null : null);
+          (typeof p.pupilId === 'number' ? (pupilNameById.get(p.pupilId) ?? null) : null);
         const className =
-          typeof p.classId === 'number' ? classNameById.get(p.classId) ?? null : null;
+          typeof p.classId === 'number' ? (classNameById.get(p.classId) ?? null) : null;
 
         return {
           id: row.id,
@@ -806,7 +810,8 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
 
       return reply.send({
         items,
-        pendingCount: items.filter((i) => i.status === 'pending' || i.status === 'processing').length,
+        pendingCount: items.filter((i) => i.status === 'pending' || i.status === 'processing')
+          .length,
         failedCount: items.filter((i) => i.status === 'failed').length,
         canRetryAny: items.some((i) => i.canRetry),
         serviceAccountAvailable,
@@ -839,12 +844,7 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           payload: webuntisSyncOutbox.payload,
         })
         .from(webuntisSyncOutbox)
-        .where(
-          and(
-            eq(webuntisSyncOutbox.userId, user.id),
-            eq(webuntisSyncOutbox.status, 'failed'),
-          ),
-        )
+        .where(and(eq(webuntisSyncOutbox.userId, user.id), eq(webuntisSyncOutbox.status, 'failed')))
         .limit(50);
 
       const eligibleIds = failedRows
@@ -950,12 +950,7 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           payload: webuntisSyncOutbox.payload,
         })
         .from(webuntisSyncOutbox)
-        .where(
-          and(
-            eq(webuntisSyncOutbox.id, id),
-            eq(webuntisSyncOutbox.userId, user.id),
-          ),
-        )
+        .where(and(eq(webuntisSyncOutbox.id, id), eq(webuntisSyncOutbox.userId, user.id)))
         .limit(1);
 
       if (!row) {
@@ -1056,12 +1051,7 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
 
       const deleted = await db
         .delete(webuntisSyncOutbox)
-        .where(
-          and(
-            eq(webuntisSyncOutbox.userId, user.id),
-            eq(webuntisSyncOutbox.status, 'failed'),
-          ),
-        )
+        .where(and(eq(webuntisSyncOutbox.userId, user.id), eq(webuntisSyncOutbox.status, 'failed')))
         .returning({ id: webuntisSyncOutbox.id });
 
       await db.insert(auditLogs).values({
@@ -1108,12 +1098,7 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
           kind: webuntisSyncOutbox.kind,
         })
         .from(webuntisSyncOutbox)
-        .where(
-          and(
-            eq(webuntisSyncOutbox.id, id),
-            eq(webuntisSyncOutbox.userId, user.id),
-          ),
-        )
+        .where(and(eq(webuntisSyncOutbox.id, id), eq(webuntisSyncOutbox.userId, user.id)))
         .limit(1);
 
       if (!existing) {
@@ -1194,10 +1179,7 @@ export const webuntisRoutes: FastifyPluginAsync = async (fastify) => {
 
       const { enabled } = request.body as { enabled: boolean };
 
-      await db
-        .update(users)
-        .set({ webuntisAutoSyncCards: enabled })
-        .where(eq(users.id, user.id));
+      await db.update(users).set({ webuntisAutoSyncCards: enabled }).where(eq(users.id, user.id));
 
       await db.insert(auditLogs).values({
         actorId: safeTeacherId(user.teacherId),

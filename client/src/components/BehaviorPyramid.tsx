@@ -1,12 +1,5 @@
 import React from 'react';
-import {
-  Trophy,
-  Crown,
-  Star,
-  CheckCircle2,
-  AlertTriangle,
-  ShieldAlert,
-} from 'lucide-react';
+import { Trophy, Crown, Star, CheckCircle2, AlertTriangle, ShieldAlert } from 'lucide-react';
 import { BehaviorStage, PupilStageResult } from '../types';
 import { Chip } from './ui/Chip';
 
@@ -171,10 +164,10 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               currentGrade === 'Sehr gut'
                 ? 'bg-emerald-500/20 text-positive border border-emerald-400/40 ring-1 ring-emerald-400/30'
                 : currentGrade === 'Gut'
-                ? 'bg-sky-500/20 text-info border border-sky-400/40'
-                : currentGrade === 'Zufriedenstellend'
-                ? 'bg-amber-500/20 text-caution border border-amber-400/40'
-                : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
+                  ? 'bg-sky-500/20 text-info border border-sky-400/40'
+                  : currentGrade === 'Zufriedenstellend'
+                    ? 'bg-amber-500/20 text-caution border border-amber-400/40'
+                    : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
             }`}
           >
             {currentGrade === 'Sehr gut' ? (
@@ -268,7 +261,9 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     +{stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level === 10 && <Trophy className="w-3.5 h-3.5 text-caution shrink-0" aria-hidden="true" />}
+                  {stage.level === 10 && (
+                    <Trophy className="w-3.5 h-3.5 text-caution shrink-0" aria-hidden="true" />
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0 text-2xs">
@@ -300,8 +295,8 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
               selectedStageLevel === 0
                 ? 'bg-surface-3 text-on-surface border-on-surface-muted ring-2 ring-on-surface-muted'
                 : activeCurrent === 0
-                ? 'bg-surface-2 text-on-surface border-hairline-strong ring-1 ring-on-surface-muted shadow-sm'
-                : 'bg-surface-0/70 text-on-surface-muted border-hairline hover:bg-surface-2/50'
+                  ? 'bg-surface-2 text-on-surface border-hairline-strong ring-1 ring-on-surface-muted shadow-sm'
+                  : 'bg-surface-0/70 text-on-surface-muted border-hairline hover:bg-surface-2/50'
             }`}
           >
             <div className="flex items-center gap-2 truncate">
@@ -342,7 +337,12 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
                     {stage.level}
                   </span>
                   <span className="truncate">{stage.title}</span>
-                  {stage.level <= -7 && <ShieldAlert className="w-3.5 h-3.5 text-critical shrink-0" aria-hidden="true" />}
+                  {stage.level <= -7 && (
+                    <ShieldAlert
+                      className="w-3.5 h-3.5 text-critical shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0 text-2xs">

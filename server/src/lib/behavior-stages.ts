@@ -13,7 +13,8 @@ export const BEHAVIOR_STAGES: readonly BehaviorStage[] = [
     level: 10,
     title: 'Fairness Award',
     type: 'green',
-    description: 'Höchste Auszeichnung für außergewöhnliches soziales Vorbildverhalten und Fairness.',
+    description:
+      'Höchste Auszeichnung für außergewöhnliches soziales Vorbildverhalten und Fairness.',
     thresholdLabel: '15+ Grüne Karten / Konferenzbeschluss',
     defaultGrade: 'Sehr gut',
   },
@@ -53,7 +54,8 @@ export const BEHAVIOR_STAGES: readonly BehaviorStage[] = [
     level: 5,
     title: 'Individuelle Goodies',
     type: 'green',
-    description: 'Schulische Anerkennung (z.B. Hausaufgaben-Joker, freie Sitzplatzwahl, Sonderprivileg).',
+    description:
+      'Schulische Anerkennung (z.B. Hausaufgaben-Joker, freie Sitzplatzwahl, Sonderprivileg).',
     thresholdLabel: '5 Grüne Karten',
     defaultGrade: 'Sehr gut',
   },
@@ -61,7 +63,8 @@ export const BEHAVIOR_STAGES: readonly BehaviorStage[] = [
     level: 4,
     title: 'Schriftliche Lobmitteilung',
     type: 'green',
-    description: 'Schriftliche Würdigung im Mitteilungsheft oder per Brief an die Erziehungsberechtigten.',
+    description:
+      'Schriftliche Würdigung im Mitteilungsheft oder per Brief an die Erziehungsberechtigten.',
     thresholdLabel: '4 Grüne Karten',
     defaultGrade: 'Sehr gut',
   },
@@ -137,7 +140,8 @@ export const BEHAVIOR_STAGES: readonly BehaviorStage[] = [
     level: -5,
     title: 'Wiedergutmachung, Aufträge f.d. Gemeinschaft',
     type: 'red',
-    description: 'Pädagogischer Arbeitsauftrag (Lernwerkstatt Time-Out) oder Dienst an der Schulgemeinschaft.',
+    description:
+      'Pädagogischer Arbeitsauftrag (Lernwerkstatt Time-Out) oder Dienst an der Schulgemeinschaft.',
     thresholdLabel: '1 Rote Karte oder 1 Time-Out',
     defaultGrade: 'Wenig zufriedenstellend',
   },
@@ -177,7 +181,8 @@ export const BEHAVIOR_STAGES: readonly BehaviorStage[] = [
     level: -10,
     title: 'Suspendierung / Bildungsdirektion + Jugendamt',
     type: 'red',
-    description: 'Schwere Eskalation: Einschaltung der Bildungsdirektion Tirol und der Jugendwohlfahrt.',
+    description:
+      'Schwere Eskalation: Einschaltung der Bildungsdirektion Tirol und der Jugendwohlfahrt.',
     thresholdLabel: '9 Time-Outs',
     defaultGrade: 'Wenig zufriedenstellend',
   },
@@ -201,7 +206,7 @@ export function computePupilBehaviorStage(
   greenCount: number,
   yellowCount: number,
   redCount: number,
-  timeoutCount: number
+  timeoutCount: number,
 ): PupilStageResult {
   // 1. Calculate positive stage (0 .. 10)
   let positiveStage = 0;

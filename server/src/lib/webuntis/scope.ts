@@ -35,10 +35,7 @@ export function scopeAllowsClass(scope: WebUntisScope, classId: number): boolean
  * caller asked for a class outside their scope, and otherwise the concrete
  * list. Callers must treat an empty array as "return nothing".
  */
-export function scopeClassIds(
-  scope: WebUntisScope,
-  requestedClassId?: number,
-): number[] | null {
+export function scopeClassIds(scope: WebUntisScope, requestedClassId?: number): number[] | null {
   if (requestedClassId !== undefined) {
     return scopeAllowsClass(scope, requestedClassId) ? [requestedClassId] : [];
   }

@@ -3,7 +3,9 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const { sendMailMock, selectMock, selectResults, capturedWheres, configState } = vi.hoisted(() => ({
-  sendMailMock: vi.fn(async (_mail: { to: string[]; subject: string; text: string; html: string }) => true),
+  sendMailMock: vi.fn(
+    async (_mail: { to: string[]; subject: string; text: string; html: string }) => true,
+  ),
   selectMock: vi.fn(),
   selectResults: { queue: [] as unknown[][] },
   capturedWheres: [] as unknown[],
@@ -109,9 +111,7 @@ describe('buildEventEmail', () => {
     expect(mail.subject).toContain(label);
     expect(mail.subject).toContain('Anna Muster');
     expect(mail.subject).toContain('3a');
-    expect(mail.text).toContain(
-      `Anna Muster (3a) · ${label} · Lehrerin Beispiel (LBE)`,
-    );
+    expect(mail.text).toContain(`Anna Muster (3a) · ${label} · Lehrerin Beispiel (LBE)`);
     expect(mail.text).toContain('Störte den Unterricht trotz Ermahnung.');
     expect(mail.html).not.toContain('<table');
   });

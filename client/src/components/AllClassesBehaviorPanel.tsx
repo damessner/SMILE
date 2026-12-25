@@ -14,12 +14,17 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type {
-  BehaviorOverview,
-  BehaviorOverviewPupil,
-} from '../services/api';
+import type { BehaviorOverview, BehaviorOverviewPupil } from '../services/api';
 import { useSchoolAbsences } from '../hooks/useClassAbsences';
-import { Button, Checkbox, EmptyState, InfoPopover, LiveRegion, Skeleton, StatusIndicator } from './ui';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  InfoPopover,
+  LiveRegion,
+  Skeleton,
+  StatusIndicator,
+} from './ui';
 import { BulkCardActionBar } from './schulalltag/BulkCardActionBar';
 import { useOptionalToast } from './Toast';
 
@@ -71,7 +76,8 @@ const ACTION_STYLES: Array<{
     action: 'timeout',
     label: 'Time-Out',
     title: 'Ins Time-Out (Lernwerkstatt) schicken',
-    className: 'bg-linear-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-caution border-amber-500/40',
+    className:
+      'bg-linear-to-r from-amber-500/25 to-rose-500/25 hover:from-amber-500/40 hover:to-rose-500/40 text-caution border-amber-500/40',
     icon: <Clock className="w-3.5 h-3.5 text-caution" aria-hidden="true" />,
   },
   {
@@ -109,7 +115,14 @@ interface SummaryTile {
 
 const TILE_TONE: Record<
   SummaryTile['tone'],
-  { ring: string; hoverRing: string; activeRing: string; activeBadge: string; value: string; dot: string }
+  {
+    ring: string;
+    hoverRing: string;
+    activeRing: string;
+    activeBadge: string;
+    value: string;
+    dot: string;
+  }
 > = {
   neutral: {
     ring: 'border-hairline-strong',
@@ -238,12 +251,30 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
     const classCount = new Set(pupils.map((pupil) => pupil.classId)).size;
 
     return [
-      { key: 'pupils', label: 'Schüler*innen', value: pupils.length, hint: classCount === 1 ? '1 Klasse' : `${classCount} Klassen`, tone: 'neutral' },
+      {
+        key: 'pupils',
+        label: 'Schüler*innen',
+        value: pupils.length,
+        hint: classCount === 1 ? '1 Klasse' : `${classCount} Klassen`,
+        tone: 'neutral',
+      },
       { key: 'green', label: 'Grüne Karten', value: totals.green, tone: 'green' },
       { key: 'yellow', label: 'Gelbe Karten', value: totals.yellow, tone: 'amber' },
       { key: 'red', label: 'Rote Karten', value: totals.red, tone: 'rose' },
-      { key: 'timeout', label: 'Time-Outs', value: totals.timeout, hint: activeTimeouts > 0 ? `${activeTimeouts} aktiv` : undefined, tone: 'orange' },
-      { key: 'cooldown', label: 'Cool-Downs', value: totals.cooldown, hint: activeCooldowns > 0 ? `${activeCooldowns} aktiv` : undefined, tone: 'sky' },
+      {
+        key: 'timeout',
+        label: 'Time-Outs',
+        value: totals.timeout,
+        hint: activeTimeouts > 0 ? `${activeTimeouts} aktiv` : undefined,
+        tone: 'orange',
+      },
+      {
+        key: 'cooldown',
+        label: 'Cool-Downs',
+        value: totals.cooldown,
+        hint: activeCooldowns > 0 ? `${activeCooldowns} aktiv` : undefined,
+        tone: 'sky',
+      },
     ];
   }, [data]);
 
@@ -268,7 +299,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
       );
     });
 
-    const byClass = new Map<number, { id: number; name: string; grade: number; pupils: BehaviorOverviewPupil[] }>();
+    const byClass = new Map<
+      number,
+      { id: number; name: string; grade: number; pupils: BehaviorOverviewPupil[] }
+    >();
     for (const pupil of filtered) {
       const entry = byClass.get(pupil.classId) ?? {
         id: pupil.classId,
@@ -482,7 +516,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
 
             <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 w-full lg:w-auto shrink-0">
               <div className="relative w-full sm:w-64">
-                <Search className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <Search
+                  className="w-4 h-4 text-on-surface-muted absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
                 <input
                   type="text"
                   value={query}
@@ -524,17 +561,23 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                 title="Status neu laden"
                 className="shrink-0"
               >
-                <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} aria-hidden="true" />
+                <RefreshCw
+                  className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`}
+                  aria-hidden="true"
+                />
                 <span>Aktualisieren</span>
               </Button>
             </div>
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 p-3" aria-live="polite">
+        <div
+          className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-2 p-3"
+          aria-live="polite"
+        >
           {loading && !data
-            ? Array.from({ length: 6 }).map((_, index) => (
-                <Skeleton key={index} className="h-[76px]" />
+            ? ['s0', 's1', 's2', 's3', 's4', 's5'].map((key) => (
+                <Skeleton key={key} className="h-[76px]" />
               ))
             : summary.map((tile) => {
                 const tone = TILE_TONE[tile.tone];
@@ -554,10 +597,15 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                     }`}
                   >
                     <div className="flex items-center gap-1.5 text-2xs font-bold uppercase tracking-wider text-on-surface-muted">
-                      <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone.dot}`} aria-hidden="true" />
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full shrink-0 ${tone.dot}`}
+                        aria-hidden="true"
+                      />
                       <span className="truncate">{tile.label}</span>
                     </div>
-                    <div className={`mt-0.5 text-2xl font-black tabular leading-none ${tone.value}`}>
+                    <div
+                      className={`mt-0.5 text-2xl font-black tabular leading-none ${tone.value}`}
+                    >
                       {tile.value}
                     </div>
                     <div className="mt-1 min-h-[16px] flex items-center justify-between gap-1 text-2xs font-semibold text-on-surface-muted">
@@ -598,9 +646,16 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
       )}
 
       {error && (
-        <div role="alert" className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-critical flex items-center justify-between gap-3">
+        <div
+          role="alert"
+          className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-sm text-critical flex items-center justify-between gap-3"
+        >
           <span>{error}</span>
-          <button type="button" onClick={handleRefreshAll} className="focus-ring underline underline-offset-2 font-bold shrink-0">
+          <button
+            type="button"
+            onClick={handleRefreshAll}
+            className="focus-ring underline underline-offset-2 font-bold shrink-0"
+          >
             Erneut laden
           </button>
         </div>
@@ -614,7 +669,10 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                 <Skeleton className="h-4 w-40" />
               </div>
               {[0, 1, 2].map((row) => (
-                <div key={row} className="flex items-center gap-3 px-4 py-3 border-t border-hairline">
+                <div
+                  key={row}
+                  className="flex items-center gap-3 px-4 py-3 border-t border-hairline"
+                >
                   <Skeleton className="h-8 w-8 rounded-xl" />
                   <Skeleton className="h-3.5 w-1/4" />
                   <div className="ml-auto hidden sm:flex gap-1.5">
@@ -650,9 +708,12 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                   title={`Zu Klasse ${group.name} wechseln`}
                   className="group pressable focus-ring min-h-[44px] flex items-center gap-2 px-2.5 -ml-2.5 rounded-xl hover:bg-surface-2/80 transition-colors min-w-0"
                 >
-                  <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
+                  <span className="text-sm font-extrabold text-on-surface">
+                    Klasse {group.name}
+                  </span>
                   <span className="text-2xs font-bold text-on-surface-muted">
-                    {group.pupils.length} {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
+                    {group.pupils.length}{' '}
+                    {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
                   </span>
                   <ChevronRight
                     className="w-4 h-4 text-on-surface-muted group-hover:text-on-surface group-hover:translate-x-0.5 transition-all shrink-0"
@@ -661,9 +722,12 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                 </button>
               ) : (
                 <div className="flex items-center gap-2 min-w-0 py-1">
-                  <span className="text-sm font-extrabold text-on-surface">Klasse {group.name}</span>
+                  <span className="text-sm font-extrabold text-on-surface">
+                    Klasse {group.name}
+                  </span>
                   <span className="text-2xs font-bold text-on-surface-muted">
-                    {group.pupils.length} {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
+                    {group.pupils.length}{' '}
+                    {group.pupils.length === 1 ? 'Schüler*in' : 'Schüler*innen'}
                   </span>
                 </div>
               )}
@@ -709,14 +773,19 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                   : undefined;
 
                 const canInteractWithNamePill =
-                  (multiSelectMode && pupil.canRecord) || (!multiSelectMode && Boolean(onOpenProfile));
+                  (multiSelectMode && pupil.canRecord) ||
+                  (!multiSelectMode && Boolean(onOpenProfile));
 
                 const namePillContent = (
                   <>
-                    <span className="text-sm sm:text-base font-extrabold truncate">{pupil.fullName}</span>
+                    <span className="text-sm sm:text-base font-extrabold truncate">
+                      {pupil.fullName}
+                    </span>
                     <span
                       className={`rounded-lg px-2 py-0.5 text-2xs font-extrabold uppercase tracking-wide ${
-                        pupil.rank ? 'border border-black/15 bg-black/15 text-current' : 'bg-surface-3 text-on-surface-variant'
+                        pupil.rank
+                          ? 'border border-black/15 bg-black/15 text-current'
+                          : 'bg-surface-3 text-on-surface-variant'
                       }`}
                       title="Bestätigter Konferenzrang (falls vorhanden)"
                     >
@@ -729,6 +798,8 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                 );
 
                 return (
+                  // biome-ignore lint/a11y/noStaticElementInteractions: Row click is a pointer shortcut; keyboard users toggle selection via the Checkbox inside.
+                  // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard selection is provided by the inner Checkbox control.
                   <div
                     key={pupil.id}
                     data-absent={isAbsent ? 'true' : undefined}
@@ -779,7 +850,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                               {namePillContent}
                             </button>
                           ) : (
-                            <div className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}>
+                            <div
+                              className={`inline-flex items-center gap-2 rounded-2xl border-2 px-3.5 py-1.5 shadow-xs ${rankClass(pupil.rank)}`}
+                            >
                               {namePillContent}
                             </div>
                           )}
@@ -801,7 +874,12 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                               label={`Stufe ${pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level} – Details anzeigen`}
                               triggerClassName={`px-2 py-0.5 rounded-lg border text-2xs font-bold ${stageClass(pupil.stage.level)}`}
                               trigger={
-                                <>Stufe {pupil.stage.level > 0 ? `+${pupil.stage.level}` : pupil.stage.level}</>
+                                <>
+                                  Stufe{' '}
+                                  {pupil.stage.level > 0
+                                    ? `+${pupil.stage.level}`
+                                    : pupil.stage.level}
+                                </>
                               }
                             >
                               {`${pupil.stage.title} · Verhaltensnote: ${pupil.stage.behaviorGrade}`}
@@ -817,7 +895,11 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                                   : 'bg-rose-500/15 text-critical border-rose-500/40'
                               }`}
                               trigger={
-                                <>{pupil.activeIncident.kind === 'cooldown' ? 'Cool-Down aktiv' : 'Time-Out aktiv'}</>
+                                <>
+                                  {pupil.activeIncident.kind === 'cooldown'
+                                    ? 'Cool-Down aktiv'
+                                    : 'Time-Out aktiv'}
+                                </>
                               }
                             >
                               {pupil.activeIncident.taskAssignment || 'Keine Aufgabe hinterlegt'}
@@ -826,13 +908,25 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                         </div>
                         <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs font-semibold text-on-surface-muted">
                           <span className="inline-flex items-center gap-1" title="Grüne Karten">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" aria-hidden="true" />{pupil.counts.green} Grün
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-emerald-400"
+                              aria-hidden="true"
+                            />
+                            {pupil.counts.green} Grün
                           </span>
                           <span className="inline-flex items-center gap-1" title="Gelbe Karten">
-                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" aria-hidden="true" />{pupil.counts.yellow} Gelb
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-amber-400"
+                              aria-hidden="true"
+                            />
+                            {pupil.counts.yellow} Gelb
                           </span>
                           <span className="inline-flex items-center gap-1" title="Rote Karten">
-                            <span className="w-1.5 h-1.5 rounded-full bg-rose-400" aria-hidden="true" />{pupil.counts.red} Rot
+                            <span
+                              className="w-1.5 h-1.5 rounded-full bg-rose-400"
+                              aria-hidden="true"
+                            />
+                            {pupil.counts.red} Rot
                           </span>
                           <StatusIndicator
                             tone="muted"
@@ -854,6 +948,8 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                       </div>
                     </div>
 
+                    {/* biome-ignore lint/a11y/noStaticElementInteractions: Stops pointer clicks on action buttons from bubbling to the row selection handler. */}
+                    {/* biome-ignore lint/a11y/useKeyWithClickEvents: Only stops click propagation; child buttons handle keyboard activation. */}
                     <div
                       onClick={(e) => e.stopPropagation()}
                       className="flex flex-wrap sm:flex-nowrap gap-1.5 w-full lg:w-auto shrink-0"
@@ -864,7 +960,9 @@ const AllClassesBehaviorPanelComponent: React.FC<AllClassesBehaviorPanelProps> =
                           type="button"
                           onClick={() => onAction(pupil, style.action)}
                           disabled={!pupil.canRecord}
-                          title={pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'}
+                          title={
+                            pupil.canRecord ? style.title : 'Keine Berechtigung für diese Klasse'
+                          }
                           aria-label={`${style.label} für ${pupil.fullName} – ${style.title}`}
                           className={`pressable focus-ring min-h-[48px] flex-1 basis-[calc(33%-0.25rem)] sm:flex-none sm:min-w-[56px] rounded-xl border px-1.5 py-1.5 text-2xs font-bold leading-none transition flex flex-col items-center justify-center gap-0.5 disabled:opacity-40 disabled:cursor-not-allowed ${
                             multiSelectMode ? 'card-action-muted' : style.className

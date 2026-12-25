@@ -66,8 +66,8 @@ export function bellScheduleTimezoneWarning(): string | null {
   if (zone === SCHOOL_TIME_ZONE) return null;
   return (
     `System timezone is ${zone ?? 'unknown'}, but the bell schedule, Lernwerkstatt duty ` +
-      `and timeout expiry are ${SCHOOL_TIME_ZONE} local time. Set the container timezone ` +
-      `("timedatectl set-timezone Europe/Vienna") or the duty roster will be off by the UTC offset.`
+    `and timeout expiry are ${SCHOOL_TIME_ZONE} local time. Set the container timezone ` +
+    `("timedatectl set-timezone Europe/Vienna") or the duty roster will be off by the UTC offset.`
   );
 }
 
@@ -104,7 +104,10 @@ export function currentPeriod(now: Date): CurrentPeriod {
   }
 
   if (!matchedPeriod) {
-    matchedPeriod = nowMinutes < PERIOD_TIMES[0]!.startMin ? PERIOD_TIMES[0]! : PERIOD_TIMES[PERIOD_TIMES.length - 1]!;
+    matchedPeriod =
+      nowMinutes < PERIOD_TIMES[0]!.startMin
+        ? PERIOD_TIMES[0]!
+        : PERIOD_TIMES[PERIOD_TIMES.length - 1]!;
   }
 
   return { dayOfWeek, period: matchedPeriod.period, periodInfo: matchedPeriod, isSchoolHours };

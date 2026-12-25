@@ -21,7 +21,11 @@ import { BehaviorPyramid } from './BehaviorPyramid';
 import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
-import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
+import {
+  getPupilBehaviorProfile,
+  savePupilBehaviorAction,
+  deletePupilBehaviorAction,
+} from '../services/api';
 import {
   describePupilHistoryFilter,
   downloadPupilProfileCsv,
@@ -67,10 +71,18 @@ const HISTORY_TYPE_OPTIONS: Array<{
   label: string;
   activeClass: string;
 }> = [
-  { key: 'green', label: 'Grün', activeClass: 'bg-emerald-500/20 text-positive border-emerald-400/50' },
+  {
+    key: 'green',
+    label: 'Grün',
+    activeClass: 'bg-emerald-500/20 text-positive border-emerald-400/50',
+  },
   { key: 'yellow', label: 'Gelb', activeClass: 'bg-amber-500/20 text-caution border-amber-400/50' },
   { key: 'red', label: 'Rot', activeClass: 'bg-rose-500/20 text-critical border-rose-400/50' },
-  { key: 'timeout', label: 'Time-Out', activeClass: 'bg-orange-500/20 text-warning border-orange-400/50' },
+  {
+    key: 'timeout',
+    label: 'Time-Out',
+    activeClass: 'bg-orange-500/20 text-warning border-orange-400/50',
+  },
   { key: 'cooldown', label: 'Cool-Down', activeClass: 'bg-sky-500/20 text-info border-sky-400/50' },
 ];
 
@@ -117,12 +129,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [historyEndDate, setHistoryEndDate] = useState<string>(
     () => initialHistoryFilter?.endDate ?? '',
   );
-  const [historyTagId, setHistoryTagId] = useState<string>(
-    () => initialHistoryFilter?.tagId ?? '',
-  );
-  const [historyQuery, setHistoryQuery] = useState<string>(
-    () => initialHistoryFilter?.query ?? '',
-  );
+  const [historyTagId, setHistoryTagId] = useState<string>(() => initialHistoryFilter?.tagId ?? '');
+  const [historyQuery, setHistoryQuery] = useState<string>(() => initialHistoryFilter?.query ?? '');
 
   // New action form state
   const [actionNotes, setActionNotes] = useState('');
@@ -141,7 +149,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
       if (dominant) setSelectedStage(dominant);
       else if (data.stages.length > 0) setSelectedStage(data.stages[0]);
     } catch {
-      const message = 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.';
+      const message =
+        'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.';
       setError(message);
       toast.error(message);
     } finally {
@@ -149,6 +158,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
     }
   };
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Reload profile only when pupilId changes.
   useEffect(() => {
     loadProfile();
   }, [pupilId]);
@@ -300,7 +310,14 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
       tagLabel: selectedTag?.label,
       query: historyQuery,
     };
-  }, [availableHistoryTags, historyTypes, historyStartDate, historyEndDate, historyTagId, historyQuery]);
+  }, [
+    availableHistoryTags,
+    historyTypes,
+    historyStartDate,
+    historyEndDate,
+    historyTagId,
+    historyQuery,
+  ]);
 
   const activeFilterSummary = useMemo(
     () => describePupilHistoryFilter(activeHistoryFilterState),
@@ -356,7 +373,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             Schülerprofil konnte nicht geladen werden
           </h2>
           <p className="text-sm text-on-surface-variant">
-            {error || 'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.'}
+            {error ||
+              'Das Schülerprofil konnte nicht geladen werden. Bitte versuchen Sie es erneut.'}
           </p>
         </div>
         <div className="flex items-center justify-center gap-2 pt-1">
@@ -384,17 +402,17 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
 
   return (
     <>
-    <Dialog
-      onClose={onClose}
-      labelledBy="pupil-profile-modal-title"
-      printIsolated={!showPrintModal}
-      backdropClassName={
-        showPrintModal
-          ? 'print:hidden'
-          : 'print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible'
-      }
-      panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:static print:inset-auto print:max-h-none print:h-auto print:w-full print:max-w-none print:rounded-none print:border-none print:shadow-none print:bg-white print:overflow-visible print:text-black print-paper-on-print"
-    >
+      <Dialog
+        onClose={onClose}
+        labelledBy="pupil-profile-modal-title"
+        printIsolated={!showPrintModal}
+        backdropClassName={
+          showPrintModal
+            ? 'print:hidden'
+            : 'print:static print:inset-auto print:block print:p-0 print:bg-white print:overflow-visible'
+        }
+        panelClassName="relative w-full max-w-3xl lg:max-w-4xl bg-surface-0 border border-hairline rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[88dvh] print:static print:inset-auto print:max-h-none print:h-auto print:w-full print:max-w-none print:rounded-none print:border-none print:shadow-none print:bg-white print:overflow-visible print:text-black print-paper-on-print"
+      >
         {/* Top Header Bar */}
         <div className="shrink-0 bg-surface-1 px-4 sm:px-6 py-3 border-b border-hairline flex flex-wrap items-center justify-between gap-3 print:border-b-2 print:border-black">
           <div className="flex items-center gap-3">
@@ -403,7 +421,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 id="pupil-profile-modal-title" className="text-xl font-bold text-on-surface print:text-black">
+                <h2
+                  id="pupil-profile-modal-title"
+                  className="text-xl font-bold text-on-surface print:text-black"
+                >
                   {pupil.fullName}
                 </h2>
                 <span className="px-2 py-0.5 rounded-md bg-surface-2 text-on-surface-variant text-sm font-semibold">
@@ -426,10 +447,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                 grade === 'Sehr gut'
                   ? 'bg-emerald-500/20 text-positive border border-emerald-400/40 ring-1 ring-emerald-400/30'
                   : grade === 'Gut'
-                  ? 'bg-sky-500/20 text-info border border-sky-400/40'
-                  : grade === 'Zufriedenstellend'
-                  ? 'bg-amber-500/20 text-caution border border-amber-400/40'
-                  : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
+                    ? 'bg-sky-500/20 text-info border border-sky-400/40'
+                    : grade === 'Zufriedenstellend'
+                      ? 'bg-amber-500/20 text-caution border border-amber-400/40'
+                      : 'bg-rose-500/20 text-critical border border-rose-400/40 ring-1 ring-rose-400/30'
               }`}
             >
               <Crown className="w-4 h-4" />
@@ -509,9 +530,11 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             <div className="flex items-center gap-2 min-w-0">
               <Info className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>
-                <strong>Aktive Historienfilter ({activeFilterSummary}):</strong> CSV-Export und Druck-Dossier enthalten{' '}
+                <strong>Aktive Historienfilter ({activeFilterSummary}):</strong> CSV-Export und
+                Druck-Dossier enthalten{' '}
                 <strong className="tabular">
-                  {filteredCards.length + filteredTimeouts.length} von {cards.length + timeouts.length}
+                  {filteredCards.length + filteredTimeouts.length} von{' '}
+                  {cards.length + timeouts.length}
                 </strong>{' '}
                 Historieneinträgen.
               </span>
@@ -554,8 +577,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       selectedStage.type === 'green'
                         ? 'bg-tint-positive border-emerald-500/35 text-on-surface'
                         : selectedStage.type === 'neutral'
-                        ? 'bg-surface-1 border-hairline text-on-surface'
-                        : 'bg-tint-critical border-rose-500/35 text-on-surface'
+                          ? 'bg-surface-1 border-hairline text-on-surface'
+                          : 'bg-tint-critical border-rose-500/35 text-on-surface'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-hairline">
@@ -565,13 +588,17 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             selectedStage.type === 'green'
                               ? 'bg-emerald-500/20 text-positive border border-emerald-400/40'
                               : selectedStage.type === 'neutral'
-                              ? 'bg-surface-2 text-on-surface-variant border border-hairline-strong'
-                              : 'bg-rose-500/20 text-critical border border-rose-400/40'
+                                ? 'bg-surface-2 text-on-surface-variant border border-hairline-strong'
+                                : 'bg-rose-500/20 text-critical border border-rose-400/40'
                           }`}
                         >
-                          {selectedStage.level > 0 ? `+${selectedStage.level}` : selectedStage.level}
+                          {selectedStage.level > 0
+                            ? `+${selectedStage.level}`
+                            : selectedStage.level}
                         </span>
-                        <h3 className="font-bold text-base text-on-surface">{selectedStage.title}</h3>
+                        <h3 className="font-bold text-base text-on-surface">
+                          {selectedStage.title}
+                        </h3>
                       </div>
                     </div>
 
@@ -637,7 +664,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   </div>
                 ) : (
                   <div className="p-6 rounded-2xl bg-surface-1/40 border border-hairline text-center text-on-surface-muted text-sm">
-                    Klicken Sie auf eine Stufe in der Pyramide, um Details und Dokumentationsoptionen anzuzeigen.
+                    Klicken Sie auf eine Stufe in der Pyramide, um Details und
+                    Dokumentationsoptionen anzuzeigen.
                   </div>
                 )}
 
@@ -648,7 +676,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                     <span>Österreichisches Schulmodell</span>
                   </div>
                   <p className="text-2xs text-on-surface-muted leading-relaxed">
-                    Dieses Stufenmodell verbindet positives Verstärken (Lob, Goodies, Urkunden) mit gestufter Disziplinierung (Zurechtweisung, Mitteilungsheft, Schulleitung, Bildungsdirektion Tirol gem. § 49 SchUG).
+                    Dieses Stufenmodell verbindet positives Verstärken (Lob, Goodies, Urkunden) mit
+                    gestufter Disziplinierung (Zurechtweisung, Mitteilungsheft, Schulleitung,
+                    Bildungsdirektion Tirol gem. § 49 SchUG).
                   </p>
                 </div>
               </div>
@@ -664,7 +694,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                     Dokumentierte Verhaltensmaßnahmen
                   </h3>
                   <p className="text-sm text-on-surface-muted">
-                    Protokoll über getätigte Interventionen, Elterngespräche, Mitteilungshefteinträge und Auszeichnungen.
+                    Protokoll über getätigte Interventionen, Elterngespräche,
+                    Mitteilungshefteinträge und Auszeichnungen.
                   </p>
                 </div>
               </div>
@@ -672,9 +703,12 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               {actions.length === 0 ? (
                 <div className="py-12 text-center text-on-surface-muted bg-surface-1/40 rounded-2xl border border-hairline/80">
                   <FileText className="w-10 h-10 text-on-surface-muted mx-auto mb-2" />
-                  <p className="font-semibold text-on-surface-muted">Noch keine Maßnahmen dokumentiert</p>
+                  <p className="font-semibold text-on-surface-muted">
+                    Noch keine Maßnahmen dokumentiert
+                  </p>
                   <p className="text-sm text-on-surface-muted mt-0.5">
-                    Wählen Sie in der Stufenpyramide eine Stufe aus, um eine Maßnahme zu protokollieren.
+                    Wählen Sie in der Stufenpyramide eine Stufe aus, um eine Maßnahme zu
+                    protokollieren.
                   </p>
                 </div>
               ) : (
@@ -686,8 +720,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         act.stage_level > 0
                           ? 'bg-tint-positive border-emerald-500/30'
                           : act.stage_level === 0
-                          ? 'bg-surface-1 border-hairline'
-                          : 'bg-tint-critical border-rose-500/30'
+                            ? 'bg-surface-1 border-hairline'
+                            : 'bg-tint-critical border-rose-500/30'
                       }`}
                     >
                       <div className="space-y-1">
@@ -697,8 +731,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                               act.stage_level > 0
                                 ? 'bg-emerald-500/20 text-positive border border-emerald-400/30'
                                 : act.stage_level === 0
-                                ? 'bg-surface-2 text-on-surface-variant'
-                                : 'bg-rose-500/20 text-critical border border-rose-400/30'
+                                  ? 'bg-surface-2 text-on-surface-variant'
+                                  : 'bg-rose-500/20 text-critical border border-rose-400/30'
                             }`}
                           >
                             Stufe {act.stage_level > 0 ? `+${act.stage_level}` : act.stage_level}
@@ -718,7 +752,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         <div className="flex items-center gap-3 text-2xs text-on-surface-muted pt-1">
                           <span>
                             Erfasst von:{' '}
-                            <strong className="text-caution">{act.teacher_short || 'Lehrkraft'}</strong>
+                            <strong className="text-caution">
+                              {act.teacher_short || 'Lehrkraft'}
+                            </strong>
                           </span>
                           <span>·</span>
                           <span>
@@ -770,12 +806,18 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       : 'Keine Time-Outs oder Cool-Downs für diesen Schüler verzeichnet',
                 })}.`}
               </LiveRegion>
+              {/* biome-ignore lint/a11y/useAriaPropsSupportedByRole: Filter toolbar container carries an accessible name for tests and assistive context. */}
               <div
                 aria-label="Historie filtern"
                 className="rounded-2xl bg-surface-1 border border-hairline p-3.5 space-y-3 print:hidden"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Eintragstyp filtern">
+                  {/* biome-ignore lint/a11y/useSemanticElements: Filter chip button group uses role="group" on a flex div rather than fieldset. */}
+                  <div
+                    className="flex flex-wrap items-center gap-1.5"
+                    role="group"
+                    aria-label="Eintragstyp filtern"
+                  >
                     <button
                       ref={allHistoryTypeBtnRef}
                       type="button"
@@ -914,10 +956,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           c.card_type === 'green'
                             ? 'bg-tint-positive border-emerald-500/30 text-on-surface'
                             : c.card_type === 'yellow'
-                            ? 'bg-tint-caution border-amber-500/30 text-on-surface'
-                            : c.card_type === 'cooldown'
-                            ? 'bg-tint-info border-sky-500/40 text-on-surface'
-                            : 'bg-tint-critical border-rose-500/40 text-on-surface'
+                              ? 'bg-tint-caution border-amber-500/30 text-on-surface'
+                              : c.card_type === 'cooldown'
+                                ? 'bg-tint-info border-sky-500/40 text-on-surface'
+                                : 'bg-tint-critical border-rose-500/40 text-on-surface'
                         }`}
                       >
                         <div>
@@ -928,19 +970,19 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                                   c.card_type === 'green'
                                     ? 'bg-emerald-400'
                                     : c.card_type === 'yellow'
-                                    ? 'bg-amber-400'
-                                    : c.card_type === 'cooldown'
-                                    ? 'bg-sky-400'
-                                    : 'bg-rose-400'
+                                      ? 'bg-amber-400'
+                                      : c.card_type === 'cooldown'
+                                        ? 'bg-sky-400'
+                                        : 'bg-rose-400'
                                 }`}
                               />
                               {c.card_type === 'green'
                                 ? 'Grüne Karte (Lob)'
                                 : c.card_type === 'yellow'
-                                ? 'Gelbe Karte (Verwarnung)'
-                                : c.card_type === 'cooldown'
-                                ? 'Cool-Down (kein Rangverlust)'
-                                : 'Rote Karte (Rangverlust)'}
+                                  ? 'Gelbe Karte (Verwarnung)'
+                                  : c.card_type === 'cooldown'
+                                    ? 'Cool-Down (kein Rangverlust)'
+                                    : 'Rote Karte (Rangverlust)'}
                             </span>
                             <span className="text-2xs text-on-surface-muted font-normal">
                               von {c.teacher_short || 'SL'}
@@ -980,7 +1022,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                             year: 'numeric',
                             hour: '2-digit',
                             minute: '2-digit',
-                          })} Uhr
+                          })}{' '}
+                          Uhr
                         </div>
                       </div>
                     ))}
@@ -1014,7 +1057,9 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       >
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}>
+                            <span
+                              className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}
+                            >
                               {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
                             </span>
                             {ti.tag_label && (
@@ -1048,27 +1093,31 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                           </p>
                         </div>
 
-                        {ti.status === 'resolved' && (ti.resolution_note || ti.resolved_by_short) && (
-                          <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
-                            <strong className="text-positive text-2xs uppercase tracking-wider">
-                              Rückmeldung{ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
-                            </strong>
-                            {ti.resolution_note && (
-                              <p className="text-on-surface mt-0.5 selectable">
-                                {ti.resolution_note}
-                              </p>
-                            )}
-                          </div>
-                        )}
+                        {ti.status === 'resolved' &&
+                          (ti.resolution_note || ti.resolved_by_short) && (
+                            <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
+                              <strong className="text-positive text-2xs uppercase tracking-wider">
+                                Rückmeldung
+                                {ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
+                              </strong>
+                              {ti.resolution_note && (
+                                <p className="text-on-surface mt-0.5 selectable">
+                                  {ti.resolution_note}
+                                </p>
+                              )}
+                            </div>
+                          )}
 
                         <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
                           <span>
-                            Geschickt von: <strong className="text-caution">{ti.sent_by_short}</strong>
+                            Geschickt von:{' '}
+                            <strong className="text-caution">{ti.sent_by_short}</strong>
                           </span>
                           <span
                             className={ti.status === 'resolved' ? 'text-positive' : 'text-caution'}
                           >
-                            Status: {ti.status === 'resolved' ? 'Erledigt & zurück in Klasse' : 'Aktiv'}
+                            Status:{' '}
+                            {ti.status === 'resolved' ? 'Erledigt & zurück in Klasse' : 'Aktiv'}
                           </span>
                         </div>
                       </div>
@@ -1079,17 +1128,17 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             </TabPanel>
           )}
         </div>
-    </Dialog>
-    {showPrintModal && (
-      <PupilDossierPrintModal
-        profile={profile}
-        filteredCards={filteredCards}
-        filteredTimeouts={filteredTimeouts}
-        filter={activeHistoryFilterState}
-        onExportCsv={handleExportCsv}
-        onClose={() => setShowPrintModal(false)}
-      />
-    )}
+      </Dialog>
+      {showPrintModal && (
+        <PupilDossierPrintModal
+          profile={profile}
+          filteredCards={filteredCards}
+          filteredTimeouts={filteredTimeouts}
+          filter={activeHistoryFilterState}
+          onExportCsv={handleExportCsv}
+          onClose={() => setShowPrintModal(false)}
+        />
+      )}
     </>
   );
 };

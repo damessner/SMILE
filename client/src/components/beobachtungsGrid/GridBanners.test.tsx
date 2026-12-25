@@ -4,11 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConflictBanner, SubmitToastBanner } from './GridBanners';
 import { Dialog } from '../ui/Dialog';
 
-function DialogAndBannerHarness({
-  onDismissBanner,
-}: {
-  onDismissBanner: () => void;
-}) {
+function DialogAndBannerHarness({ onDismissBanner }: { onDismissBanner: () => void }) {
   const [dialogOpen, setDialogOpen] = useState(true);
   return (
     <div>

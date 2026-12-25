@@ -44,7 +44,10 @@ describe('seed wiring', () => {
 });
 
 describe('migration 0002', () => {
-  const sql = readFileSync(new URL('../../drizzle/0002_admin_actor_teacher.sql', import.meta.url), 'utf8');
+  const sql = readFileSync(
+    new URL('../../drizzle/0002_admin_actor_teacher.sql', import.meta.url),
+    'utf8',
+  );
 
   it('refuses to run if the reserved id range is taken', () => {
     expect(sql).toMatch(/RAISE EXCEPTION/);
