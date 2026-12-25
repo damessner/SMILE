@@ -267,6 +267,7 @@ fun MainScreen(api: ApiClient, user: User) {
                 }
                 Lifecycle.Event.ON_STOP -> {
                     liveSync.stop()
+                    api.outbox.checkpointIfNeeded()
                 }
                 else -> Unit
             }

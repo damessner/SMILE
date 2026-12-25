@@ -160,6 +160,10 @@ struct MainTabView: View {
                 }
             } else {
                 liveSync.stop()
+                api.outbox.checkpointIfNeeded()
+                Task {
+                    await api.outbox.awaitPendingPersistence()
+                }
             }
         }
         .onDisappear {
