@@ -2444,7 +2444,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               triggerClassName="rounded-md px-1 py-0.5 text-2xs text-on-surface-variant hover:text-on-surface"
                               trigger={p.lastAction.stageTitle}
                             >
-                              {`${p.lastAction.stageTitle} (${p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
+                              {`${p.lastAction.stageTitle} (${ACTION_STATUS_META[p.lastAction.status]?.label ?? p.lastAction.status}) — ${new Date(p.lastAction.date).toLocaleDateString('de-AT')}${p.lastAction.notes ? `: ${p.lastAction.notes}` : ''}`}
                             </InfoPopover>
                           ) : (
                             <span className="text-on-surface-muted text-2xs">—</span>

@@ -22,6 +22,7 @@ import {
   Moon,
 } from 'lucide-react';
 import type { SchoolClass, User } from '../../types';
+import { ROLE_LABEL } from '../../lib/roleLabels';
 import { SCHOOL_NAME } from '../../lib/school';
 import { ThemeToggle, useTheme } from '../../components/ThemeToggle';
 import { useMenuA11y } from '../../components/ui/useMenuA11y';
@@ -389,7 +390,7 @@ export function AppHeader({
                 </p>
                 <p className="text-2xs text-on-surface-variant truncate">
                   {currentUser.teacher?.shortName ? `${currentUser.teacher.shortName} · ` : ''}
-                  {isHeadmaster ? 'Schulleitung' : currentUser.role}
+                  {isHeadmaster ? 'Schulleitung' : (ROLE_LABEL[currentUser.role] ?? currentUser.role)}
                 </p>
               </div>
 

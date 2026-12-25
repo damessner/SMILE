@@ -1426,8 +1426,8 @@ export const authRoutes: FastifyPluginAsync = async (fastify) => {
       if (!normalised) return badRequest(reply, 'Benutzername ist erforderlich.');
       if (!requester.teacherId) {
         return reply.status(503).send({
-          error: 'SYSTEM_ACTOR_NOT_CONFIGURED',
-          message: 'Diese Aktion erfordert ein mit einer Lehrkraft verknüpftes Konto.',
+          error: 'Diese Aktion erfordert ein mit einer Lehrkraft verknüpftes Konto.',
+          code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
         });
       }
 

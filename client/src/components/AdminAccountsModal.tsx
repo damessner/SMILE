@@ -9,6 +9,7 @@ import {
   type AdminUserAccount,
 } from '../services/api';
 import type { User } from '../types';
+import { ROLE_LABEL } from '../lib/roleLabels';
 import { useConfirm } from './ConfirmDialog';
 import { useToast } from './Toast';
 import { Button } from './ui/Button';
@@ -22,13 +23,6 @@ interface Props {
 }
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-const ROLE_LABEL: Record<AdminUserAccount['role'], string> = {
-  admin: 'Administration',
-  head_teacher: 'Klassenvorstand',
-  teacher: 'Lehrkraft',
-  pupil: 'Schüler/in',
-};
 
 /**
  * Administrator-only credential handover.

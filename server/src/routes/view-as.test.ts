@@ -215,6 +215,22 @@ describe('POST /api/auth/view-as', () => {
     });
     expect(res.statusCode).toBe(404);
   });
+
+  it('returns 503 with German error text and SYSTEM_ACTOR_NOT_CONFIGURED code when requester.teacherId is missing', async () => {
+    currentUser = { ...MED, teacherId: undefined };
+    state.users = [TARGET_ROW];
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/auth/view-as',
+      payload: { username: 'lom' },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.json()).toEqual({
+      error: 'Diese Aktion erfordert ein mit einer Lehrkraft verknüpftes Konto.',
+      code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
+    });
+    expect(signed.payload).toBeNull();
+  });
 });
 
 describe('POST /api/auth/view-as/stop', () => {
