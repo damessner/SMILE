@@ -145,6 +145,66 @@ class EscalationsViewModelTest {
     }
 
     @Test
+    fun initialLoadFailureShowsErrorLoadStateAcrossAllTabsAndRecoversOnRetry() = runBlocking {
+        val api = FakeEscalationsApi().apply {
+            nextLoadError = ApiException.NetworkError("SMILE-Server nicht erreichbar.")
+        }
+        val vm = EscalationsViewModel(api)
+
+        val count = vm.loadData()
+
+        assertNull(count)
+        assertFalse(vm.uiState.value.hasLoaded)
+        for (tab in EscalationTab.entries) {
+            vm.selectTab(tab)
+            val loadState = vm.uiState.value.currentLoadState
+            assertTrue(
+                "Expected LoadState.Error on tab $tab after failed initial load, got $loadState",
+                loadState is LoadState.Error,
+            )
+            assertEquals("SMILE-Server nicht erreichbar.", (loadState as LoadState.Error).message)
+            assertFalse(loadState.isForbidden)
+        }
+
+        // Retry succeeds and transitions to Loaded on Open tab
+        vm.selectTab(EscalationTab.Open)
+        val retryCount = vm.loadData()
+        assertEquals(2, retryCount)
+        assertTrue(vm.uiState.value.hasLoaded)
+        assertTrue(vm.uiState.value.currentLoadState is LoadState.Loaded)
+    }
+
+    @Test
+    fun subsequentRefreshFailurePreservesCachedItemsAndDrafts() = runBlocking {
+        val api = FakeEscalationsApi()
+        val vm = EscalationsViewModel(api)
+        vm.loadData()
+
+        val openItem = vm.uiState.value.openItems.first()
+        vm.updateDraft(openItem) {
+            it.copy(
+                contactChannel = EscalationContactChannel.Phone,
+                notes = "Entwurf vor Refresh-Fehler",
+            )
+        }
+
+        api.nextLoadError = ApiException.NetworkError("Zeitüberschreitung beim Aktualisieren.")
+        val count = vm.loadData()
+
+        assertNull(count)
+        val state = vm.uiState.value
+        assertTrue(state.hasLoaded)
+        assertEquals("Zeitüberschreitung beim Aktualisieren.", state.errorMessage)
+        assertTrue(state.currentLoadState is LoadState.Loaded)
+        assertEquals(1, state.openItems.size)
+        assertEquals(1, state.inProgressItems.size)
+        assertEquals(1, state.handledEscalations.size)
+        val preservedDraft = state.draftFor(openItem)
+        assertEquals(EscalationContactChannel.Phone, preservedDraft.contactChannel)
+        assertEquals("Entwurf vor Refresh-Fehler", preservedDraft.notes)
+    }
+
+    @Test
     fun http403SetsForbiddenFlagAndGermanErrorMessage() = runBlocking {
         val api = FakeEscalationsApi().apply {
             nextLoadError = ApiException.ServerError(
@@ -161,6 +221,12 @@ class EscalationsViewModelTest {
         assertTrue(vm.uiState.value.isForbidden)
         assertNotNull(vm.uiState.value.errorMessage)
         assertTrue(vm.uiState.value.errorMessage!!.contains("Schulleitung"))
+        for (tab in EscalationTab.entries) {
+            vm.selectTab(tab)
+            val loadState = vm.uiState.value.currentLoadState
+            assertTrue(loadState is LoadState.Error)
+            assertTrue((loadState as LoadState.Error).isForbidden)
+        }
     }
 
     @Test

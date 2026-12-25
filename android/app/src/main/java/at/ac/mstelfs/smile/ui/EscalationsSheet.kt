@@ -227,179 +227,163 @@ fun EscalationsSheetContent(
             }
         }
 
-        // Error banner (preserves drafts and offers retry)
-        uiState.errorMessage?.let { error ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(SheetErrorContainer.copy(alpha = 0.85f))
-                    .border(1.dp, Color(0xFFFF5451).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Icon(
-                    Icons.Default.Warning,
-                    contentDescription = null,
-                    tint = SheetOnErrorContainer,
-                    modifier = Modifier.size(18.dp),
-                )
-                Text(
-                    text = error,
-                    color = SheetOnErrorContainer,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    onClick = {
+        val loadState = uiState.currentLoadState
+
+        // Inline error banner (shown above cached items when a refresh or mutation fails)
+        val inlineError = uiState.errorMessage
+        if (inlineError != null && loadState !is LoadState.Error) {
+            SmileInlineErrorBanner(
+                message = inlineError,
+                onRetry = {
+                    scope.launch {
+                        val count = viewModel.loadData()
+                        if (count != null) onPendingCountChanged(count)
+                    }
+                },
+                retryLabel = "Erneut versuchen",
+                retryEnabled = !uiState.isLoading,
+                containerColor = SheetErrorContainer.copy(alpha = 0.85f),
+                borderColor = Color(0xFFFF5451).copy(alpha = 0.5f),
+                contentColor = SheetOnErrorContainer,
+                actionColor = Color.White,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+        }
+
+        // Content List
+        when (loadState) {
+            is LoadState.Loading -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator(color = SheetPrimary)
+                        Text("Lade Time-Out-Eskalationen…", color = SheetMutedText, fontSize = 13.sp)
+                    }
+                }
+            }
+            is LoadState.Error -> {
+                SmileErrorStateView(
+                    title = if (loadState.isForbidden) {
+                        "Zugriff verweigert"
+                    } else {
+                        "Mahnungen konnten nicht geladen werden"
+                    },
+                    message = loadState.message,
+                    onRetry = {
                         scope.launch {
                             val count = viewModel.loadData()
                             if (count != null) onPendingCountChanged(count)
                         }
                     },
-                    enabled = !uiState.isLoading,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    retryLabel = "Erneut versuchen",
+                    retryEnabled = !uiState.isLoading,
+                    iconTint = SheetOnErrorContainer,
+                    titleColor = SheetOnSurface,
+                    messageColor = SheetMutedText,
+                    buttonContainerColor = SheetPrimary,
+                    buttonContentColor = SheetOnPrimary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+            is LoadState.Empty -> {
+                SmileEmptyStateView(
+                    icon = Icons.Default.CheckCircle,
+                    title = when (uiState.activeTab) {
+                        EscalationTab.Open -> "Keine offenen Time-Out-Eskalationen"
+                        EscalationTab.InProgress -> "Keine Eskalationen in Bearbeitung"
+                        EscalationTab.Completed -> "Noch keine erledigten Vereinbarungen"
+                    },
+                    description = when (uiState.activeTab) {
+                        EscalationTab.Open -> "Alle Schüler*innen mit mindestens 3 Time-Outs wurden bereits bearbeitet."
+                        EscalationTab.InProgress -> "Speichern Sie einen Elternkontakt oder Nachholtermin unter „Offen“."
+                        EscalationTab.Completed -> "Abgeschlossene Elternvereinbarungen erscheinen hier."
+                    },
+                    iconTint = SheetEmerald,
+                    titleColor = SheetOnSurface,
+                    descriptionColor = SheetMutedText,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                )
+            }
+            is LoadState.Loaded -> {
+                val activeItems = loadState.data
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
-                    Text(
-                        text = "Erneut versuchen",
-                        color = Color.White,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                }
-            }
-        }
-
-        // Content List
-        val activeItems = when (uiState.activeTab) {
-            EscalationTab.Open -> uiState.openItems
-            EscalationTab.InProgress -> uiState.inProgressItems
-            EscalationTab.Completed -> uiState.handledEscalations
-        }
-
-        if (uiState.isLoading && !uiState.hasLoaded) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    CircularProgressIndicator(color = SheetPrimary)
-                    Text("Lade Time-Out-Eskalationen…", color = SheetMutedText, fontSize = 13.sp)
-                }
-            }
-        } else if (activeItems.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Icon(
-                        Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = SheetEmerald,
-                        modifier = Modifier.size(40.dp),
-                    )
-                    Text(
-                        text = when (uiState.activeTab) {
-                            EscalationTab.Open -> "Keine offenen Time-Out-Eskalationen"
-                            EscalationTab.InProgress -> "Keine Eskalationen in Bearbeitung"
-                            EscalationTab.Completed -> "Noch keine erledigten Vereinbarungen"
-                        },
-                        color = SheetOnSurface,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = when (uiState.activeTab) {
-                            EscalationTab.Open -> "Alle Schüler*innen mit mindestens 3 Time-Outs wurden bereits bearbeitet."
-                            EscalationTab.InProgress -> "Speichern Sie einen Elternkontakt oder Nachholtermin unter „Offen“."
-                            EscalationTab.Completed -> "Abgeschlossene Elternvereinbarungen erscheinen hier."
-                        },
-                        color = SheetMutedText,
-                        fontSize = 13.sp,
-                    )
-                }
-            }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                items(activeItems, key = { it.stableKey }) { item ->
-                    if (uiState.activeTab == EscalationTab.Completed) {
-                        CompletedEscalationCard(
-                            item = item,
-                            draft = uiState.draftFor(item),
-                            isEditing = uiState.editingCompletedKey == item.stableKey,
-                            isReopening = uiState.reopeningCompletedKey == item.stableKey,
-                            isSubmitting = uiState.submittingKey == item.stableKey,
-                            isReadOnly = isReadOnly,
-                            onToggleEdit = { viewModel.toggleEditingCompleted(item) },
-                            onToggleReopen = { viewModel.toggleReopeningCompleted(item) },
-                            onCancel = { viewModel.cancelCompletedEditors() },
-                            onUpdateDraft = { transform -> viewModel.updateDraft(item, transform) },
-                            onOpenDatePicker = { pickerTargetItem = item },
-                            onSaveCompletedEdit = {
-                                scope.launch {
-                                    val ok = viewModel.saveProgress(item, preserveCompleted = true)
-                                    if (ok) {
-                                        Haptics.run { view.notify(true) }
-                                        onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                    items(activeItems, key = { it.stableKey }) { item ->
+                        if (uiState.activeTab == EscalationTab.Completed) {
+                            CompletedEscalationCard(
+                                item = item,
+                                draft = uiState.draftFor(item),
+                                isEditing = uiState.editingCompletedKey == item.stableKey,
+                                isReopening = uiState.reopeningCompletedKey == item.stableKey,
+                                isSubmitting = uiState.submittingKey == item.stableKey,
+                                isReadOnly = isReadOnly,
+                                onToggleEdit = { viewModel.toggleEditingCompleted(item) },
+                                onToggleReopen = { viewModel.toggleReopeningCompleted(item) },
+                                onCancel = { viewModel.cancelCompletedEditors() },
+                                onUpdateDraft = { transform -> viewModel.updateDraft(item, transform) },
+                                onOpenDatePicker = { pickerTargetItem = item },
+                                onSaveCompletedEdit = {
+                                    scope.launch {
+                                        val ok = viewModel.saveProgress(item, preserveCompleted = true)
+                                        if (ok) {
+                                            Haptics.run { view.notify(true) }
+                                            onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                        }
                                     }
-                                }
-                            },
-                            onConfirmReopen = {
-                                scope.launch {
-                                    val ok = viewModel.reopenEscalation(item)
-                                    if (ok) {
-                                        Haptics.run { view.notify(true) }
-                                        onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                },
+                                onConfirmReopen = {
+                                    scope.launch {
+                                        val ok = viewModel.reopenEscalation(item)
+                                        if (ok) {
+                                            Haptics.run { view.notify(true) }
+                                            onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                        }
                                     }
-                                }
-                            },
-                        )
-                    } else {
-                        ActiveEscalationCard(
-                            item = item,
-                            draft = uiState.draftFor(item),
-                            isExpanded = item.stableKey in uiState.expandedKeys,
-                            isSubmitting = uiState.submittingKey == item.stableKey,
-                            isReadOnly = isReadOnly,
-                            onToggleExpanded = { viewModel.toggleExpanded(item) },
-                            onUpdateDraft = { transform -> viewModel.updateDraft(item, transform) },
-                            onOpenDatePicker = { pickerTargetItem = item },
-                            onSave = {
-                                scope.launch {
-                                    val ok = viewModel.saveProgress(item, forceCompleted = false)
-                                    if (ok) {
-                                        Haptics.run { view.notify(true) }
-                                        onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                },
+                            )
+                        } else {
+                            ActiveEscalationCard(
+                                item = item,
+                                draft = uiState.draftFor(item),
+                                isExpanded = item.stableKey in uiState.expandedKeys,
+                                isSubmitting = uiState.submittingKey == item.stableKey,
+                                isReadOnly = isReadOnly,
+                                onToggleExpanded = { viewModel.toggleExpanded(item) },
+                                onUpdateDraft = { transform -> viewModel.updateDraft(item, transform) },
+                                onOpenDatePicker = { pickerTargetItem = item },
+                                onSave = {
+                                    scope.launch {
+                                        val ok = viewModel.saveProgress(item, forceCompleted = false)
+                                        if (ok) {
+                                            Haptics.run { view.notify(true) }
+                                            onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                        }
                                     }
-                                }
-                            },
-                            onComplete = {
-                                scope.launch {
-                                    val ok = viewModel.saveProgress(item, forceCompleted = true)
-                                    if (ok) {
-                                        Haptics.run { view.notify(true) }
-                                        onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                },
+                                onComplete = {
+                                    scope.launch {
+                                        val ok = viewModel.saveProgress(item, forceCompleted = true)
+                                        if (ok) {
+                                            Haptics.run { view.notify(true) }
+                                            onPendingCountChanged(viewModel.uiState.value.totalPendingCount)
+                                        }
                                     }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
                 }
             }

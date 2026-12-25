@@ -1,6 +1,6 @@
 import SwiftUI
 
-private enum HistoryDatePreset: String, CaseIterable, Identifiable {
+enum HistoryDatePreset: String, CaseIterable, Identifiable {
     case hours48 = "48h"
     case days7 = "7d"
     case days30 = "30d"
@@ -20,68 +20,322 @@ private enum HistoryDatePreset: String, CaseIterable, Identifiable {
     }
 }
 
-struct LernwerkstattView: View {
-    @EnvironmentObject var api: APIClient
-    var isReadOnly: Bool = false
-    var refreshTick: Int = 0
-    var onActiveCountChanged: (Int) -> Void
+@MainActor
+protocol LernwerkstattAPI: AnyObject {
+    func getActiveTimeouts() async throws -> [TimeoutIncident]
+    func getTimeoutHistory(
+        q: String?,
+        from: String?,
+        to: String?,
+        limit: Int,
+        offset: Int,
+        includeMeta: Bool
+    ) async throws -> TimeoutHistoryPage
+}
 
-    private static let historyPageSize = 50
-    @State private var lastHandledRefreshTick = 0
+extension APIClient: LernwerkstattAPI {}
 
-    @State private var activeItems: [TimeoutIncident] = []
-    @State private var historyItems: [TimeoutIncident] = []
-    @State private var historyTotal = 0
-    @State private var historyHasMore = false
-    @State private var isLoadingHistory = false
-    @State private var isLoadingMoreHistory = false
-    @State private var historySearchQuery = ""
-    @State private var historyDatePreset: HistoryDatePreset = .hours48
-    @State private var customFromDate = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
-    @State private var customToDate = Date()
-    @State private var showHistory = false
-    @State private var isLoading = false
-    @State private var errorMessage: String?
+@MainActor
+final class LernwerkstattStore: ObservableObject {
+    static let historyPageSize = 50
 
-    @State private var resolvingItem: TimeoutIncident?
-    @State private var noShowItem: TimeoutIncident?
-    @State private var resolutionNote = ""
-    @State private var resolveError: String?
+    @Published var activeItems: [TimeoutIncident] = []
+    @Published var historyItems: [TimeoutIncident] = []
+    @Published var historyTotal = 0
+    @Published var historyHasMore = false
+    @Published var isLoadingHistory = false
+    @Published var isLoadingMoreHistory = false
+    @Published var historySearchQuery = ""
+    @Published var historyDatePreset: HistoryDatePreset = .hours48
+    @Published var customFromDate = Calendar.current.date(byAdding: .day, value: -30, to: Date()) ?? Date()
+    @Published var customToDate = Date()
+    @Published var showHistory = false
+    @Published var isLoading = false
+    @Published var errorMessage: String?
+    @Published var historyErrorMessage: String?
+    @Published var hasLoadedActive = false
+    @Published var hasLoadedHistory = false
 
-    private var historyDateError: String? {
+    var historyDateError: String? {
         guard historyDatePreset == .custom else { return nil }
         let fromIso = formatIsoDate(customFromDate)
         let toIso = formatIsoDate(customToDate)
         return fromIso > toIso ? "Das Startdatum darf nicht nach dem Enddatum liegen." : nil
     }
 
-    private var inTransitItems: [TimeoutIncident] {
+    var inTransitItems: [TimeoutIncident] {
         activeItems.filter { !$0.isArrived }
     }
 
-    private var inRoomItems: [TimeoutIncident] {
+    var inRoomItems: [TimeoutIncident] {
         activeItems.filter { $0.isArrived }
     }
+
+    var sortedActiveItems: [TimeoutIncident] {
+        inTransitItems + inRoomItems
+    }
+
+    var activeLoadState: LoadState<[TimeoutIncident]> {
+        resolveCollectionLoadState(
+            items: sortedActiveItems,
+            isLoading: isLoading,
+            hasLoaded: hasLoadedActive,
+            errorMessage: errorMessage
+        )
+    }
+
+    var historyLoadState: LoadState<[TimeoutIncident]> {
+        resolveCollectionLoadState(
+            items: historyItems,
+            isLoading: isLoading || isLoadingHistory,
+            hasLoaded: hasLoadedHistory,
+            errorMessage: historyErrorMessage
+        )
+    }
+
+    var hasActiveHistoryFilters: Bool {
+        !historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            historyDatePreset != .hours48
+    }
+
+    var activeHistoryFilterSummary: String {
+        var parts: [String] = []
+        let trimmedQuery = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedQuery.isEmpty {
+            parts.append("Suche: „\(trimmedQuery)“")
+        }
+        if historyDatePreset != .hours48 {
+            if historyDatePreset == .custom {
+                parts.append("Zeitraum: \(formatIsoDate(customFromDate)) – \(formatIsoDate(customToDate))")
+            } else {
+                parts.append("Zeitraum: \(historyDatePreset.label)")
+            }
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    func resolvedHistoryDateBounds(now: Date = Date()) -> (from: String?, to: String?) {
+        switch historyDatePreset {
+        case .hours48:
+            return (nil, nil)
+        case .days7:
+            let fromDate = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
+            return (formatIsoDate(fromDate), nil)
+        case .days30:
+            let fromDate = Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
+            return (formatIsoDate(fromDate), nil)
+        case .schoolYear:
+            let cal = Calendar.current
+            let year = cal.component(.year, from: now)
+            let month = cal.component(.month, from: now)
+            let startYear = month >= 9 ? year : year - 1
+            return ("\(startYear)-09-01", nil)
+        case .custom:
+            return (formatIsoDate(customFromDate), formatIsoDate(customToDate))
+        }
+    }
+
+    @discardableResult
+    func loadData(api: LernwerkstattAPI) async -> Int? {
+        isLoading = true
+        errorMessage = nil
+        historyErrorMessage = nil
+        defer { isLoading = false }
+
+        let bounds = resolvedHistoryDateBounds()
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let hasDateError = historyDateError != nil
+
+        async let activeOutcome = fetchActiveResult(api: api)
+        async let historyOutcome = fetchHistoryResult(
+            api: api,
+            hasDateError: hasDateError,
+            query: query,
+            from: bounds.from,
+            to: bounds.to
+        )
+
+        let (activeResult, historyResult) = await (activeOutcome, historyOutcome)
+
+        var activeCount: Int?
+        switch activeResult {
+        case .success(let active):
+            activeItems = active
+            hasLoadedActive = true
+            errorMessage = nil
+            activeCount = active.count
+        case .failure(let error):
+            if !(error is CancellationError) {
+                errorMessage = error.localizedDescription
+            }
+        }
+
+        if let historyResult {
+            switch historyResult {
+            case .success(let page):
+                historyItems = page.items
+                historyTotal = page.total
+                historyHasMore = page.hasMore
+                hasLoadedHistory = true
+                historyErrorMessage = nil
+            case .failure(let error):
+                if !(error is CancellationError) {
+                    historyErrorMessage = error.localizedDescription
+                }
+            }
+        }
+
+        return activeCount
+    }
+
+    func reloadHistory(api: LernwerkstattAPI) async {
+        guard historyDateError == nil else { return }
+        isLoadingHistory = true
+        historyErrorMessage = nil
+        defer { isLoadingHistory = false }
+
+        let bounds = resolvedHistoryDateBounds()
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        do {
+            let page = try await api.getTimeoutHistory(
+                q: query.isEmpty ? nil : query,
+                from: bounds.from,
+                to: bounds.to,
+                limit: Self.historyPageSize,
+                offset: 0,
+                includeMeta: true
+            )
+            historyItems = page.items
+            historyTotal = page.total
+            historyHasMore = page.hasMore
+            hasLoadedHistory = true
+            historyErrorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            historyErrorMessage = error.localizedDescription
+        }
+    }
+
+    func loadMoreHistory(api: LernwerkstattAPI) async {
+        guard !isLoadingMoreHistory, historyHasMore, historyDateError == nil else { return }
+        isLoadingMoreHistory = true
+        historyErrorMessage = nil
+        defer { isLoadingMoreHistory = false }
+
+        let bounds = resolvedHistoryDateBounds()
+        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        do {
+            let page = try await api.getTimeoutHistory(
+                q: query.isEmpty ? nil : query,
+                from: bounds.from,
+                to: bounds.to,
+                limit: Self.historyPageSize,
+                offset: historyItems.count,
+                includeMeta: true
+            )
+            var seen = Set(historyItems.map(\.id))
+            var merged = historyItems
+            for item in page.items where seen.insert(item.id).inserted {
+                merged.append(item)
+            }
+            historyItems = merged
+            historyTotal = page.total
+            historyHasMore = page.hasMore
+            hasLoadedHistory = true
+            historyErrorMessage = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            historyErrorMessage = error.localizedDescription
+        }
+    }
+
+    func resetHistoryFilters(api: LernwerkstattAPI) async {
+        historySearchQuery = ""
+        historyDatePreset = .hours48
+        historyErrorMessage = nil
+        await reloadHistory(api: api)
+    }
+
+    private func fetchActiveResult(api: LernwerkstattAPI) async -> Result<[TimeoutIncident], Error> {
+        do {
+            return .success(try await api.getActiveTimeouts())
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    private func fetchHistoryResult(
+        api: LernwerkstattAPI,
+        hasDateError: Bool,
+        query: String,
+        from: String?,
+        to: String?
+    ) async -> Result<TimeoutHistoryPage, Error>? {
+        if hasDateError {
+            return nil
+        }
+        do {
+            let page = try await api.getTimeoutHistory(
+                q: query.isEmpty ? nil : query,
+                from: from,
+                to: to,
+                limit: Self.historyPageSize,
+                offset: 0,
+                includeMeta: true
+            )
+            return .success(page)
+        } catch {
+            return .failure(error)
+        }
+    }
+
+    func formatIsoDate(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
+    }
+}
+
+struct LernwerkstattView: View {
+    @EnvironmentObject var api: APIClient
+    var isReadOnly: Bool = false
+    var refreshTick: Int = 0
+    var onActiveCountChanged: (Int) -> Void
+
+    @StateObject private var store = LernwerkstattStore()
+    @State private var lastHandledRefreshTick = 0
+
+    @State private var resolvingItem: TimeoutIncident?
+    @State private var noShowItem: TimeoutIncident?
+    @State private var resolutionNote = ""
+    @State private var resolveError: String?
+    @State private var actionError: String?
 
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 10) {
-                Picker("Ansicht", selection: $showHistory) {
-                    Text("Aktiv (\(activeItems.count))").tag(false)
-                    Text("Verlauf (\(historyTotal > 0 ? historyTotal : historyItems.count))").tag(true)
+                Picker("Ansicht", selection: $store.showHistory) {
+                    Text("Aktiv (\(store.activeItems.count))").tag(false)
+                    Text("Verlauf (\(store.historyTotal > 0 ? store.historyTotal : store.historyItems.count))").tag(true)
                 }
                 .pickerStyle(.segmented)
 
-                if !showHistory {
+                if !store.showHistory {
                     HStack(spacing: 8) {
-                        Label("Unterwegs: \(inTransitItems.count)", systemImage: "figure.walk")
+                        Label("Unterwegs: \(store.inTransitItems.count)", systemImage: "figure.walk")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
                             .background(Color.orange.opacity(0.16), in: Capsule())
 
-                        Label("Im Raum: \(inRoomItems.count)", systemImage: "checkmark.circle.fill")
+                        Label("Im Raum: \(store.inRoomItems.count)", systemImage: "checkmark.circle.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.green)
                             .padding(.horizontal, 10)
@@ -95,15 +349,15 @@ struct LernwerkstattView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "magnifyingglass")
                                 .foregroundStyle(.secondary)
-                            TextField("Schüler*in suchen…", text: $historySearchQuery)
+                            TextField("Schüler*in suchen…", text: $store.historySearchQuery)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .onSubmit {
                                     Task { await reloadHistory() }
                                 }
-                            if !historySearchQuery.isEmpty {
+                            if !store.historySearchQuery.isEmpty {
                                 Button {
-                                    historySearchQuery = ""
+                                    store.historySearchQuery = ""
                                     Task { await reloadHistory() }
                                 } label: {
                                     Image(systemName: "xmark.circle.fill")
@@ -120,7 +374,7 @@ struct LernwerkstattView: View {
                             HStack(spacing: 6) {
                                 ForEach(HistoryDatePreset.allCases) { preset in
                                     Button {
-                                        historyDatePreset = preset
+                                        store.historyDatePreset = preset
                                         Task { await reloadHistory() }
                                     } label: {
                                         Text(preset.label)
@@ -128,44 +382,44 @@ struct LernwerkstattView: View {
                                             .padding(.horizontal, 10)
                                             .padding(.vertical, 6)
                                             .background(
-                                                historyDatePreset == preset
+                                                store.historyDatePreset == preset
                                                     ? Color.orange.opacity(0.25)
                                                     : Color.white.opacity(0.08),
                                                 in: Capsule()
                                             )
-                                            .foregroundStyle(historyDatePreset == preset ? .orange : .primary)
+                                            .foregroundStyle(store.historyDatePreset == preset ? .orange : .primary)
                                     }
                                     .buttonStyle(.plain)
                                 }
                             }
                         }
 
-                        if historyDatePreset == .custom {
+                        if store.historyDatePreset == .custom {
                             HStack(spacing: 12) {
-                                DatePicker("Von", selection: $customFromDate, displayedComponents: .date)
+                                DatePicker("Von", selection: $store.customFromDate, displayedComponents: .date)
                                     .labelsHidden()
-                                    .onChange(of: customFromDate) { _, _ in
+                                    .onChange(of: store.customFromDate) { _, _ in
                                         Task { await reloadHistory() }
                                     }
                                 Text("–")
                                     .foregroundStyle(.secondary)
-                                DatePicker("Bis", selection: $customToDate, displayedComponents: .date)
+                                DatePicker("Bis", selection: $store.customToDate, displayedComponents: .date)
                                     .labelsHidden()
-                                    .onChange(of: customToDate) { _, _ in
+                                    .onChange(of: store.customToDate) { _, _ in
                                         Task { await reloadHistory() }
                                     }
                                 Spacer()
                             }
                         }
 
-                        if let dateError = historyDateError {
+                        if let dateError = store.historyDateError {
                             Text(dateError)
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
 
-                        if historyTotal > 0 {
-                            Text("\(historyItems.count) von \(historyTotal) Einträgen")
+                        if store.historyTotal > 0 {
+                            Text("\(store.historyItems.count) von \(store.historyTotal) Einträgen")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -175,53 +429,105 @@ struct LernwerkstattView: View {
             .padding()
             .background(Color(red: 0.05, green: 0.07, blue: 0.12))
 
-            if let error = errorMessage {
-                Text(error)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .padding(8)
+            let currentLoadState = store.showHistory ? store.historyLoadState : store.activeLoadState
+            let inlineError = store.showHistory ? store.historyErrorMessage : (actionError ?? store.errorMessage)
+
+            if let error = inlineError,
+               !currentLoadState.isError || (!store.showHistory && actionError != nil) {
+                SmileInlineErrorBanner(
+                    message: error,
+                    retryLabel: "Erneut",
+                    isRetryDisabled: store.showHistory ? (store.isLoading || store.isLoadingHistory) : store.isLoading,
+                    onRetry: {
+                        actionError = nil
+                        Task {
+                            if store.showHistory {
+                                await reloadHistory()
+                            } else {
+                                await loadData()
+                            }
+                        }
+                    }
+                )
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
             }
 
-            let items = showHistory ? historyItems : (inTransitItems + inRoomItems)
-
-            if (isLoading || (showHistory && isLoadingHistory)) && items.isEmpty {
+            switch currentLoadState {
+            case .loading:
                 Spacer()
                 ProgressView("Lernwerkstatt wird geladen…")
                 Spacer()
-            } else if items.isEmpty {
-                ContentUnavailableView(
-                    showHistory ? "Noch keine abgeschlossenen Einträge" : "Lernwerkstatt ist aktuell frei",
-                    systemImage: showHistory ? "clock" : "checkmark.seal.fill",
-                    description: Text(
-                        showHistory
+            case .error(let message, _):
+                SmileErrorStateView(
+                    title: store.showHistory
+                        ? "Verlauf konnte nicht geladen werden"
+                        : "Lernwerkstatt konnte nicht geladen werden",
+                    message: message,
+                    retryLabel: "Erneut versuchen",
+                    isRetryDisabled: store.showHistory ? (store.isLoading || store.isLoadingHistory) : store.isLoading,
+                    onRetry: {
+                        actionError = nil
+                        Task {
+                            if store.showHistory {
+                                await reloadHistory()
+                            } else {
+                                await loadData()
+                            }
+                        }
+                    },
+                    buttonTint: .orange
+                )
+            case .empty:
+                if store.showHistory && store.hasActiveHistoryFilters {
+                    let summary = store.activeHistoryFilterSummary
+                    let description = summary.isEmpty
+                        ? "Für die aktiven Filter wurden keine abgeschlossenen Einträge gefunden."
+                        : "Für die aktiven Filter (\(summary)) wurden keine abgeschlossenen Einträge gefunden."
+                    SmileEmptyStateView(
+                        systemImage: "magnifyingglass",
+                        title: "Keine passenden Einträge gefunden",
+                        description: description,
+                        actionLabel: "Filter zurücksetzen",
+                        onAction: {
+                            Task { await store.resetHistoryFilters(api: api) }
+                        }
+                    )
+                } else {
+                    SmileEmptyStateView(
+                        systemImage: store.showHistory ? "clock" : "checkmark.seal.fill",
+                        title: store.showHistory
+                            ? "Noch keine abgeschlossenen Einträge"
+                            : "Lernwerkstatt ist aktuell frei",
+                        description: store.showHistory
                             ? "Abgeschlossene Time-Outs und Cool-Downs erscheinen hier."
                             : "Momentan befindet sich kein*e Schüler*in im Time-Out oder Cool-Down."
                     )
-                )
-            } else {
+                }
+            case .loaded(let items):
                 List {
                     ForEach(items) { item in
                         incidentRow(item)
                             .listRowBackground(Color(red: 0.06, green: 0.08, blue: 0.13))
                     }
-                    if showHistory && historyHasMore {
+                    if store.showHistory && store.historyHasMore {
                         HStack {
                             Spacer()
                             Button {
                                 Task { await loadMoreHistory() }
                             } label: {
-                                if isLoadingMoreHistory {
+                                if store.isLoadingMoreHistory {
                                     ProgressView()
                                 } else {
-                                    let remaining = max(1, historyTotal - historyItems.count)
-                                    let nextBatch = min(Self.historyPageSize, remaining)
+                                    let remaining = max(1, store.historyTotal - store.historyItems.count)
+                                    let nextBatch = min(LernwerkstattStore.historyPageSize, remaining)
                                     Text("Mehr laden (\(nextBatch) weitere)")
                                         .font(.subheadline.weight(.semibold))
                                 }
                             }
                             .buttonStyle(.bordered)
                             .tint(.orange)
-                            .disabled(isLoadingMoreHistory || historyDateError != nil)
+                            .disabled(store.isLoadingMoreHistory || store.historyDateError != nil)
                             Spacer()
                         }
                         .listRowBackground(Color.clear)
@@ -433,161 +739,49 @@ struct LernwerkstattView: View {
         .padding(.vertical, 4)
     }
 
-    private func resolvedHistoryDateBounds() -> (from: String?, to: String?) {
-        let now = Date()
-        switch historyDatePreset {
-        case .hours48:
-            return (nil, nil)
-        case .days7:
-            let fromDate = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
-            return (formatIsoDate(fromDate), nil)
-        case .days30:
-            let fromDate = Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
-            return (formatIsoDate(fromDate), nil)
-        case .schoolYear:
-            let cal = Calendar.current
-            let year = cal.component(.year, from: now)
-            let month = cal.component(.month, from: now)
-            let startYear = month >= 9 ? year : year - 1
-            return ("\(startYear)-09-01", nil)
-        case .custom:
-            return (formatIsoDate(customFromDate), formatIsoDate(customToDate))
-        }
-    }
-
     private func loadData() async {
-        isLoading = true
-        errorMessage = nil
-        defer { isLoading = false }
-
-        let bounds = resolvedHistoryDateBounds()
-        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-        let hasDateError = historyDateError != nil
-
-        do {
-            async let activeReq = api.getActiveTimeouts()
-            async let historyReq: TimeoutHistoryPage? = hasDateError
-                ? nil
-                : try? api.getTimeoutHistory(
-                    q: query.isEmpty ? nil : query,
-                    from: bounds.from,
-                    to: bounds.to,
-                    limit: Self.historyPageSize,
-                    offset: 0,
-                    includeMeta: true
-                )
-
-            let (active, historyPage) = try await (activeReq, historyReq)
-            self.activeItems = active
-            if let page = historyPage {
-                self.historyItems = page.items
-                self.historyTotal = page.total
-                self.historyHasMore = page.hasMore
-            } else if !hasDateError {
-                self.historyItems = []
-                self.historyTotal = 0
-                self.historyHasMore = false
-            }
-            onActiveCountChanged(active.count)
-        } catch {
-            errorMessage = error.localizedDescription
+        if let activeCount = await store.loadData(api: api) {
+            onActiveCountChanged(activeCount)
         }
     }
 
     private func reloadHistory() async {
-        guard historyDateError == nil else { return }
-        isLoadingHistory = true
-        errorMessage = nil
-        defer { isLoadingHistory = false }
-
-        let bounds = resolvedHistoryDateBounds()
-        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        do {
-            let page = try await api.getTimeoutHistory(
-                q: query.isEmpty ? nil : query,
-                from: bounds.from,
-                to: bounds.to,
-                limit: Self.historyPageSize,
-                offset: 0,
-                includeMeta: true
-            )
-            self.historyItems = page.items
-            self.historyTotal = page.total
-            self.historyHasMore = page.hasMore
-        } catch {
-            errorMessage = error.localizedDescription
-        }
+        await store.reloadHistory(api: api)
     }
 
     private func loadMoreHistory() async {
-        guard !isLoadingMoreHistory, historyHasMore, historyDateError == nil else { return }
-        isLoadingMoreHistory = true
-        errorMessage = nil
-        defer { isLoadingMoreHistory = false }
-
-        let bounds = resolvedHistoryDateBounds()
-        let query = historySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        do {
-            let page = try await api.getTimeoutHistory(
-                q: query.isEmpty ? nil : query,
-                from: bounds.from,
-                to: bounds.to,
-                limit: Self.historyPageSize,
-                offset: historyItems.count,
-                includeMeta: true
-            )
-            var seen = Set(historyItems.map(\.id))
-            var merged = historyItems
-            for item in page.items where seen.insert(item.id).inserted {
-                merged.append(item)
-            }
-            self.historyItems = merged
-            self.historyTotal = page.total
-            self.historyHasMore = page.hasMore
-        } catch {
-            errorMessage = error.localizedDescription
-        }
-    }
-
-    private func formatIsoDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
+        await store.loadMoreHistory(api: api)
     }
 
     private func completeCheckIn(_ item: TimeoutIncident) async {
-        errorMessage = nil
+        actionError = nil
         do {
-            try await api.checkInTimeout(id: item.id, pupilName: item.pupilName, className: item.className)
+            try await api.checkInTimeout(id: item.id, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             await loadData()
         } catch {
             Haptics.notify(.error)
-            errorMessage = error.localizedDescription
+            actionError = error.localizedDescription
         }
     }
 
     private func completeNoShow(_ item: TimeoutIncident) async {
-        errorMessage = nil
+        actionError = nil
         do {
-            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupilName, className: item.className)
+            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             noShowItem = nil
             await loadData()
         } catch {
             Haptics.notify(.error)
-            errorMessage = error.localizedDescription
+            actionError = error.localizedDescription
         }
     }
 
     private func completeResolve(_ item: TimeoutIncident) async {
         resolveError = nil
         do {
-            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupilName, className: item.className)
+            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             resolvingItem = nil
             await loadData()

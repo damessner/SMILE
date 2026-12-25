@@ -54,8 +54,50 @@ data class LernwerkstattUiState(
     val showHistory: Boolean = false,
     val isLoading: Boolean = false,
     val errorMessage: String? = null,
+    val historyErrorMessage: String? = null,
+    val hasLoadedActive: Boolean = false,
+    val hasLoadedHistory: Boolean = false,
     val hasLoadedInitialData: Boolean = false,
-)
+) {
+    val activeLoadState: LoadState<List<TimeoutIncident>>
+        get() = resolveCollectionLoadState(
+            items = activeItems,
+            isLoading = isLoading,
+            hasLoaded = hasLoadedActive,
+            errorMessage = errorMessage,
+        )
+
+    val historyLoadState: LoadState<List<TimeoutIncident>>
+        get() = resolveCollectionLoadState(
+            items = historyItems,
+            isLoading = isLoading || isLoadingHistory,
+            hasLoaded = hasLoadedHistory,
+            errorMessage = historyErrorMessage,
+        )
+
+    val hasActiveHistoryFilters: Boolean
+        get() = historySearchQuery.trim().isNotEmpty() || historyDatePreset != HistoryDatePreset.HOURS_48
+
+    val activeHistoryFilterSummary: String
+        get() = buildList {
+            val trimmedQuery = historySearchQuery.trim()
+            if (trimmedQuery.isNotEmpty()) {
+                add("Suche: „$trimmedQuery“")
+            }
+            if (historyDatePreset != HistoryDatePreset.HOURS_48) {
+                val rangeLabel = if (
+                    historyDatePreset == HistoryDatePreset.CUSTOM &&
+                    historyCustomFrom.isNotBlank() &&
+                    historyCustomTo.isNotBlank()
+                ) {
+                    "$historyCustomFrom – $historyCustomTo"
+                } else {
+                    historyDatePreset.label
+                }
+                add("Zeitraum: $rangeLabel")
+            }
+        }.joinToString(" · ")
+}
 
 class LernwerkstattViewModel(
     private val api: SmileApi,
@@ -96,59 +138,92 @@ class LernwerkstattViewModel(
 
     /**
      * Fetches active timeouts and timeout history concurrently in a single parallel wave.
-     * Timeout history errors are caught inside its async block so active items still load.
+     * Active and history failures are isolated so a history error never cancels active
+     * timeouts and never overwrites previously loaded history items, totals, or pagination.
      */
     suspend fun loadData() {
         initialLoadInProgress = true
-        _uiState.update { it.copy(isLoading = true, errorMessage = null) }
+        _uiState.update { it.copy(isLoading = true, errorMessage = null, historyErrorMessage = null) }
         val snapshot = _uiState.value
         val (from, to) = resolveHistoryDateBounds(snapshot)
         val hasDateError = snapshot.historyDateError != null
         try {
-            val (active, historyPage) = coroutineScope {
-                val activeDeferred = async { api.getActiveTimeouts() }
+            val (activeResult, historyResult) = coroutineScope {
+                val activeDeferred = async {
+                    try {
+                        Result.success(api.getActiveTimeouts())
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Result.failure(e)
+                    }
+                }
                 val historyDeferred = async {
                     if (hasDateError) {
-                        TimeoutHistoryPage(
-                            items = snapshot.historyItems,
-                            total = snapshot.historyTotal,
-                            limit = PAGE_SIZE,
-                            offset = 0,
-                            hasMore = snapshot.historyHasMore,
-                        )
+                        null
                     } else {
                         try {
-                            api.getTimeoutHistory(
-                                q = snapshot.historySearchQuery.trim().takeIf { it.isNotEmpty() },
-                                from = from,
-                                to = to,
-                                limit = PAGE_SIZE,
-                                offset = 0,
-                                includeMeta = true,
+                            Result.success(
+                                api.getTimeoutHistory(
+                                    q = snapshot.historySearchQuery.trim().takeIf { it.isNotEmpty() },
+                                    from = from,
+                                    to = to,
+                                    limit = PAGE_SIZE,
+                                    offset = 0,
+                                    includeMeta = true,
+                                ),
                             )
                         } catch (e: CancellationException) {
                             throw e
-                        } catch (_: Exception) {
-                            TimeoutHistoryPage()
+                        } catch (e: Exception) {
+                            Result.failure<TimeoutHistoryPage>(e)
                         }
                     }
                 }
                 activeDeferred.await() to historyDeferred.await()
             }
-            _activeTimeoutCountUpdates.tryEmit(active.size)
-            _uiState.update {
-                it.copy(
-                    activeItems = active,
-                    historyItems = historyPage.items,
-                    historyTotal = historyPage.total,
-                    historyHasMore = historyPage.hasMore,
-                    hasLoadedInitialData = true,
-                )
+
+            activeResult.getOrNull()?.let { active ->
+                _activeTimeoutCountUpdates.tryEmit(active.size)
             }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            _uiState.update { it.copy(errorMessage = e.localizedMessage) }
+
+            _uiState.update { current ->
+                var next = current
+                activeResult.fold(
+                    onSuccess = { active ->
+                        next = next.copy(
+                            activeItems = active,
+                            hasLoadedActive = true,
+                            hasLoadedInitialData = true,
+                            errorMessage = null,
+                        )
+                    },
+                    onFailure = { error ->
+                        next = next.copy(
+                            errorMessage = error.localizedMessage
+                                ?: "Aktive Time-Outs konnten nicht geladen werden.",
+                        )
+                    },
+                )
+                historyResult?.fold(
+                    onSuccess = { page ->
+                        next = next.copy(
+                            historyItems = page.items,
+                            historyTotal = page.total,
+                            historyHasMore = page.hasMore,
+                            hasLoadedHistory = true,
+                            historyErrorMessage = null,
+                        )
+                    },
+                    onFailure = { error ->
+                        next = next.copy(
+                            historyErrorMessage = error.localizedMessage
+                                ?: "Verlauf konnte nicht geladen werden.",
+                        )
+                    },
+                )
+                next
+            }
         } finally {
             initialLoadInProgress = false
             _uiState.update { it.copy(isLoading = false) }
@@ -200,11 +275,25 @@ class LernwerkstattViewModel(
         }
     }
 
+    suspend fun resetHistoryFilters() {
+        _uiState.update {
+            it.copy(
+                historySearchQuery = "",
+                historyDatePreset = HistoryDatePreset.HOURS_48,
+                historyCustomFrom = "",
+                historyCustomTo = "",
+                historyDateError = null,
+                historyErrorMessage = null,
+            )
+        }
+        reloadHistory()
+    }
+
     suspend fun reloadHistory() {
         val state = _uiState.value
         if (state.historyDateError != null) return
         val (from, to) = resolveHistoryDateBounds(state)
-        _uiState.update { it.copy(isLoadingHistory = true, errorMessage = null) }
+        _uiState.update { it.copy(isLoadingHistory = true, historyErrorMessage = null) }
         try {
             val page = api.getTimeoutHistory(
                 q = state.historySearchQuery.trim().takeIf { it.isNotEmpty() },
@@ -219,12 +308,19 @@ class LernwerkstattViewModel(
                     historyItems = page.items,
                     historyTotal = page.total,
                     historyHasMore = page.hasMore,
+                    hasLoadedHistory = true,
+                    historyErrorMessage = null,
                 )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _uiState.update { it.copy(errorMessage = e.localizedMessage) }
+            _uiState.update {
+                it.copy(
+                    historyErrorMessage = e.localizedMessage
+                        ?: "Verlauf konnte nicht geladen werden.",
+                )
+            }
         } finally {
             _uiState.update { it.copy(isLoadingHistory = false) }
         }
@@ -237,7 +333,7 @@ class LernwerkstattViewModel(
         }
         val (from, to) = resolveHistoryDateBounds(state)
         val nextOffset = state.historyItems.size
-        _uiState.update { it.copy(isLoadingMoreHistory = true, errorMessage = null) }
+        _uiState.update { it.copy(isLoadingMoreHistory = true, historyErrorMessage = null) }
         try {
             val page = api.getTimeoutHistory(
                 q = state.historySearchQuery.trim().takeIf { it.isNotEmpty() },
@@ -259,12 +355,19 @@ class LernwerkstattViewModel(
                     historyItems = merged,
                     historyTotal = page.total,
                     historyHasMore = page.hasMore,
+                    hasLoadedHistory = true,
+                    historyErrorMessage = null,
                 )
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            _uiState.update { it.copy(errorMessage = e.localizedMessage) }
+            _uiState.update {
+                it.copy(
+                    historyErrorMessage = e.localizedMessage
+                        ?: "Weitere Einträge konnten nicht geladen werden.",
+                )
+            }
         } finally {
             _uiState.update { it.copy(isLoadingMoreHistory = false) }
         }

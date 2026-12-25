@@ -775,6 +775,7 @@ final class DemoReviewService {
         )
         cards[idx] = updated
         return updated
+    }
 
     func revokeCard(cardId: String) {
         cards.removeAll { $0.id == cardId }
@@ -859,6 +860,8 @@ final class DemoReviewService {
             recorded_at: old.recorded_at,
             retroactive: old.retroactive,
             task_assignment: old.task_assignment,
+            tag_id: old.tag_id,
+            tag_label: old.tag_label,
             kind: old.kind,
             status: old.status,
             arrived_at: isoString(Date()),
@@ -885,6 +888,8 @@ final class DemoReviewService {
             recorded_at: old.recorded_at,
             retroactive: old.retroactive,
             task_assignment: old.task_assignment,
+            tag_id: old.tag_id,
+            tag_label: old.tag_label,
             kind: old.kind,
             status: "no_show",
             arrived_at: old.arrived_at,
