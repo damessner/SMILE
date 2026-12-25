@@ -17,6 +17,7 @@
     "start": "npm run start --workspace=server",
     "test": "npm run test --workspaces",
     "test:scripts": "vitest run --config scripts/vitest.config.ts",
+    "test:pre-commit": "node --test scripts/test/pre-commit-check.test.mjs",
     "typecheck": "npm run typecheck --workspaces",
     "lint": "biome lint .",
     "lint:fix": "biome lint --write .",
