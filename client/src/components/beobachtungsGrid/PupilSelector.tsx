@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { ClipboardList, CheckCircle2, Folder, FolderCheck, Users } from 'lucide-react';
 import { isPupilFullySubmitted } from '../../lib/pupilItems';
-import { Listbox, ListboxOption, LiveRegion, SearchInput, SegmentedTabs, StatusIndicator, formatCountStatus } from '../ui';
+import { Chip, Listbox, ListboxOption, LiveRegion, SearchInput, SegmentedTabs, StatusIndicator, formatCountStatus } from '../ui';
 import type { PupilWithData } from '../../types';
 import type { RankInfo } from './helpers';
 import type { FolderTab } from './types';
@@ -238,9 +238,9 @@ export const PupilSelector: React.FC<PupilSelectorProps> = ({
                   </div>
                   <div className="flex items-center flex-wrap gap-1.5 mt-1">
                     {activeSubjectCode && p.assignedGroups?.[activeSubjectCode] && (
-                      <span className="text-2xs px-1.5 py-0.5 rounded bg-sky-950/60 border border-sky-800/60 text-info font-mono">
+                      <Chip tone="sky" className="px-1.5 font-mono font-normal">
                         {p.assignedGroups[activeSubjectCode]}
-                      </span>
+                      </Chip>
                     )}
                     {p.greenCardCount > 0 && (
                       <StatusIndicator
