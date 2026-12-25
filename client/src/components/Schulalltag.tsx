@@ -3151,7 +3151,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                                   data-testid="pupil-absent-badge"
                                   stopPropagation
                                   label={`Abwesend${absencePillDetails ? ` · ${absencePillDetails}` : ''} – Abwesenheitsgrund anzeigen`}
-                                  triggerClassName="inline-flex items-center gap-1 min-h-6 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight hover:border-hairline-strong"
+                                  triggerClassName="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-1 border border-hairline text-on-surface-variant text-2xs font-semibold tabular leading-tight hover:border-hairline-strong"
                                   trigger={
                                     <>
                                       <CalendarX className="w-3 h-3 shrink-0" aria-hidden="true" />
