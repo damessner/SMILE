@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { PERIOD_TIMES, bellScheduleTimezoneWarning, currentPeriod, timeoutExpiry } from './period-times.js';
+import {
+  PERIOD_TIMES,
+  bellScheduleTimezoneWarning,
+  currentPeriod,
+  lessonStatusAt,
+  timeoutExpiry,
+} from './period-times.js';
 
 /**
  * These tests pin the one clock the whole Lernwerkstatt duty decision rests on: if
@@ -166,5 +172,75 @@ describe('bellScheduleTimezoneWarning', () => {
     expect(warning).toContain('UTC');
     expect(warning).toContain('Europe/Vienna');
     expect(warning).toContain('timedatectl set-timezone');
+  });
+});
+
+describe('lessonStatusAt', () => {
+  it('classifies the 09:35–09:44 morning break as outside a lesson and suggests period 2', () => {
+    for (const minute of [35, 38, 44]) {
+      expect(lessonStatusAt(at(3, 9, minute))).toEqual({
+        inActiveLesson: false,
+        activePeriod: null,
+        suggestedDate: '2026-10-07',
+        suggestedPeriod: 2,
+      });
+    }
+  });
+
+  it('classifies 09:45–10:35 as active period 3', () => {
+    for (const [hour, minute] of [
+      [9, 45],
+      [10, 26],
+      [10, 35],
+    ] as const) {
+      expect(lessonStatusAt(at(3, hour, minute))).toEqual({
+        inActiveLesson: true,
+        activePeriod: 3,
+        suggestedDate: '2026-10-07',
+        suggestedPeriod: 3,
+      });
+    }
+  });
+
+  it('classifies 10:36 as break after period 3 and suggests period 3', () => {
+    expect(lessonStatusAt(at(3, 10, 36))).toEqual({
+      inActiveLesson: false,
+      activePeriod: null,
+      suggestedDate: '2026-10-07',
+      suggestedPeriod: 3,
+    });
+  });
+
+  it('suggests period 10 after the last bell on a weekday', () => {
+    expect(lessonStatusAt(at(3, 17, 5))).toEqual({
+      inActiveLesson: false,
+      activePeriod: null,
+      suggestedDate: '2026-10-07',
+      suggestedPeriod: 10,
+    });
+  });
+
+  it('falls back to the previous school day period 6 before the first bell or on weekends', () => {
+    // Monday 07:30 -> previous Friday (2026-10-02)
+    expect(lessonStatusAt(at(1, 7, 30))).toEqual({
+      inActiveLesson: false,
+      activePeriod: null,
+      suggestedDate: '2026-10-02',
+      suggestedPeriod: 6,
+    });
+    // Saturday 10:00 -> Friday (2026-10-09)
+    expect(lessonStatusAt(at(6, 10, 0))).toEqual({
+      inActiveLesson: false,
+      activePeriod: null,
+      suggestedDate: '2026-10-09',
+      suggestedPeriod: 6,
+    });
+    // Sunday 10:00 -> Friday (2026-10-09)
+    expect(lessonStatusAt(at(7, 10, 0))).toEqual({
+      inActiveLesson: false,
+      activePeriod: null,
+      suggestedDate: '2026-10-09',
+      suggestedPeriod: 6,
+    });
   });
 });

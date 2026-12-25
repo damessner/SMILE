@@ -83,6 +83,7 @@ import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.BulkCardTarget
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
+import at.ac.mstelfs.smile.data.PeriodInfo
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
@@ -682,6 +683,7 @@ fun SchulalltagScreen(
                         action = action,
                         classId = classId,
                         behaviorTags = behaviorTags,
+                        periodTimes = timetable?.periodTimes,
                         onSuccess = {
                             pendingAction = null
                             scope.launch { selectedClassId?.let { viewModel.loadClassDetails(it) } }
@@ -709,6 +711,7 @@ fun SchulalltagScreen(
                         selectedPupils = targets,
                         classId = classId,
                         behaviorTags = behaviorTags,
+                        periodTimes = timetable?.periodTimes,
                         onSuccess = { createdIds ->
                             pendingBulkCardKind = null
                             exitSelectionMode()
@@ -1394,7 +1397,7 @@ private data class AndroidLessonStatus(
 private val ANDROID_PERIOD_WINDOWS = listOf(
     Triple(1, 7 * 60 + 45, 8 * 60 + 35),
     Triple(2, 8 * 60 + 40, 9 * 60 + 30),
-    Triple(3, 9 * 60 + 35, 10 * 60 + 25),
+    Triple(3, 9 * 60 + 45, 10 * 60 + 35),
     Triple(4, 10 * 60 + 40, 11 * 60 + 30),
     Triple(5, 11 * 60 + 35, 12 * 60 + 25),
     Triple(6, 12 * 60 + 30, 13 * 60 + 20),
@@ -1404,15 +1407,32 @@ private val ANDROID_PERIOD_WINDOWS = listOf(
     Triple(10, 16 * 60 + 10, 17 * 60 + 0),
 )
 
-private fun currentLessonStatus(now: java.time.LocalDateTime = java.time.LocalDateTime.now()): AndroidLessonStatus {
+private fun parsePeriodMinutes(hhmm: String): Int? {
+    val parts = hhmm.split(":")
+    if (parts.size != 2) return null
+    val h = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    return h * 60 + m
+}
+
+private fun currentLessonStatus(
+    now: java.time.LocalDateTime = java.time.LocalDateTime.now(),
+    periodTimes: List<PeriodInfo>? = null,
+): AndroidLessonStatus {
+    val resolvedWindows = periodTimes.orEmpty().mapNotNull { p ->
+        val start = p.startMin ?: parsePeriodMinutes(p.start) ?: return@mapNotNull null
+        val end = p.endMin ?: parsePeriodMinutes(p.end) ?: return@mapNotNull null
+        Triple(p.period, start, end)
+    }
+    val windows = resolvedWindows.ifEmpty { ANDROID_PERIOD_WINDOWS }
     val dow = now.dayOfWeek.value // 1=Mon..7=Sun
     val isWeekday = dow in 1..5
     val mins = now.hour * 60 + now.minute
     val today = now.toLocalDate()
     if (isWeekday) {
-        val active = ANDROID_PERIOD_WINDOWS.firstOrNull { mins in it.second..it.third }
+        val active = windows.firstOrNull { mins in it.second..it.third }
         if (active != null) return AndroidLessonStatus(true, today, active.first)
-        val completed = ANDROID_PERIOD_WINDOWS.lastOrNull { mins > it.third }
+        val completed = windows.lastOrNull { mins > it.third }
         if (completed != null) return AndroidLessonStatus(false, today, completed.first)
     }
     val delta = when (dow) {
@@ -1421,7 +1441,8 @@ private fun currentLessonStatus(now: java.time.LocalDateTime = java.time.LocalDa
         1 -> 3L
         else -> 1L
     }
-    return AndroidLessonStatus(false, today.minusDays(delta), 6)
+    val defaultPeriod = windows.firstOrNull { it.first == 6 }?.first ?: windows.first().first
+    return AndroidLessonStatus(false, today.minusDays(delta), defaultPeriod)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -1431,6 +1452,7 @@ private fun ActionConfirmContent(
     action: PendingPupilAction,
     classId: Int,
     behaviorTags: List<BehaviorTag>,
+    periodTimes: List<PeriodInfo>? = null,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -1442,7 +1464,7 @@ private fun ActionConfirmContent(
     val isCard = action.kind == PendingPupilAction.ActionKind.GreenCard ||
         action.kind == PendingPupilAction.ActionKind.YellowCard ||
         action.kind == PendingPupilAction.ActionKind.RedCard
-    val lessonStatus = remember { currentLessonStatus() }
+    val lessonStatus = remember { currentLessonStatus(periodTimes = periodTimes) }
 
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }
@@ -1627,13 +1649,14 @@ private fun BulkCardConfirmContent(
     selectedPupils: List<PupilWithData>,
     classId: Int,
     behaviorTags: List<BehaviorTag>,
+    periodTimes: List<PeriodInfo>? = null,
     onSuccess: (List<String>) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val view = LocalView.current
     val context = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    val lessonStatus = remember { currentLessonStatus() }
+    val lessonStatus = remember { currentLessonStatus(periodTimes = periodTimes) }
 
     var selectedTagId by remember { mutableStateOf<String?>(null) }
     var note by remember { mutableStateOf("") }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ChevronRight,
   Clock,
@@ -16,6 +16,7 @@ import {
   localDateKey,
   earliestRetroactiveDateKey,
   lessonStatusAt,
+  type PeriodWindow,
 } from './dateHelpers';
 import { LessonSlotFields } from './LessonSlotFields';
 
@@ -91,6 +92,7 @@ interface SchulalltagActionSheetsProps {
   behaviorTags?: BehaviorTag[];
   canManageTags?: boolean;
   onManageTags?: () => void;
+  periodTimes?: readonly PeriodWindow[] | null;
   activeCardModal: ActiveCardModalState | null;
   onCloseCardModal: () => void;
   submittingCard: boolean;
@@ -119,6 +121,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
   behaviorTags = [],
   canManageTags = false,
   onManageTags,
+  periodTimes = null,
   activeCardModal,
   onCloseCardModal,
   submittingCard,
@@ -164,9 +167,12 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
     () => timeoutTarget?.defaultRetroPeriod ?? 1,
   );
 
+  const periodTimesRef = useRef(periodTimes);
+  periodTimesRef.current = periodTimes;
+
   useEffect(() => {
     if (!activeCardModal) return;
-    const status = lessonStatusAt();
+    const status = lessonStatusAt(new Date(), periodTimesRef.current);
     setCardNote('');
     setCardTagId(null);
     setCardOutsideLesson(!status.inActiveLesson);
@@ -177,7 +183,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
 
   useEffect(() => {
     if (!redCardTarget) return;
-    const status = lessonStatusAt();
+    const status = lessonStatusAt(new Date(), periodTimesRef.current);
     setRedCardStep(1);
     setRedCardNote('');
     setRedCardTagId(null);

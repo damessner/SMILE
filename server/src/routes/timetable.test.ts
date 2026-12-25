@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { invalidateTeacherCache } from '../lib/guards.js';
+import { PERIOD_TIMES } from '../lib/period-times.js';
 
 interface TeacherFixture {
   id: number;
@@ -271,6 +272,14 @@ describe('GET /api/timetable/current', () => {
     expect(body.currentLesson?.id).toBe(101);
     expect(body.nextLesson?.id).toBe(102);
     expect(body.weekLessonsCount).toBe(2);
+    expect(body.periodTimes).toEqual(PERIOD_TIMES);
+    expect(body.periodTimes).toHaveLength(10);
+    expect(body.periodTimes[2]).toMatchObject({ period: 3, start: '09:45', end: '10:35' });
+    expect(body.lessonStatus).toMatchObject({
+      inActiveLesson: expect.any(Boolean),
+      suggestedDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      suggestedPeriod: expect.any(Number),
+    });
   });
 
   it('returns isTeacher: false for a staff account without a linked teacherId', async () => {
@@ -287,6 +296,14 @@ describe('GET /api/timetable/current', () => {
     expect(body.isTeacher).toBe(false);
     expect(body.currentLesson).toBeNull();
     expect(body.todayLessons).toEqual([]);
+    expect(body.periodTimes).toEqual(PERIOD_TIMES);
+    expect(body.periodTimes).toHaveLength(10);
+    expect(body.periodTimes[2]).toMatchObject({ period: 3, start: '09:45', end: '10:35' });
+    expect(body.lessonStatus).toMatchObject({
+      inActiveLesson: expect.any(Boolean),
+      suggestedDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
+      suggestedPeriod: expect.any(Number),
+    });
   });
 
   it('allows head_teacher and viewAs sessions impersonating a teacher', async () => {

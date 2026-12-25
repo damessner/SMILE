@@ -3842,6 +3842,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             behaviorTags={behaviorTags}
             canManageTags={canManageBehaviorTags}
             onManageTags={onManageBehaviorTags}
+            periodTimes={timetableSnapshot?.periodTimes}
             activeCardModal={activeCardModal}
             onCloseCardModal={() => setActiveCardModal(null)}
             submittingCard={submittingCard}

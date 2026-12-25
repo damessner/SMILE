@@ -1297,14 +1297,12 @@ function emptyCardsSummary() {
       { day: 4, dayName: 'Do', count: 0 },
       { day: 5, dayName: 'Fr', count: 0 },
     ],
-    incidentsByPeriod: [
-      { period: 1, label: '1. Stunde', time: '07:45 - 08:35', count: 0 },
-      { period: 2, label: '2. Stunde', time: '08:40 - 09:30', count: 0 },
-      { period: 3, label: '3. Stunde', time: '09:45 - 10:35', count: 0 },
-      { period: 4, label: '4. Stunde', time: '10:40 - 11:30', count: 0 },
-      { period: 5, label: '5. Stunde', time: '11:35 - 12:25', count: 0 },
-      { period: 6, label: '6. Stunde', time: '12:30 - 13:20', count: 0 },
-    ],
+    incidentsByPeriod: PERIOD_TIMES.slice(0, 6).map((pt) => ({
+      period: pt.period,
+      label: `${pt.period}. Stunde`,
+      time: `${pt.start} - ${pt.end}`,
+      count: 0,
+    })),
     incidentsByDayPeriod: [
       [0, 0, 0, 0, 0, 0],
       [0, 0, 0, 0, 0, 0],
