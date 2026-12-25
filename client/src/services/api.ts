@@ -811,12 +811,88 @@ export async function getCurrentTimetable(day?: number, period?: number) {
 
 // --- Time-outs --------------------------------------------------------------
 
+export interface TimeoutIntakePupil {
+  id: number;
+  fullName: string;
+  classId: number;
+  className: string;
+}
+
+export interface TimeoutIntakeTeacher {
+  id: number;
+  shortName: string;
+  fullName: string;
+}
+
+export interface TimeoutIntakeLesson {
+  classId: number;
+  period: number;
+  teacherId: number;
+  teacherShort: string;
+  subjectCode: string;
+  subjectName: string;
+  room: string | null;
+}
+
+export interface TimeoutIntakeContext {
+  date: string;
+  dayOfWeek: number;
+  period: number;
+  periodInfo: { period: number; start: string; end: string };
+  isSchoolHours: boolean;
+  canSelectSender: boolean;
+  pupils: TimeoutIntakePupil[];
+  teachers: TimeoutIntakeTeacher[];
+  dayLessons: TimeoutIntakeLesson[];
+}
+
+export interface SameDayTimeoutIncident {
+  id: string;
+  pupilId: number;
+  classId: number;
+  status: string;
+  sentAt: string;
+  retroactive: boolean;
+  taskAssignment: string | null;
+  sentByTeacherId: number;
+  sentByTeacherShort: string | null;
+  sentByTeacherName: string | null;
+}
+
+export interface PupilDayTimeoutsResponse {
+  date: string;
+  pupilId: number;
+  incidents: SameDayTimeoutIncident[];
+}
+
+export interface TimeoutSendOptions {
+  sentByTeacherId?: number;
+  arrived?: boolean;
+  confirmDuplicateDay?: boolean;
+}
+
+export async function getTimeoutIntakeContext(): Promise<TimeoutIntakeContext> {
+  const res = await apiFetch('/timeouts/intake-context');
+  return unwrap(res);
+}
+
+export async function getPupilDayTimeouts(
+  pupilId: number,
+  date?: string,
+): Promise<PupilDayTimeoutsResponse> {
+  const params = new URLSearchParams({ pupilId: String(pupilId) });
+  if (date) params.append('date', date);
+  const res = await apiFetch(`/timeouts/day-incidents?${params.toString()}`);
+  return unwrap(res);
+}
+
 export async function sendToTimeout(
   pupilId: number,
   classId: number,
   taskAssignment: string,
   retroactive?: { date: string; period: number },
   tagId?: string | null,
+  options?: TimeoutSendOptions,
 ) {
   const res = await apiFetch('/timeouts', {
     method: 'POST',
@@ -826,7 +902,20 @@ export async function sendToTimeout(
       kind: 'timeout',
       taskAssignment,
       ...(tagId !== undefined ? { tagId } : {}),
-      ...(retroactive ? { retroactive: true, retroactiveDate: retroactive.date, retroactivePeriod: retroactive.period } : {}),
+      ...(options?.sentByTeacherId !== undefined
+        ? { sentByTeacherId: options.sentByTeacherId }
+        : {}),
+      ...(options?.arrived !== undefined ? { arrived: options.arrived } : {}),
+      ...(options?.confirmDuplicateDay !== undefined
+        ? { confirmDuplicateDay: options.confirmDuplicateDay }
+        : {}),
+      ...(retroactive
+        ? {
+            retroactive: true,
+            retroactiveDate: retroactive.date,
+            retroactivePeriod: retroactive.period,
+          }
+        : {}),
     }),
   });
   return unwrap(res);
@@ -841,6 +930,7 @@ export async function sendToCooldown(
   classId: number,
   note?: string,
   tagId?: string | null,
+  options?: Pick<TimeoutSendOptions, 'sentByTeacherId' | 'arrived'>,
 ) {
   const res = await apiFetch('/timeouts', {
     method: 'POST',
@@ -850,6 +940,10 @@ export async function sendToCooldown(
       kind: 'cooldown',
       taskAssignment: note,
       ...(tagId !== undefined ? { tagId } : {}),
+      ...(options?.sentByTeacherId !== undefined
+        ? { sentByTeacherId: options.sentByTeacherId }
+        : {}),
+      ...(options?.arrived !== undefined ? { arrived: options.arrived } : {}),
     }),
   });
   return unwrap(res);
