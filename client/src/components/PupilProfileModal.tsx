@@ -21,6 +21,7 @@ import { BehaviorPyramid } from './BehaviorPyramid';
 import { BehaviorTagBadge, BehaviorTagPicker } from './BehaviorTagPicker';
 import { useBehaviorTags } from '../hooks/useBehaviorTags';
 import { CardNoteEditor, canEditCardNote } from './schulalltag/CardNoteEditor';
+import { getTimeoutStatusPresentation } from '../lib/timeoutStatus';
 import { getPupilBehaviorProfile, savePupilBehaviorAction, deletePupilBehaviorAction } from '../services/api';
 import {
   describePupilHistoryFilter,
@@ -1007,72 +1008,77 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   </p>
                 ) : (
                   <div className="space-y-3">
-                    {filteredTimeouts.map((ti) => (
-                      <div
-                        key={ti.id}
-                        className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-tint-info border-sky-500/30' : 'bg-tint-critical border-rose-500/30'}`}
-                      >
-                        <div className="flex items-center justify-between flex-wrap gap-2">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}>
-                              {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
-                            </span>
-                            {ti.tag_label && (
-                              <BehaviorTagBadge
-                                label={ti.tag_label}
-                                targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
-                              />
-                            )}
-                            {ti.retroactive && (
-                              <span className="rounded-md bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface">
-                                Nachtrag
+                    {filteredTimeouts.map((ti) => {
+                      const statusPresentation = getTimeoutStatusPresentation(ti.status);
+                      const cleanResolutionNote = ti.resolution_note?.trim();
+                      return (
+                        <div
+                          key={ti.id}
+                          className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-tint-info border-sky-500/30' : 'bg-tint-critical border-rose-500/30'}`}
+                        >
+                          <div className="flex items-center justify-between flex-wrap gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className={`px-2 py-0.5 rounded-md border text-2xs font-bold ${ti.kind === 'cooldown' ? 'bg-sky-500/20 text-info border-sky-500/40' : 'bg-rose-500/20 text-critical border-rose-500/40'}`}>
+                                {ti.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out Einsatz'}
                               </span>
-                            )}
+                              {ti.tag_label && (
+                                <BehaviorTagBadge
+                                  label={ti.tag_label}
+                                  targetType={ti.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                                />
+                              )}
+                              {ti.retroactive && (
+                                <span className="rounded-md bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface">
+                                  Nachtrag
+                                </span>
+                              )}
+                            </div>
+                            <span className="text-on-surface-muted text-2xs">
+                              {new Date(ti.sent_at).toLocaleDateString('de-AT')} um{' '}
+                              {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
+                                hour: '2-digit',
+                                minute: '2-digit',
+                              })}{' '}
+                              Uhr
+                            </span>
                           </div>
-                          <span className="text-on-surface-muted text-2xs">
-                            {new Date(ti.sent_at).toLocaleDateString('de-AT')} um{' '}
-                            {new Date(ti.sent_at).toLocaleTimeString('de-AT', {
-                              hour: '2-digit',
-                              minute: '2-digit',
-                            })}{' '}
-                            Uhr
-                          </span>
-                        </div>
 
-                        <div>
-                          <strong className="text-on-surface-variant">
-                            {ti.kind === 'cooldown' ? 'Notiz:' : 'Arbeitsauftrag:'}
-                          </strong>
-                          <p className="text-on-surface mt-0.5 italic">
-                            &bdquo;{ti.task_assignment}&ldquo;
-                          </p>
-                        </div>
-
-                        {ti.status === 'resolved' && (ti.resolution_note || ti.resolved_by_short) && (
-                          <div className="rounded-xl bg-positive/10 border border-positive/20 px-3 py-2">
-                            <strong className="text-positive text-2xs uppercase tracking-wider">
-                              Rückmeldung{ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
+                          <div>
+                            <strong className="text-on-surface-variant">
+                              {ti.kind === 'cooldown' ? 'Notiz:' : 'Arbeitsauftrag:'}
                             </strong>
-                            {ti.resolution_note && (
-                              <p className="text-on-surface mt-0.5 selectable">
-                                {ti.resolution_note}
-                              </p>
-                            )}
+                            <p className="text-on-surface mt-0.5 italic">
+                              &bdquo;{ti.task_assignment}&ldquo;
+                            </p>
                           </div>
-                        )}
 
-                        <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
-                          <span>
-                            Geschickt von: <strong className="text-caution">{ti.sent_by_short}</strong>
-                          </span>
-                          <span
-                            className={ti.status === 'resolved' ? 'text-positive' : 'text-caution'}
-                          >
-                            Status: {ti.status === 'resolved' ? 'Erledigt & zurück in Klasse' : 'Aktiv'}
-                          </span>
+                          {statusPresentation.showResolution &&
+                            (cleanResolutionNote || ti.resolved_by_short) && (
+                              <div className={`rounded-xl px-3 py-2 ${statusPresentation.feedbackBoxClass}`}>
+                                <strong
+                                  className={`${statusPresentation.feedbackTextClass} text-2xs uppercase tracking-wider`}
+                                >
+                                  Rückmeldung{ti.resolved_by_short ? ` · von ${ti.resolved_by_short}` : ''}:
+                                </strong>
+                                {cleanResolutionNote && (
+                                  <p className="text-on-surface mt-0.5 selectable">
+                                    {cleanResolutionNote}
+                                  </p>
+                                )}
+                              </div>
+                            )}
+
+                          <div className="flex items-center justify-between text-2xs text-on-surface-muted pt-1 border-t border-hairline">
+                            <span>
+                              Geschickt von: <strong className="text-caution">{ti.sent_by_short}</strong>
+                            </span>
+                            <span className={`font-semibold ${statusPresentation.textClass}`}>
+                              Status: {statusPresentation.label}
+                            </span>
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

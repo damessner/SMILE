@@ -87,6 +87,7 @@ const PROTECTED_ENDPOINTS: Array<{ method: 'GET' | 'POST' | 'PUT' | 'DELETE'; ur
   { method: 'POST', url: '/api/timeouts' },
   { method: 'GET', url: '/api/timeouts/active' },
   { method: 'GET', url: '/api/timeouts/history' },
+  { method: 'GET', url: '/api/timeouts/history/export.csv' },
   { method: 'GET', url: '/api/timeouts/escalations' },
   {
     method: 'POST',

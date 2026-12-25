@@ -19,6 +19,11 @@ vi.mock('../services/api', () => ({
   getCurrentTimetable: vi.fn().mockResolvedValue({ lessons: [], currentPeriod: null }),
   getActiveTimeouts: vi.fn().mockResolvedValue([]),
   getTimeoutHistory: vi.fn().mockResolvedValue([]),
+  exportTimeoutHistoryCsv: vi.fn().mockResolvedValue({
+    blob: new Blob(['\ufeff"Schüler*in"\r\n'], { type: 'text/csv;charset=utf-8' }),
+    filename: 'lernwerkstatt_verlauf.csv',
+    truncated: false,
+  }),
   issueCard: vi.fn().mockResolvedValue({ success: true, card: { id: 'c1' } }),
   issueBulkCards: vi.fn().mockResolvedValue({
     cards: [
@@ -3510,6 +3515,38 @@ describe('Schulalltag colocated note state and memoized school panel', () => {
         'Aktuell keine Schüler im Time-Out oder Cool-Down!',
       );
       expect(emptyTimeoutMsg.closest('[role="status"]')).toBe(timeoutLiveRegion);
+    });
+
+    it('renders Nicht erschienen, resolution_note, resolved_by_short, and tag_label for no_show timeouts in the class drawer', async () => {
+      const api = await import('../services/api');
+      vi.mocked(api.getClassTimeouts).mockResolvedValueOnce([
+        {
+          id: 'ti-drawer-noshow',
+          pupil_id: 1,
+          class_id: CLASS_ID,
+          sent_by_teacher_id: 1,
+          sent_at: '2026-10-12T09:15:00.000Z',
+          task_assignment: 'Mathematik S. 42 Nr. 1–4',
+          kind: 'timeout',
+          status: 'no_show',
+          tag_label: 'Unterrichtsstörung',
+          resolved_at: '2026-10-12T09:40:00.000Z',
+          resolution_note: 'Nicht in der Lernwerkstatt erschienen',
+          sent_by_short: 'MÜL',
+          resolved_by_short: 'HUB',
+        },
+      ]);
+
+      renderSchulalltag([pupil(1, 'Lukas Gruber')]);
+
+      const row = (await screen.findByText('Lukas Gruber')).closest<HTMLElement>('div.cursor-pointer')!;
+      await userEvent.click(row);
+
+      expect(await screen.findByText('Nicht erschienen')).toBeInTheDocument();
+      expect(screen.getByText('Unterrichtsstörung')).toBeInTheDocument();
+      expect(
+        screen.getByText(/Rückmeldung: Nicht in der Lernwerkstatt erschienen · Erfasst von HUB/),
+      ).toBeInTheDocument();
     });
 
     it('returns focus to the search input when activating Suche leeren or empty-state Filter zurücksetzen via keyboard', async () => {

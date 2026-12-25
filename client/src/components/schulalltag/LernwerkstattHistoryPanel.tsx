@@ -1,15 +1,19 @@
 import type React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertCircle,
   CheckCircle2,
   Clock,
   Download,
   Loader2,
+  RotateCcw,
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
+import { BehaviorTagBadge } from '../BehaviorTagBadge';
+import { getTimeoutStatusPresentation } from '../../lib/timeoutStatus';
 import {
   exportTimeoutHistoryCsv,
   getTimeoutHistory,
@@ -155,8 +159,9 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const [filterError, setFilterError] = useState<string | null>(null);
   const [exportingCsv, setExportingCsv] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
-
+  const [retryToken, setRetryToken] = useState(0);
   const fetchGenerationRef = useRef(0);
+  const failedActionRef = useRef<'load' | 'loadMore' | 'export' | null>(null);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -217,14 +222,17 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
   useEffect(() => {
     void refreshKey;
+    void retryToken;
     setExportNotice(null);
 
     if (!hasActiveFilters) {
       fetchGenerationRef.current += 1;
+      failedActionRef.current = null;
       setFilteredItems(null);
       setFilteredTotal(0);
       setFilteredHasMore(false);
       setLoadingFiltered(false);
+      setLoadingMore(false);
       setFilterError(null);
       return;
     }
@@ -244,12 +252,14 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
     };
 
     setLoadingFiltered(true);
+    setLoadingMore(false);
     setFilterError(null);
 
     getTimeoutHistory(params)
       .then((raw) => {
         if (fetchGenerationRef.current !== generation) return;
         const page = normalizeHistoryPage(raw, PAGE_SIZE, 0);
+        failedActionRef.current = null;
         setFilteredItems(page.items);
         setFilteredTotal(page.total);
         setFilteredHasMore(page.hasMore);
@@ -260,6 +270,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           err instanceof Error && err.message
             ? err.message
             : 'Verlauf konnte nicht geladen werden.';
+        failedActionRef.current = 'load';
         setFilterError(message);
       })
       .finally(() => {
@@ -267,7 +278,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           setLoadingFiltered(false);
         }
       });
-  }, [hasActiveFilters, activeFilterParams, dateRangeError, refreshKey]);
+  }, [hasActiveFilters, activeFilterParams, dateRangeError, refreshKey, retryToken]);
 
   const displayedItems = hasActiveFilters
     ? (filteredItems ?? [])
@@ -303,7 +314,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
     }
   };
 
-  const handleLoadMore = async () => {
+  const handleLoadMore = useCallback(async () => {
     if (loadingMore || !hasMore || dateRangeError) return;
     const generation = fetchGenerationRef.current;
     const nextOffset = displayedItems.length;
@@ -320,6 +331,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       const raw = await getTimeoutHistory(params);
       if (fetchGenerationRef.current !== generation) return;
       const page = normalizeHistoryPage(raw, PAGE_SIZE, nextOffset);
+      failedActionRef.current = null;
       if (hasActiveFilters) {
         setFilteredItems((prev) => appendUniqueItems(prev ?? [], page.items));
         setFilteredTotal(page.total);
@@ -340,15 +352,16 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
         err instanceof Error && err.message
           ? err.message
           : 'Weitere Einträge konnten nicht geladen werden.';
+      failedActionRef.current = 'loadMore';
       setFilterError(message);
     } finally {
       if (fetchGenerationRef.current === generation) {
         setLoadingMore(false);
       }
     }
-  };
+  }, [loadingMore, hasMore, dateRangeError, displayedItems.length, activeFilterParams, hasActiveFilters, defaultHistory]);
 
-  const handleExportCsv = async () => {
+  const handleExportCsv = useCallback(async () => {
     if (exportingCsv || totalCount === 0 || dateRangeError) return;
     setExportingCsv(true);
     setFilterError(null);
@@ -356,6 +369,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
 
     try {
       const { blob, filename, truncated } = await exportTimeoutHistoryCsv(activeFilterParams);
+      failedActionRef.current = null;
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
@@ -372,10 +386,23 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
         err instanceof Error && err.message
           ? err.message
           : 'CSV-Export konnte nicht erstellt werden.';
+      failedActionRef.current = 'export';
       setFilterError(message);
     } finally {
       setExportingCsv(false);
     }
+  }, [exportingCsv, totalCount, dateRangeError, activeFilterParams]);
+
+  const handleRetry = () => {
+    if (failedActionRef.current === 'loadMore') {
+      void handleLoadMore();
+      return;
+    }
+    if (failedActionRef.current === 'export') {
+      void handleExportCsv();
+      return;
+    }
+    setRetryToken((prev) => prev + 1);
   };
 
   const remainingCount = Math.max(0, totalCount - displayedItems.length);
@@ -532,10 +559,22 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       {visibleError && (
         <div
           role="alert"
-          className="mx-4 sm:mx-5 mt-3 rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex items-center gap-2 text-xs text-critical-soft"
+          className="mx-4 sm:mx-5 mt-3 rounded-xl bg-critical/10 border border-critical/35 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-critical-soft"
         >
-          <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
-          <span>{visibleError}</span>
+          <div className="flex items-center gap-2 min-w-0">
+            <TriangleAlert className="w-4 h-4 text-critical shrink-0" aria-hidden="true" />
+            <span>{visibleError}</span>
+          </div>
+          {!dateRangeError && filterError && (
+            <button
+              type="button"
+              onClick={handleRetry}
+              className="pressable focus-ring h-8 px-3 rounded-lg bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-semibold text-on-surface inline-flex items-center gap-1.5 shrink-0 transition"
+            >
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Erneut versuchen</span>
+            </button>
+          )}
         </div>
       )}
 
@@ -575,7 +614,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                 })
               : null;
             const sentDate = new Date(h.sent_at).toLocaleDateString('de-AT');
-            const isResolved = h.status === 'resolved';
+            const statusPresentation = getTimeoutStatusPresentation(h.status);
             const cleanResolutionNote = h.resolution_note?.trim();
 
             return (
@@ -595,6 +634,12 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                     >
                       {h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out'}
                     </span>
+                    {h.tag_label && (
+                      <BehaviorTagBadge
+                        label={h.tag_label}
+                        targetType={h.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                      />
+                    )}
                     {h.retroactive && (
                       <span className="rounded-full bg-surface-3 px-2 py-0.5 text-2xs font-bold text-on-surface-variant">
                         Nachtrag
@@ -610,33 +655,38 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                     &bdquo;{h.task_assignment}&ldquo;
                   </p>
 
-                  {isResolved && (cleanResolutionNote || h.resolved_by_short) && (
-                    <div className="text-xs text-positive flex items-start gap-1.5 pt-0.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span className="selectable">
-                        {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
-                        {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
-                        {h.resolved_by_short ? `Erledigt von ${h.resolved_by_short}` : null}
-                      </span>
-                    </div>
-                  )}
+                  {statusPresentation.showResolution &&
+                    (cleanResolutionNote || h.resolved_by_short) && (
+                      <div
+                        className={`text-xs ${statusPresentation.feedbackTextClass} flex items-start gap-1.5 pt-0.5`}
+                      >
+                        {statusPresentation.tone === 'critical' ? (
+                          <AlertCircle
+                            className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <CheckCircle2
+                            className="w-3.5 h-3.5 shrink-0 mt-0.5"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span className="selectable">
+                          {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
+                          {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
+                          {h.resolved_by_short
+                            ? `${statusPresentation.actorPrefix ?? 'Erledigt von'} ${h.resolved_by_short}`
+                            : null}
+                        </span>
+                      </div>
+                    )}
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 pt-0.5">
                   <span
-                    className={`rounded-full px-2.5 py-0.5 text-2xs font-bold ${
-                      h.status === 'no_show'
-                        ? 'bg-critical/15 text-critical-soft'
-                        : isResolved
-                          ? 'bg-positive-dim/15 text-positive'
-                          : 'bg-accent-dim/15 text-accent'
-                    }`}
+                    className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-2xs font-bold ${statusPresentation.badgeClass}`}
                   >
-                    {h.status === 'no_show'
-                      ? 'Nicht erschienen'
-                      : isResolved
-                        ? 'Erledigt'
-                        : 'Aktiv'}
+                    {statusPresentation.label}
                   </span>
                   {canDeleteTimeout(h) && (
                     <button
