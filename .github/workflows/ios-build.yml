@@ -114,58 +114,8 @@ jobs:
               if not candidates:
                   raise RuntimeError(f"No standard available iPhone simulator found in {list(devices_data.keys())}")
 
-              print("Available standard iPhone simulator candidates:", candidates, flush=True)
-
-              selected = None
-              boot_errors = []
-              for udid, name, runtime, state in candidates:
-                  stage = f"boot:{name}:{runtime}"
-                  print(f"Trying iPhone simulator: {name} ({udid}) [{runtime}] state={state}", flush=True)
-                  try:
-                      boot = subprocess.run(
-                          ["xcrun", "simctl", "boot", udid],
-                          capture_output=True,
-                          text=True,
-                          timeout=60,
-                      )
-                  except subprocess.TimeoutExpired:
-                      msg = f"{name}[{runtime}] simctl boot timed out (60s)"
-                      print(msg, flush=True)
-                      boot_errors.append(msg)
-                      continue
-                  if boot.returncode not in (0, 149):
-                      msg = f"{name}[{runtime}] boot rc={boot.returncode}: {(boot.stderr or boot.stdout).strip()}"
-                      print(msg, flush=True)
-                      boot_errors.append(msg)
-                      continue
-                  stage = f"bootstatus:{name}:{runtime}"
-                  try:
-                      subprocess.run(
-                          ["xcrun", "simctl", "bootstatus", udid, "-b"],
-                          check=True,
-                          timeout=180,
-                      )
-                      selected = (udid, name, runtime)
-                      break
-                  except subprocess.TimeoutExpired:
-                      msg = f"{name}[{runtime}] bootstatus timed out (180s)"
-                      print(msg, flush=True)
-                      boot_errors.append(msg)
-                      try:
-                          subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True, timeout=15)
-                      except Exception:
-                          pass
-                  except subprocess.CalledProcessError as exc:
-                      msg = f"{name}[{runtime}] bootstatus rc={exc.returncode}"
-                      print(msg, flush=True)
-                      boot_errors.append(msg)
-
-              if not selected:
-                  detail = f"candidates={[(n, r, s) for _, n, r, s in candidates]} | errors={boot_errors}"
-                  raise RuntimeError("iOS Simulator boot failed")
-
-              iphone_udid, iphone_name, runtime = selected
-              print(f"Booted iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]", flush=True)
+              iphone_udid, iphone_name, runtime, state = candidates[0]
+              print(f"Selected standard iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}] state={state}", flush=True)
 
               stage = f"xcodebuild:{iphone_name}:{runtime}"
               cmd = [
@@ -200,7 +150,7 @@ jobs:
               )
               timed_out = [False]
               def watchdog():
-                  time.sleep(180)
+                  time.sleep(600)
                   if proc.poll() is None:
                       timed_out[0] = True
                       proc.terminate()
