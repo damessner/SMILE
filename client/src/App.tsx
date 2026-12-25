@@ -515,7 +515,7 @@ export function App() {
                 .then(() => window.location.reload())
                 .catch(() => toast.error('Zurückwechseln fehlgeschlagen. Bitte neu anmelden.'));
             }}
-            className="rounded-md border border-amber-950/30 bg-amber-950/10 px-3 py-1 font-bold hover:bg-amber-950/20"
+            className="rounded-md border border-amber-950/30 bg-black/10 px-3 py-1 font-bold hover:bg-black/20"
           >
             Zurück zu meinem Konto
           </button>
