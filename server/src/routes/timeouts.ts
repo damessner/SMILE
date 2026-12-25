@@ -522,8 +522,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         isSchoolLeader(user),
         isLwDutyTeacher(user, now),
       ]);
-      const schoolWide = mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide);
-      if (!isLeader && !onLwDuty && !schoolWide) {
+      if (!isLeader && !onLwDuty) {
         return forbid(
           reply,
           'Die manuelle Lernwerkstatt-Erfassung ist nur für eingeteilte Lernwerkstatt-Aufsichten oder die Schulleitung verfügbar.',
@@ -578,7 +577,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         period: periodState.period,
         periodInfo: periodState.periodInfo,
         isSchoolHours: periodState.isSchoolHours,
-        canSelectSender: user.viewAs !== true && (isLeader || onLwDuty || schoolWide),
+        canSelectSender: user.viewAs !== true && (isLeader || onLwDuty),
         pupils: pupilRows,
         teachers: teacherRows,
         dayLessons: lessonRows,
@@ -617,9 +616,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         return reply.status(404).send({ error: 'Schüler nicht gefunden' });
       }
 
-      const allowed =
-        (await canActOnTimeout(user, pupil.classId)) ||
-        mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide);
+      const allowed = await canActOnTimeout(user, pupil.classId);
       if (!allowed) {
         return forbid(reply, 'Sie haben keinen Zugriff auf diese Klasse.');
       }
@@ -775,10 +772,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
     let effectiveSentByTeacherId = actorId;
     if (sentByTeacherId !== undefined && sentByTeacherId !== actorId) {
       const canOverrideSender =
-        onLwDuty ||
-        (await isSchoolLeader(user)) ||
-        (await isLwDutyTeacher(user)) ||
-        mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide);
+        onLwDuty || (await isSchoolLeader(user)) || (await isLwDutyTeacher(user));
       if (!canOverrideSender) {
         return forbid(reply, 'Sie dürfen kein Time-Out im Namen einer anderen Lehrkraft eintragen.');
       }
