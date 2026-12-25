@@ -57,26 +57,26 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
     }
     switch (level) {
       case 10:
-        return 'bg-emerald-950/80 text-positive border-emerald-600/70 hover:bg-emerald-900/90';
+        return 'bg-pyramid-pos-10 text-positive border-emerald-600/70 hover:bg-pyramid-pos-10-hover';
       case 9:
-        return 'bg-emerald-900/75 text-positive border-emerald-600/60 hover:bg-emerald-900/90';
+        return 'bg-pyramid-pos-9 text-positive border-emerald-600/60 hover:bg-pyramid-pos-9-hover';
       case 8:
-        return 'bg-emerald-900/60 text-positive border-emerald-700/60 hover:bg-emerald-800/80';
+        return 'bg-pyramid-pos-8 text-positive border-emerald-700/60 hover:bg-pyramid-pos-8-hover';
       case 7:
-        return 'bg-emerald-900/50 text-positive border-emerald-700/50 hover:bg-emerald-800/70';
+        return 'bg-pyramid-pos-7 text-positive border-emerald-700/50 hover:bg-pyramid-pos-7-hover';
       case 6:
-        return 'bg-emerald-900/40 text-positive border-emerald-700/40 hover:bg-emerald-800/60';
+        return 'bg-pyramid-pos-6 text-positive border-emerald-700/40 hover:bg-pyramid-pos-6-hover';
       case 5:
-        return 'bg-emerald-900/35 text-positive border-emerald-700/40 hover:bg-emerald-800/50';
+        return 'bg-pyramid-pos-5 text-positive border-emerald-700/40 hover:bg-pyramid-pos-5-hover';
       case 4:
-        return 'bg-emerald-900/30 text-positive border-emerald-800/50 hover:bg-emerald-800/50';
+        return 'bg-pyramid-pos-4 text-positive border-emerald-800/50 hover:bg-pyramid-pos-4-hover';
       case 3:
-        return 'bg-emerald-900/25 text-positive border-emerald-800/40 hover:bg-emerald-800/40';
+        return 'bg-pyramid-pos-3 text-positive border-emerald-800/40 hover:bg-pyramid-pos-3-hover';
       case 2:
-        return 'bg-emerald-900/20 text-positive border-emerald-800/35 hover:bg-emerald-800/40';
+        return 'bg-pyramid-pos-2 text-positive border-emerald-800/35 hover:bg-pyramid-pos-2-hover';
       case 1:
       default:
-        return 'bg-emerald-900/15 text-positive border-emerald-800/30 hover:bg-emerald-800/35';
+        return 'bg-pyramid-pos-1 text-positive border-emerald-800/30 hover:bg-pyramid-pos-1-hover';
     }
   };
 
@@ -90,26 +90,26 @@ export const BehaviorPyramid: React.FC<BehaviorPyramidProps> = ({
     }
     switch (level) {
       case -1:
-        return 'bg-amber-950/30 text-caution border-amber-800/40 hover:bg-amber-900/40';
+        return 'bg-pyramid-neg-1 text-caution border-amber-800/40 hover:bg-pyramid-neg-1-hover';
       case -2:
-        return 'bg-amber-950/40 text-caution border-amber-800/50 hover:bg-amber-900/50';
+        return 'bg-pyramid-neg-2 text-caution border-amber-800/50 hover:bg-pyramid-neg-2-hover';
       case -3:
-        return 'bg-orange-950/45 text-warning border-orange-800/50 hover:bg-orange-900/55';
+        return 'bg-pyramid-neg-3 text-warning border-orange-800/50 hover:bg-pyramid-neg-3-hover';
       case -4:
-        return 'bg-orange-950/55 text-warning border-orange-700/60 hover:bg-orange-900/65';
+        return 'bg-pyramid-neg-4 text-warning border-orange-700/60 hover:bg-pyramid-neg-4-hover';
       case -5:
-        return 'bg-rose-950/50 text-critical border-rose-800/50 hover:bg-rose-900/60';
+        return 'bg-pyramid-neg-5 text-critical border-rose-800/50 hover:bg-pyramid-neg-5-hover';
       case -6:
-        return 'bg-rose-950/60 text-critical border-rose-800/60 hover:bg-rose-900/70';
+        return 'bg-pyramid-neg-6 text-critical border-rose-800/60 hover:bg-pyramid-neg-6-hover';
       case -7:
-        return 'bg-rose-950/70 text-critical border-rose-700/70 hover:bg-rose-900/80';
+        return 'bg-pyramid-neg-7 text-critical border-rose-700/70 hover:bg-pyramid-neg-7-hover';
       case -8:
-        return 'bg-rose-950/80 text-critical border-rose-700/80 hover:bg-rose-900/90';
+        return 'bg-pyramid-neg-8 text-critical border-rose-700/80 hover:bg-pyramid-neg-8-hover';
       case -9:
-        return 'bg-red-950/90 text-critical border-red-600/85 hover:bg-red-900/90';
+        return 'bg-pyramid-neg-9 text-critical border-red-600/85 hover:bg-pyramid-neg-9-hover';
       case -10:
       default:
-        return 'bg-red-950 text-critical border-red-500 hover:bg-red-900';
+        return 'bg-pyramid-neg-10 text-critical border-red-500 hover:bg-pyramid-neg-10-hover';
     }
   };
 

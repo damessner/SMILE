@@ -1,4 +1,7 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const execFileMock = vi.hoisted(() => vi.fn());
 
@@ -45,8 +48,16 @@ function allArgvText(): string {
   return execFileMock.mock.calls.map((call) => [call[0], ...call[1]].join(' ')).join('\n');
 }
 
+let tmpDir: string;
+
 beforeEach(() => {
   execFileMock.mockReset();
+  tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'smile-pg-cli-test-'));
+});
+
+afterEach(() => {
+  fs.rmSync(tmpDir, { recursive: true, force: true });
+  vi.restoreAllMocks();
 });
 
 describe('pgConnection', () => {
@@ -79,7 +90,7 @@ describe('pg_dump / pg_restore invocation', () => {
   it('never puts the password or the credentialed URI in argv; it travels in PGPASSWORD', async () => {
     respondWith(null);
 
-    await runPgDump(DB_URL, 'C:\\tmp\\safety.dump');
+    await runPgDump(DB_URL, path.join(tmpDir, 'safety.dump'));
     const dumpArgv = allArgvText();
     expect(dumpArgv).not.toContain(PASSWORD);
     expect(dumpArgv).not.toContain(ENCODED_PASSWORD);
@@ -129,10 +140,92 @@ describe('pg_dump / pg_restore invocation', () => {
 
   it('keeps the password out of the error when pg_dump fails with no stderr', async () => {
     respondWith(failWith('ENOENT', ''));
-    const err = await runPgDump(DB_URL, 'C:\\tmp\\safety.dump').catch((e: unknown) => e);
+    const outPath = path.join(tmpDir, 'safety-enoent.dump');
+    const err = await runPgDump(DB_URL, outPath).catch((e: unknown) => e);
     expect((err as Error).message).not.toContain(PASSWORD);
     expect((err as Error).message).not.toContain('postgres://');
     expect((err as Error).message).toContain('ENOENT');
+    expect(fs.existsSync(outPath)).toBe(false);
+  });
+
+  it('pre-creates outPath with mode 0600 before spawning pg_dump and preserves it after', async () => {
+    const outPath = path.join(tmpDir, 'safety-0600.dump');
+    let existedBeforeExec = false;
+    let midMode: number | undefined;
+
+    execFileMock.mockImplementation((_command: string, args: string[], _options: any, cb: any) => {
+      const target = args[args.indexOf('-f') + 1];
+      existedBeforeExec = fs.existsSync(target);
+      if (process.platform !== 'win32') {
+        midMode = fs.statSync(target).mode & 0o777;
+      }
+      fs.writeFileSync(target, 'INERT_DUMP_MARKER\n');
+      cb(null, '', '');
+      return {} as any;
+    });
+
+    await runPgDump(DB_URL, outPath);
+
+    expect(existedBeforeExec).toBe(true);
+    expect(fs.existsSync(outPath)).toBe(true);
+    if (process.platform !== 'win32') {
+      expect(midMode).toBe(0o600);
+      expect(fs.statSync(outPath).mode & 0o777).toBe(0o600);
+    }
+  });
+
+  it('deletes partial safety dump files when pg_dump exits non-zero', async () => {
+    const outPath = path.join(tmpDir, 'safety-partial.dump');
+    let midMode: number | undefined;
+
+    execFileMock.mockImplementation((_command: string, args: string[], _options: any, cb: any) => {
+      const target = args[args.indexOf('-f') + 1];
+      fs.writeFileSync(target, 'INERT_DUMP_MARKER\n');
+      if (process.platform !== 'win32') {
+        midMode = fs.statSync(target).mode & 0o777;
+      }
+      const { err, stderr } = failWith(1, 'pg_dump: error: simulated mid-dump failure');
+      cb(err, '', stderr);
+      return {} as any;
+    });
+
+    const err = await runPgDump(DB_URL, outPath).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ToolError);
+    expect((err as ToolError).exitCode).toBe(1);
+    if (process.platform !== 'win32') {
+      expect(midMode).toBe(0o600);
+    }
+    expect(fs.existsSync(outPath)).toBe(false);
+  });
+
+  it('refuses to clobber an existing file at outPath without spawning pg_dump', async () => {
+    const outPath = path.join(tmpDir, 'existing.dump');
+    fs.writeFileSync(outPath, 'pre-existing content');
+    respondWith(null);
+
+    const err = await runPgDump(DB_URL, outPath).catch((e: unknown) => e);
+
+    expect((err as NodeJS.ErrnoException).code).toBe('EEXIST');
+    expect(execFileMock).not.toHaveBeenCalled();
+    expect(fs.readFileSync(outPath, 'utf8')).toBe('pre-existing content');
+  });
+
+  it('propagates unexpected chmod failures and cleans up outPath on POSIX', async () => {
+    if (process.platform === 'win32') return;
+    const outPath = path.join(tmpDir, 'safety-chmod-fail.dump');
+    respondWith(null);
+
+    const chmodSpy = vi
+      .spyOn(fs.promises, 'chmod')
+      .mockRejectedValueOnce(Object.assign(new Error('Operation not permitted'), { code: 'EPERM' }));
+
+    const err = await runPgDump(DB_URL, outPath).catch((e: unknown) => e);
+
+    expect((err as NodeJS.ErrnoException).code).toBe('EPERM');
+    expect(chmodSpy).toHaveBeenCalledWith(outPath, 0o600);
+    expect(execFileMock).not.toHaveBeenCalled();
+    expect(fs.existsSync(outPath)).toBe(false);
   });
 });
 
