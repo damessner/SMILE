@@ -48,6 +48,31 @@ struct LernwerkstattView: View {
     @State private var resolutionNote = ""
     @State private var resolveError: String?
 
+    @State private var behaviorTags: [BehaviorTag] = []
+    @State private var kvClassIds: Set<Int> = []
+    @State private var editingItem: TimeoutIncident?
+    @State private var editTaskAssignment = ""
+    @State private var editTagId: String? = nil
+    @State private var editResolutionNote = ""
+    @State private var isSavingEdit = false
+    @State private var editError: String?
+
+    private func canEditTimeout(_ item: TimeoutIncident) -> Bool {
+        guard !isReadOnly, let user = api.currentUser, user.viewAs != true else { return false }
+        if user.isSchoolLeadership { return true }
+        if let tid = user.teacherId, item.sent_by_teacher_id == tid { return true }
+        if kvClassIds.contains(item.class_id) { return true }
+        return false
+    }
+
+    private func beginEditing(_ item: TimeoutIncident) {
+        editingItem = item
+        editTaskAssignment = item.task_assignment
+        editTagId = item.tag_id
+        editResolutionNote = item.resolution_note ?? ""
+        editError = nil
+    }
+
     private var historyDateError: String? {
         guard historyDatePreset == .custom else { return nil }
         let fromIso = formatIsoDate(customFromDate)
@@ -297,6 +322,96 @@ struct LernwerkstattView: View {
             }
             .presentationDetents([.medium])
         }
+        .sheet(item: $editingItem) { item in
+            let isResolved = item.status == "resolved" || item.status == "no_show"
+            let hasAssignmentOrTag = item.isCooldown
+                || !editTaskAssignment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || editTagId != nil
+            NavigationStack {
+                Form {
+                    Section("Schüler*in") {
+                        LabeledContent("Name", value: item.pupil_name ?? "Schüler*in #\(item.pupil_id)")
+                        LabeledContent("Klasse", value: item.class_name ?? "–")
+                        LabeledContent("Art", value: item.isCooldown ? "❄️ Cool-Down" : "⏱️ Time-Out")
+                    }
+
+                    if let editError {
+                        Section {
+                            Text(editError)
+                                .foregroundStyle(.red)
+                                .font(.footnote)
+                        }
+                    }
+
+                    BehaviorTagGrid(
+                        targetType: item.isCooldown ? "cooldown" : "timeout",
+                        tags: behaviorTags,
+                        selectedTagId: $editTagId,
+                        accentColor: item.isCooldown ? .cyan : .orange
+                    )
+
+                    Section(item.isCooldown ? "Notiz (optional)" : "Arbeitsauftrag") {
+                        if !item.isCooldown {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(spacing: 6) {
+                                    ForEach(TimeoutAssignmentPresets.all, id: \.self) { preset in
+                                        Button {
+                                            Haptics.impact(.light)
+                                            editTaskAssignment = TimeoutAssignmentPresets.append(preset, to: editTaskAssignment)
+                                        } label: {
+                                            Text("+ \(preset)")
+                                                .font(.caption.weight(.semibold))
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 6)
+                                                .background(Color.orange.opacity(0.16), in: Capsule())
+                                                .overlay(
+                                                    Capsule()
+                                                        .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                                                )
+                                                .foregroundStyle(.orange)
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(.vertical, 2)
+                            }
+                        }
+                        TextField(
+                            item.isCooldown
+                                ? "Kurze Notiz zum Cool-Down…"
+                                : "z. B. Buch S. 42 Nr. 1–4 fertigstellen",
+                            text: $editTaskAssignment,
+                            axis: .vertical
+                        )
+                        .lineLimit(3...5)
+                    }
+
+                    if isResolved {
+                        Section("Rückmeldung aus der Lernwerkstatt") {
+                            TextField("Rückmeldung bearbeiten…", text: $editResolutionNote, axis: .vertical)
+                                .lineLimit(2...4)
+                        }
+                    }
+                }
+                .navigationTitle(item.isCooldown ? "Cool-Down bearbeiten" : "Time-Out bearbeiten")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Abbrechen") { editingItem = nil }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Speichern") {
+                            Task {
+                                await completeEdit(item)
+                            }
+                        }
+                        .fontWeight(.bold)
+                        .disabled(isSavingEdit || !hasAssignmentOrTag)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
         .task {
             await loadData()
         }
@@ -351,11 +466,31 @@ struct LernwerkstattView: View {
                 Text("von \(item.sent_by_short ?? "–")")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+
+                if canEditTimeout(item) {
+                    Button {
+                        Haptics.impact(.light)
+                        beginEditing(item)
+                    } label: {
+                        Image(systemName: "pencil")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(6)
+                            .background(Color.white.opacity(0.08), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(item.isCooldown ? "Cool-Down bearbeiten" : "Time-Out bearbeiten")
+                }
             }
 
-            Text(item.pupil_name ?? "Schüler*in #\(item.pupil_id)")
-                .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
+            HStack(spacing: 8) {
+                Text(item.pupil_name ?? "Schüler*in #\(item.pupil_id)")
+                    .font(.headline.weight(.bold))
+                    .foregroundStyle(.white)
+                if let tagLabel = item.tag_label, !tagLabel.isEmpty {
+                    BehaviorTagChip(label: tagLabel, color: item.isCooldown ? .cyan : .orange)
+                }
+            }
 
             if !item.task_assignment.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
@@ -466,6 +601,8 @@ struct LernwerkstattView: View {
 
         do {
             async let activeReq = api.getActiveTimeouts()
+            async let tagsReq: [BehaviorTag]? = try? api.getBehaviorTags()
+            async let classesReq: [SchoolClass]? = try? api.getClasses()
             async let historyReq: TimeoutHistoryPage? = hasDateError
                 ? nil
                 : try? api.getTimeoutHistory(
@@ -477,8 +614,14 @@ struct LernwerkstattView: View {
                     includeMeta: true
                 )
 
-            let (active, historyPage) = try await (activeReq, historyReq)
+            let (active, loadedTags, loadedClasses, historyPage) = try await (activeReq, tagsReq, classesReq, historyReq)
             self.activeItems = active
+            if let loadedTags {
+                self.behaviorTags = loadedTags
+            }
+            if let loadedClasses {
+                self.kvClassIds = Set(loadedClasses.filter { $0.isKv == true }.map(\.id))
+            }
             if let page = historyPage {
                 self.historyItems = page.items
                 self.historyTotal = page.total
@@ -581,6 +724,30 @@ struct LernwerkstattView: View {
         } catch {
             Haptics.notify(.error)
             errorMessage = error.localizedDescription
+        }
+    }
+
+    private func completeEdit(_ item: TimeoutIncident) async {
+        isSavingEdit = true
+        editError = nil
+        defer { isSavingEdit = false }
+
+        let isResolved = item.status == "resolved" || item.status == "no_show"
+        do {
+            try await api.updateTimeout(
+                id: item.id,
+                taskAssignment: editTaskAssignment,
+                tagId: editTagId,
+                includeTagId: true,
+                resolutionNote: isResolved ? editResolutionNote : nil,
+                includeResolutionNote: isResolved
+            )
+            Haptics.notify(.success)
+            editingItem = nil
+            await loadData()
+        } catch {
+            Haptics.notify(.error)
+            editError = error.localizedDescription
         }
     }
 

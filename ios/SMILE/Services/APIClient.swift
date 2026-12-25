@@ -1043,6 +1043,41 @@ final class APIClient: ObservableObject {
         }
     }
 
+    func updateTimeout(
+        id: String,
+        taskAssignment: String? = nil,
+        tagId: String? = nil,
+        includeTagId: Bool = false,
+        resolutionNote: String? = nil,
+        includeResolutionNote: Bool = false
+    ) async throws {
+        if isDemoMode {
+            demoService.updateTimeout(
+                id: id,
+                taskAssignment: taskAssignment,
+                tagId: tagId,
+                includeTagId: includeTagId,
+                resolutionNote: resolutionNote,
+                includeResolutionNote: includeResolutionNote
+            )
+            return
+        }
+        var body: [String: Any] = [:]
+        if let taskAssignment = taskAssignment {
+            body["taskAssignment"] = taskAssignment.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        if includeTagId {
+            let trimmedTag = tagId?.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["tagId"] = (trimmedTag?.isEmpty == false) ? trimmedTag! : NSNull()
+        }
+        if includeResolutionNote {
+            let trimmedRes = resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+            body["resolutionNote"] = (trimmedRes?.isEmpty == false) ? trimmedRes! : NSNull()
+        }
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        _ = try await perform("/timeouts/\(id)", method: "PATCH", rawBody: bodyData)
+    }
+
     func deleteTimeout(
         id: String,
         pupilName: String? = nil,

@@ -1,10 +1,11 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Check,
   CheckCircle2,
   Clock,
   FileText,
   Footprints,
+  Pencil,
   Plus,
   RefreshCw,
   Snowflake,
@@ -14,7 +15,10 @@ import {
 } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { RunRefreshOptions } from '../../app/refreshCoordinator';
+import type { BehaviorTag } from '../../types';
+import { BehaviorTagBadge } from '../BehaviorTagPicker';
 import { LiveRegion } from '../ui';
+import { TimeoutNoteEditor } from './TimeoutNoteEditor';
 import { useLiveClock } from './useLiveClock';
 
 export interface LernwerkstattPanelProps {
@@ -28,6 +32,9 @@ export interface LernwerkstattPanelProps {
   onNoShowTimeout?: (id: string, pupilName: string) => void;
   canDeleteTimeout: (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) => boolean;
   onDeleteTimeout: (id: string, pupilName: string) => void;
+  behaviorTags?: BehaviorTag[];
+  canEditTimeout?: (item: Pick<TimeoutItem, 'sent_by_teacher_id' | 'class_id'>) => boolean;
+  onTimeoutUpdated?: () => Promise<void> | void;
 }
 
 /** Live Lernwerkstatt supervisor view for active Time-Outs and Cool-Downs. */
@@ -41,7 +48,11 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
   onNoShowTimeout,
   canDeleteTimeout,
   onDeleteTimeout,
+  behaviorTags = [],
+  canEditTimeout,
+  onTimeoutUpdated,
 }) => {
+  const [editingTimeoutId, setEditingTimeoutId] = useState<string | null>(null);
   const hasUnarrived = activeTimeouts.some((item) => !item.arrived_at);
   const nowMs = useLiveClock(hasUnarrived);
   return (
@@ -228,21 +239,65 @@ export const LernwerkstattPanel: React.FC<LernwerkstattPanelProps> = ({
                         </div>
 
                         <div className="bg-surface-lowest/70 border border-hairline rounded-xl p-3">
-                          <div
-                            className={`flex items-center gap-1.5 text-2xs font-bold uppercase mb-1 ${
-                              item.kind === 'cooldown' ? 'text-info' : 'text-accent'
-                            }`}
-                          >
-                            <FileText className="w-3.5 h-3.5" aria-hidden="true" />
-                            <span>
-                              {item.kind === 'cooldown'
-                                ? 'Notiz / Beobachtung:'
-                                : 'Arbeitsauftrag:'}
-                            </span>
+                          <div className="flex items-center justify-between gap-2 mb-1">
+                            <div
+                              className={`flex items-center gap-1.5 text-2xs font-bold uppercase ${
+                                item.kind === 'cooldown' ? 'text-info' : 'text-accent'
+                              }`}
+                            >
+                              <FileText className="w-3.5 h-3.5" aria-hidden="true" />
+                              <span>
+                                {item.kind === 'cooldown'
+                                  ? 'Notiz / Beobachtung:'
+                                  : 'Arbeitsauftrag:'}
+                              </span>
+                            </div>
+                            {canEditTimeout?.(item) && editingTimeoutId !== item.id && (
+                              <button
+                                type="button"
+                                onClick={() => setEditingTimeoutId(item.id)}
+                                className="focus-ring pressable p-1.5 rounded-lg text-on-surface-variant hover:text-on-surface hover:bg-surface-3 transition"
+                                title={
+                                  item.kind === 'cooldown'
+                                    ? 'Notiz bearbeiten'
+                                    : 'Arbeitsauftrag bearbeiten'
+                                }
+                                aria-label={
+                                  item.kind === 'cooldown'
+                                    ? `Notiz von ${item.pupil_name} bearbeiten`
+                                    : `Arbeitsauftrag von ${item.pupil_name} bearbeiten`
+                                }
+                              >
+                                <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                              </button>
+                            )}
                           </div>
-                          <p className="text-sm text-on-surface leading-relaxed selectable">
-                            &bdquo;{item.task_assignment}&ldquo;
-                          </p>
+                          {item.tag_label && editingTimeoutId !== item.id && (
+                            <div className="mb-1.5">
+                              <BehaviorTagBadge
+                                label={item.tag_label}
+                                targetType={item.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                              />
+                            </div>
+                          )}
+                          <TimeoutNoteEditor
+                            timeoutId={item.id}
+                            kind={item.kind}
+                            status={item.status}
+                            taskAssignment={item.task_assignment}
+                            tagId={item.tag_id}
+                            resolutionNote={item.resolution_note}
+                            behaviorTags={behaviorTags}
+                            canEdit={Boolean(canEditTimeout?.(item))}
+                            isEditing={editingTimeoutId === item.id}
+                            hideReadOnlyTrigger
+                            onStartEdit={() => setEditingTimeoutId(item.id)}
+                            onCancelEdit={() => setEditingTimeoutId(null)}
+                            onSaved={async () => {
+                              setEditingTimeoutId(null);
+                              await onTimeoutUpdated?.();
+                            }}
+                          />
                         </div>
                       </div>
 

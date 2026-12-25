@@ -2,10 +2,14 @@ package at.ac.mstelfs.smile.ui
 
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.filled.AcUnit
 import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
@@ -53,6 +58,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -61,6 +67,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
+import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.ui.theme.SmileBackground
 import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
@@ -70,7 +77,7 @@ import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LernwerkstattScreen(
     api: ApiClient,
@@ -100,6 +107,32 @@ fun LernwerkstattScreen(
     var noShowItem by remember { mutableStateOf<TimeoutIncident?>(null) }
     var resolutionNote by remember { mutableStateOf("") }
     var resolveError by remember { mutableStateOf<String?>(null) }
+
+    val currentUser by api.currentUser.collectAsState()
+    var behaviorTags by remember { mutableStateOf<List<BehaviorTag>>(emptyList()) }
+    var kvClassIds by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var editingItem by remember { mutableStateOf<TimeoutIncident?>(null) }
+    var editTaskAssignment by remember { mutableStateOf("") }
+    var editTagId by remember { mutableStateOf<String?>(null) }
+    var editResolutionNote by remember { mutableStateOf("") }
+    var isSavingEdit by remember { mutableStateOf(false) }
+    var editError by remember { mutableStateOf<String?>(null) }
+
+    fun canEditTimeout(item: TimeoutIncident): Boolean {
+        val user = currentUser ?: return false
+        if (isReadOnly || user.viewAs == true) return false
+        if (user.isSchoolLeadership) return true
+        if (user.teacherId != null && item.sentByTeacherId == user.teacherId) return true
+        if (item.classId in kvClassIds) return true
+        return false
+    }
+
+    LaunchedEffect(api) {
+        runCatching { api.getBehaviorTags() }.onSuccess { behaviorTags = it }
+        runCatching { api.getClasses() }.onSuccess { clsList ->
+            kvClassIds = clsList.filter { it.isKv == true }.mapTo(HashSet()) { it.id }
+        }
+    }
 
     suspend fun triggerRefresh() {
         isRefreshing = true
@@ -371,6 +404,15 @@ fun LernwerkstattScreen(
                         IncidentRow(
                             item = item,
                             isReadOnly = isReadOnly,
+                            canEdit = canEditTimeout(item),
+                            onEdit = {
+                                Haptics.run { view.impact() }
+                                editTaskAssignment = item.taskAssignment
+                                editTagId = item.tagId
+                                editResolutionNote = item.resolutionNote ?: ""
+                                editError = null
+                                editingItem = item
+                            },
                             onCheckIn = {
                                 if (!isReadOnly) {
                                     Haptics.run { view.impact() }
@@ -488,6 +530,128 @@ fun LernwerkstattScreen(
         )
     }
 
+    // Edit dialog
+    if (!isReadOnly) {
+        editingItem?.let { item ->
+            val isResolved = item.status == "resolved" || item.status == "no_show"
+            val hasAssignmentOrTag = item.isCooldown || editTaskAssignment.trim().isNotEmpty() || editTagId != null
+            AlertDialog(
+                onDismissRequest = { if (!isSavingEdit) editingItem = null },
+                containerColor = SmileSurfaceCard,
+                title = {
+                    Text(
+                        if (item.isCooldown) "Cool-Down bearbeiten" else "Time-Out bearbeiten",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                    )
+                },
+                text = {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            "${item.pupilName ?: "Schüler*in #${item.pupilId}"} · Klasse ${item.className ?: "–"}",
+                            color = Color.White.copy(alpha = 0.8f),
+                            fontSize = 13.sp,
+                        )
+                        BehaviorTagGrid(
+                            targetType = if (item.isCooldown) "cooldown" else "timeout",
+                            tags = behaviorTags,
+                            selectedTagId = editTagId,
+                            accentColor = if (item.isCooldown) Cyan else Orange,
+                            onSelectTag = { editTagId = it },
+                        )
+                        if (!item.isCooldown) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                TIMEOUT_ASSIGNMENT_PRESETS.forEach { preset ->
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(CircleShape)
+                                            .background(Orange.copy(alpha = 0.16f))
+                                            .border(1.dp, Orange.copy(alpha = 0.35f), CircleShape)
+                                            .clickable {
+                                                Haptics.run { view.impact() }
+                                                editTaskAssignment = appendAssignmentPreset(editTaskAssignment, preset)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    ) {
+                                        Text("+ $preset", color = Orange, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = editTaskAssignment,
+                            onValueChange = { editTaskAssignment = it },
+                            label = { Text(if (item.isCooldown) "Notiz (optional)" else "Arbeitsauftrag") },
+                            placeholder = {
+                                Text(
+                                    if (item.isCooldown) "Kurze Notiz zum Cool-Down…"
+                                    else "z. B. Buch S. 42 Nr. 1–4 fertigstellen",
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            minLines = 2,
+                            maxLines = 4,
+                        )
+                        if (isResolved) {
+                            OutlinedTextField(
+                                value = editResolutionNote,
+                                onValueChange = { editResolutionNote = it },
+                                label = { Text("Rückmeldung aus der Lernwerkstatt") },
+                                placeholder = { Text("Rückmeldung bearbeiten…") },
+                                modifier = Modifier.fillMaxWidth(),
+                                minLines = 2,
+                                maxLines = 4,
+                            )
+                        }
+                        editError?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        enabled = !isSavingEdit && hasAssignmentOrTag,
+                        onClick = {
+                            scope.launch {
+                                isSavingEdit = true
+                                editError = null
+                                try {
+                                    api.updateTimeout(
+                                        id = item.id,
+                                        taskAssignment = editTaskAssignment,
+                                        tagId = editTagId,
+                                        includeTagId = true,
+                                        resolutionNote = if (isResolved) editResolutionNote else null,
+                                        includeResolutionNote = isResolved,
+                                    )
+                                    Haptics.run { view.notify(true) }
+                                    editingItem = null
+                                    viewModel.loadData()
+                                } catch (e: Exception) {
+                                    Haptics.run { view.notify(false) }
+                                    editError = e.localizedMessage ?: "Speichern fehlgeschlagen"
+                                } finally {
+                                    isSavingEdit = false
+                                }
+                            }
+                        },
+                    ) {
+                        Text(if (isSavingEdit) "Speichert…" else "Speichern", fontWeight = FontWeight.Bold)
+                    }
+                },
+                dismissButton = {
+                    TextButton(enabled = !isSavingEdit, onClick = { editingItem = null }) {
+                        Text("Abbrechen")
+                    }
+                },
+            )
+        }
+    }
+
     // Resolve dialog
     if (!isReadOnly) {
         resolvingItem?.let { item ->
@@ -567,6 +731,8 @@ private fun SegmentButton(text: String, selected: Boolean, modifier: Modifier = 
 private fun IncidentRow(
     item: TimeoutIncident,
     isReadOnly: Boolean,
+    canEdit: Boolean = false,
+    onEdit: () -> Unit = {},
     onCheckIn: () -> Unit,
     onNoShow: () -> Unit,
     onResolve: () -> Unit,
@@ -635,9 +801,30 @@ private fun IncidentRow(
             }
             Spacer(Modifier.weight(1f))
             Text("von ${item.sentByShort ?: "–"}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            if (canEdit) {
+                IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.size(28.dp),
+                ) {
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = if (item.isCooldown) "Cool-Down bearbeiten" else "Time-Out bearbeiten",
+                        tint = Color.White.copy(alpha = 0.7f),
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
         }
 
-        Text(item.pupilName ?: "Schüler*in #${item.pupilId}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(item.pupilName ?: "Schüler*in #${item.pupilId}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            item.tagLabel?.takeIf { it.isNotBlank() }?.let { tagLabel ->
+                BehaviorTagChip(label = tagLabel, color = if (item.isCooldown) Cyan else Orange)
+            }
+        }
 
         if (item.taskAssignment.isNotEmpty()) {
             Column(

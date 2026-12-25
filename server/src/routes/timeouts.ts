@@ -1,11 +1,12 @@
 import { Readable } from 'node:stream';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lte, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, getPool } from '../db/index.js';
 import {
   auditLogs,
   behaviorCards,
+  behaviorTags,
   pupils,
   schoolClasses,
   teachers,
@@ -342,8 +343,8 @@ async function prepareActiveTimeoutTransition(
 
 async function broadcastTimeoutIncidentEvent(
   payload: {
-    type: 'TIMEOUT_RESOLVED' | 'TIMEOUT_CHECKED_IN' | 'TIMEOUT_NO_SHOW';
-    incident: TimeoutIncidentRow;
+    type: 'TIMEOUT_RESOLVED' | 'TIMEOUT_CHECKED_IN' | 'TIMEOUT_NO_SHOW' | 'TIMEOUT_UPDATED';
+    incident: TimeoutIncidentRow & { tagLabel?: string | null };
   },
   actorTeacherId: number | null | undefined,
 ): Promise<void> {
@@ -1596,6 +1597,251 @@ return reply.send(rows.rows);
 
     return reply.send(responseBody);
   });
+
+  /**
+   * PATCH /api/timeouts/:id — edit taskAssignment, tagId, and (for resolved records)
+   * resolutionNote in place without deleting/recreating the incident.
+   *
+   * Matches the permission model of PUT /api/cards/:id/note: allowed for the issuing
+   * teacher, homeroom head (KV) of that class, school leadership, and admins.
+   * Preserves arrived_at, checked_in_by, sent_at, recorded_at, and red_card_id, and
+   * does not re-trigger notifications, WebUntis syncs, or escalation checks.
+   */
+  fastify.patch(
+    '/:id',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        params: {
+          type: 'object',
+          required: ['id'],
+          additionalProperties: false,
+          properties: {
+            id: { type: 'string', minLength: 1 },
+          },
+        },
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          properties: {
+            taskAssignment: { type: 'string', nullable: true, maxLength: 2000 },
+            tagId: { type: 'string', nullable: true, maxLength: 64 },
+            resolutionNote: { type: 'string', nullable: true, maxLength: 2000 },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+      if (user.viewAs === true) {
+        return reply.status(403).send({
+          error: 'Im Ansichtsmodus können Time-Out Einträge nicht bearbeitet werden.',
+        });
+      }
+
+      const { id } = request.params as { id: string };
+      if (!parseUuidParam(id)) {
+        return badRequest(reply, 'Ungültige Time-Out-ID.');
+      }
+
+      const [existing] = await db
+        .select()
+        .from(timeoutIncidents)
+        .where(eq(timeoutIncidents.id, id))
+        .limit(1);
+      if (!existing) {
+        return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+      }
+
+      const access = await getClassAccess(user, existing.classId);
+      if (!access.exists) {
+        return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      }
+
+      const isIssuer = isTimeoutIssuer(user, existing);
+      const allowed = isIssuer || access.isKv || access.isHeadmaster || access.isAdmin;
+      if (!allowed) {
+        return reply.status(403).send({
+          error:
+            'Nur die ausstellende Lehrperson, der Klassenvorstand oder die Schulleitung kann diesen Time-Out Eintrag bearbeiten.',
+        });
+      }
+
+      const pupil = await findPupilInClass(existing.pupilId, existing.classId, {
+        allowArchived: true,
+      });
+      if (!pupil) {
+        return badRequest(reply, 'Dieser Schüler gehört nicht zu dieser Klasse.');
+      }
+
+      const { taskAssignment, tagId, resolutionNote } = (request.body ?? {}) as {
+        taskAssignment?: string | null;
+        tagId?: string | null;
+        resolutionNote?: string | null;
+      };
+
+      const isCooldown = existing.kind === 'cooldown';
+      const targetType = isCooldown ? 'cooldown' : 'timeout';
+
+      if (resolutionNote !== undefined && existing.status !== 'resolved') {
+        return badRequest(
+          reply,
+          'Die Rückmeldung kann nur bei abgeschlossenen Lernwerkstatt-Einträgen bearbeitet werden.',
+        );
+      }
+
+      let nextTagId: string | null = existing.tagId ?? null;
+      let nextTagLabel: string | null | undefined;
+      if (tagId !== undefined) {
+        if (tagId === null || tagId.trim() === '') {
+          nextTagId = null;
+          nextTagLabel = null;
+        } else {
+          const validation = await validateBehaviorTag(tagId, targetType, {
+            allowInactiveId: existing.tagId ?? null,
+          });
+          if (!validation.ok) {
+            return badRequest(reply, validation.error);
+          }
+          nextTagId = validation.tag.id;
+          nextTagLabel = validation.tag.label;
+        }
+      }
+
+      // Resolve existing tag label if needed for fallback task text or linked behavior_card sync.
+      let resolvedTagLabel: string | null = nextTagLabel ?? null;
+      if (nextTagLabel === undefined && nextTagId) {
+        const [existingTag] = await db
+          .select({ label: behaviorTags.label })
+          .from(behaviorTags)
+          .where(eq(behaviorTags.id, nextTagId))
+          .limit(1);
+        resolvedTagLabel = existingTag?.label ?? null;
+      }
+
+      let cleanTask: string;
+      let storedTask: string;
+      if (taskAssignment !== undefined) {
+        cleanTask = taskAssignment?.trim() ?? '';
+        if (cleanTask.length > 2000) {
+          return badRequest(reply, 'Der Arbeitsauftrag ist zu lang.');
+        }
+        if (!isCooldown && !cleanTask && !nextTagId) {
+          return badRequest(
+            reply,
+            'Für ein Time-Out ist ein Verhaltenstag oder ein konkreter Arbeitsauftrag erforderlich.',
+          );
+        }
+        storedTask = cleanTask || resolvedTagLabel || 'Cool-Down';
+      } else {
+        cleanTask = existing.taskAssignment.trim();
+        storedTask = existing.taskAssignment;
+        if (!isCooldown && !cleanTask && !nextTagId) {
+          return badRequest(
+            reply,
+            'Für ein Time-Out ist ein Verhaltenstag oder ein konkreter Arbeitsauftrag erforderlich.',
+          );
+        }
+      }
+
+      if (storedTask.length > 2000) {
+        return badRequest(reply, 'Der Arbeitsauftrag ist zu lang.');
+      }
+
+      let nextResolutionNote: string | null = existing.resolutionNote ?? null;
+      if (resolutionNote !== undefined) {
+        const trimmedRes = resolutionNote?.trim() || null;
+        if (trimmedRes && trimmedRes.length > 2000) {
+          return badRequest(reply, 'Der Hinweis ist zu lang.');
+        }
+        nextResolutionNote = trimmedRes;
+      }
+
+      const taskChanged = storedTask !== existing.taskAssignment;
+      const tagChanged = nextTagId !== (existing.tagId ?? null);
+      const resolutionNoteChanged =
+        resolutionNote !== undefined && nextResolutionNote !== (existing.resolutionNote ?? null);
+
+      if (!taskChanged && !tagChanged && !resolutionNoteChanged) {
+        const unchangedIncident =
+          nextTagLabel !== undefined ? { ...existing, tagLabel: nextTagLabel } : existing;
+        return reply.send({ success: true, incident: unchangedIncident });
+      }
+
+      const updated = await db.transaction(async (tx) => {
+        const updateSet: {
+          taskAssignment: string;
+          tagId: string | null;
+          resolutionNote?: string | null;
+        } = {
+          taskAssignment: storedTask,
+          tagId: nextTagId,
+        };
+        if (resolutionNote !== undefined) {
+          updateSet.resolutionNote = nextResolutionNote;
+        }
+
+        const [row] = await tx
+          .update(timeoutIncidents)
+          .set(updateSet)
+          .where(eq(timeoutIncidents.id, id))
+          .returning();
+
+        if (!row) return null;
+
+        if (existing.redCardId && (taskChanged || tagChanged)) {
+          const cardTaskText =
+            resolvedTagLabel && storedTask === resolvedTagLabel ? '' : storedTask;
+          const combinedNote =
+            combineTagAndNote(resolvedTagLabel, cardTaskText) ?? storedTask;
+          await tx
+            .update(behaviorCards)
+            .set({
+              note: combinedNote,
+              tagId: nextTagId,
+            })
+            .where(and(eq(behaviorCards.id, existing.redCardId), isNull(behaviorCards.revokedAt)));
+        }
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'TIMEOUT_UPDATED',
+          entity: 'timeout_incident',
+          entityId: id,
+          payload: {
+            pupilId: existing.pupilId,
+            classId: existing.classId,
+            kind: existing.kind,
+            previousTaskAssignment: existing.taskAssignment,
+            taskAssignment: storedTask,
+            previousTagId: existing.tagId ?? null,
+            tagId: nextTagId,
+            previousResolutionNote: existing.resolutionNote ?? null,
+            resolutionNote: nextResolutionNote,
+            redCardId: existing.redCardId ?? null,
+            updatedByIssuer: isIssuer,
+          },
+        });
+
+        return row;
+      });
+
+      if (!updated) {
+        return reply.status(404).send({ error: 'Time-Out Eintrag nicht gefunden' });
+      }
+
+      const responseIncident =
+        nextTagLabel !== undefined ? { ...updated, tagLabel: nextTagLabel } : updated;
+
+      await broadcastTimeoutIncidentEvent(
+        { type: 'TIMEOUT_UPDATED', incident: responseIncident },
+        safeTeacherId(user.teacherId),
+      );
+
+      return reply.send({ success: true, incident: responseIncident });
+    },
+  );
 
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 const HISTORY_EXPORT_MAX_ROWS = 10_000;

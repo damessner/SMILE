@@ -88,6 +88,7 @@ describe('useLiveSync event handling symmetry', () => {
       'TIMEOUT_RESOLVED',
       'TIMEOUT_NO_SHOW',
       'TIMEOUT_OVERDUE',
+      'TIMEOUT_UPDATED',
       'TIMEOUT_DELETED',
       'TIMEOUT_ESCALATION_UPDATED',
       'FINAL_RANK_CONFIRMED',

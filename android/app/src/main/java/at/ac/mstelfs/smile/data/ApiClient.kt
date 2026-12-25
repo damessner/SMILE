@@ -1142,6 +1142,41 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         performNoContent("/timeouts", method = "POST", bodyJson = body, idempotencyKey = idempotencyKey)
     }
 
+    suspend fun updateTimeout(
+        id: String,
+        taskAssignment: String? = null,
+        tagId: String? = null,
+        includeTagId: Boolean = false,
+        resolutionNote: String? = null,
+        includeResolutionNote: Boolean = false,
+    ) {
+        if (isDemoMode.value) {
+            demoService.updateTimeout(
+                id = id,
+                taskAssignment = taskAssignment,
+                tagId = tagId,
+                includeTagId = includeTagId,
+                resolutionNote = resolutionNote,
+                includeResolutionNote = includeResolutionNote,
+            )
+            return
+        }
+        val body = jsonBody {
+            if (taskAssignment != null) {
+                put("taskAssignment", taskAssignment.trim())
+            }
+            if (includeTagId) {
+                val cleanTag = tagId?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanTag != null) put("tagId", cleanTag) else put("tagId", JsonNull)
+            }
+            if (includeResolutionNote) {
+                val cleanRes = resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
+                if (cleanRes != null) put("resolutionNote", cleanRes) else put("resolutionNote", JsonNull)
+            }
+        }
+        performNoContent("/timeouts/$id", method = "PATCH", bodyJson = body)
+    }
+
     suspend fun resolveTimeout(
         id: String,
         resolutionNote: String?,

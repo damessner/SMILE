@@ -205,6 +205,7 @@ export interface PupilBehaviorProfile {
   }>;
   timeouts: Array<{
     id: string;
+    sent_by_teacher_id?: number | null;
     sent_at: string;
     recorded_at?: string | null;
     retroactive?: boolean;

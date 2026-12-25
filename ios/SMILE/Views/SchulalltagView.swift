@@ -1594,6 +1594,22 @@ private func smileLessonStatus(now: Date = Date()) -> (inActiveLesson: Bool, sug
     return (false, prevDate, 6)
 }
 
+enum TimeoutAssignmentPresets {
+    static let all: [String] = [
+        "Arbeitsblatt fertigstellen",
+        "Buchseiten bearbeiten",
+        "Übungsaufgaben im Heft",
+        "Reflexionsbogen ausfüllen",
+    ]
+
+    static func append(_ preset: String, to current: String) -> String {
+        let trimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty { return preset }
+        if trimmed.lowercased().contains(preset.lowercased()) { return trimmed }
+        return "\(trimmed), \(preset)"
+    }
+}
+
 struct ActionConfirmSheet: View {
     @EnvironmentObject var api: APIClient
     @Environment(\.dismiss) private var dismiss
@@ -1678,6 +1694,31 @@ struct ActionConfirmSheet: View {
                 )
 
                 Section(noteSectionTitle) {
+                    if action.kind == .timeout {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(TimeoutAssignmentPresets.all, id: \.self) { preset in
+                                    Button {
+                                        Haptics.impact(.light)
+                                        note = TimeoutAssignmentPresets.append(preset, to: note)
+                                    } label: {
+                                        Text("+ \(preset)")
+                                            .font(.caption.weight(.semibold))
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(Color.orange.opacity(0.16), in: Capsule())
+                                            .overlay(
+                                                Capsule()
+                                                    .stroke(Color.orange.opacity(0.35), lineWidth: 1)
+                                            )
+                                            .foregroundStyle(.orange)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.vertical, 2)
+                        }
+                    }
                     TextField(
                         action.kind == .timeout
                             ? "z. B. Buch S. 42 Nr. 1–4 fertigstellen"

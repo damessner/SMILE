@@ -8,6 +8,7 @@ import {
   X,
 } from 'lucide-react';
 import { Button, Dialog, FormField } from '../ui';
+import { TIMEOUT_ASSIGNMENT_PRESETS, appendAssignmentPreset } from './timeoutPresets';
 import { BehaviorTagPicker } from '../BehaviorTagPicker';
 import type { BehaviorTag } from '../../types';
 
@@ -653,17 +654,43 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 className=""
                 required={!isCooldown && !timeoutTagId}
               >
-                <textarea
-                  rows={4}
-                  value={timeoutTask}
-                  onChange={(e) => setTimeoutTask(e.target.value)}
-                  placeholder={
-                    isCooldown
-                      ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
-                      : 'Geben Sie hier die Aufgaben oder Arbeitsblätter an, die der Schüler in der Lernwerkstatt bearbeiten muss...'
-                  }
-                  className={`field w-full p-3.5 rounded-2xl bg-surface-0 ${isCooldown ? 'border-info focus:border-sky-400' : 'border-accent focus:border-amber-400'} text-sm focus-ring`}
-                />
+                {(controlProps) => (
+                  <div className="space-y-2">
+                    {!isCooldown && (
+                      <fieldset
+                        className="flex flex-wrap gap-1.5 border-0 p-0 m-0"
+                        aria-label="Schnellauswahl Arbeitsauftrag"
+                      >
+                        {TIMEOUT_ASSIGNMENT_PRESETS.map((preset) => (
+                          <button
+                            key={preset}
+                            type="button"
+                            disabled={submittingTimeout}
+                            onClick={() =>
+                              setTimeoutTask((prev) => appendAssignmentPreset(prev, preset))
+                            }
+                            className="pressable focus-ring px-3 py-1 rounded-full bg-surface-2 hover:bg-surface-3 border border-hairline text-xs font-medium text-on-surface transition disabled:opacity-50"
+                          >
+                            {preset}
+                          </button>
+                        ))}
+                      </fieldset>
+                    )}
+                    <textarea
+                      {...controlProps}
+                      rows={4}
+                      maxLength={2000}
+                      value={timeoutTask}
+                      onChange={(e) => setTimeoutTask(e.target.value)}
+                      placeholder={
+                        isCooldown
+                          ? 'z.B. Kurze Auszeit zur Beruhigung, kurze Beobachtung...'
+                          : 'Geben Sie hier die Aufgaben oder Arbeitsblätter an, die der Schüler in der Lernwerkstatt bearbeiten muss...'
+                      }
+                      className={`field w-full p-3.5 rounded-2xl bg-surface-0 ${isCooldown ? 'border-info focus:border-sky-400' : 'border-accent focus:border-amber-400'} text-sm focus-ring`}
+                    />
+                  </div>
+                )}
               </FormField>
 
               <div className="flex flex-wrap items-center justify-end gap-2 pt-2">

@@ -5,11 +5,12 @@ import {
   Clock,
   Download,
   Loader2,
+  Pencil,
   Trash2,
   TriangleAlert,
 } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
-import type { SchoolClass } from '../../types';
+import type { BehaviorTag, SchoolClass } from '../../types';
 import {
   exportTimeoutHistoryCsv,
   getTimeoutHistory,
@@ -17,7 +18,9 @@ import {
   type TimeoutHistoryPageResponse,
   type TimeoutHistoryParams,
 } from '../../services/api';
+import { BehaviorTagBadge } from '../BehaviorTagPicker';
 import { LiveRegion, SearchInput, formatCountStatus } from '../ui';
+import { TimeoutNoteEditor } from './TimeoutNoteEditor';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year' | 'custom';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
@@ -119,6 +122,9 @@ export interface LernwerkstattHistoryPanelProps {
   refreshKey: number;
   canDeleteTimeout: (item: Pick<TimeoutItem, 'sent_by_teacher_id'>) => boolean;
   onDeleteTimeout: (id: string, pupilName: string) => void;
+  behaviorTags?: BehaviorTag[];
+  canEditTimeout?: (item: Pick<TimeoutItem, 'sent_by_teacher_id' | 'class_id'>) => boolean;
+  onTimeoutUpdated?: () => Promise<void> | void;
 }
 
 export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps> = ({
@@ -129,7 +135,11 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   refreshKey,
   canDeleteTimeout,
   onDeleteTimeout,
+  behaviorTags = [],
+  canEditTimeout,
+  onTimeoutUpdated,
 }) => {
+  const [editingTimeoutId, setEditingTimeoutId] = useState<string | null>(null);
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedClassId, setSelectedClassId] = useState<string>('');
@@ -606,19 +616,51 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                     </span>
                   </div>
 
-                  <p className="text-xs text-on-surface-variant italic selectable">
-                    &bdquo;{h.task_assignment}&ldquo;
-                  </p>
-
-                  {isResolved && (cleanResolutionNote || h.resolved_by_short) && (
-                    <div className="text-xs text-positive flex items-start gap-1.5 pt-0.5">
-                      <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
-                      <span className="selectable">
-                        {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
-                        {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
-                        {h.resolved_by_short ? `Erledigt von ${h.resolved_by_short}` : null}
-                      </span>
+                  {h.tag_label && editingTimeoutId !== h.id && (
+                    <div className="pt-0.5">
+                      <BehaviorTagBadge
+                        label={h.tag_label}
+                        targetType={h.kind === 'cooldown' ? 'cooldown' : 'timeout'}
+                      />
                     </div>
+                  )}
+
+                  {editingTimeoutId === h.id ? (
+                    <TimeoutNoteEditor
+                      timeoutId={h.id}
+                      kind={h.kind}
+                      status={h.status}
+                      taskAssignment={h.task_assignment}
+                      tagId={h.tag_id}
+                      resolutionNote={h.resolution_note}
+                      behaviorTags={behaviorTags}
+                      canEdit={Boolean(canEditTimeout?.(h))}
+                      isEditing
+                      hideReadOnlyTrigger
+                      onStartEdit={() => setEditingTimeoutId(h.id)}
+                      onCancelEdit={() => setEditingTimeoutId(null)}
+                      onSaved={async () => {
+                        setEditingTimeoutId(null);
+                        await onTimeoutUpdated?.();
+                      }}
+                    />
+                  ) : (
+                    <>
+                      <p className="text-xs text-on-surface-variant italic selectable">
+                        &bdquo;{h.task_assignment}&ldquo;
+                      </p>
+
+                      {isResolved && (cleanResolutionNote || h.resolved_by_short) && (
+                        <div className="text-xs text-positive flex items-start gap-1.5 pt-0.5">
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5" aria-hidden="true" />
+                          <span className="selectable">
+                            {cleanResolutionNote ? `Rückmeldung: ${cleanResolutionNote}` : null}
+                            {cleanResolutionNote && h.resolved_by_short ? ' · ' : null}
+                            {h.resolved_by_short ? `Erledigt von ${h.resolved_by_short}` : null}
+                          </span>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
 
@@ -638,6 +680,17 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
                         ? 'Erledigt'
                         : 'Aktiv'}
                   </span>
+                  {canEditTimeout?.(h) && editingTimeoutId !== h.id && (
+                    <button
+                      type="button"
+                      onClick={() => setEditingTimeoutId(h.id)}
+                      className="icon-button pressable focus-ring text-on-surface-variant hover:text-on-surface"
+                      title="Eintrag bearbeiten"
+                      aria-label={`Time-Out von ${h.pupil_name} bearbeiten`}
+                    >
+                      <Pencil className="w-3.5 h-3.5" aria-hidden="true" />
+                    </button>
+                  )}
                   {canDeleteTimeout(h) && (
                     <button
                       type="button"

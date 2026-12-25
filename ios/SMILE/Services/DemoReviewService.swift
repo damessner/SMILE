@@ -815,6 +815,65 @@ final class DemoReviewService {
         )
     }
 
+    func updateTimeout(
+        id: String,
+        taskAssignment: String? = nil,
+        tagId: String? = nil,
+        includeTagId: Bool = false,
+        resolutionNote: String? = nil,
+        includeResolutionNote: Bool = false
+    ) {
+        guard let idx = timeouts.firstIndex(where: { $0.id == id }) else { return }
+        let old = timeouts[idx]
+        let nextTagId: String?
+        let nextTagLabel: String?
+        if includeTagId {
+            let resolved = tagId.flatMap { tid in behaviorTags.first(where: { $0.id == tid }) }
+            nextTagId = resolved?.id
+            nextTagLabel = resolved?.label
+        } else {
+            nextTagId = old.tag_id
+            nextTagLabel = old.tag_label
+        }
+        let nextTask: String
+        if let taskAssignment = taskAssignment {
+            let trimmed = taskAssignment.trimmingCharacters(in: .whitespacesAndNewlines)
+            nextTask = trimmed.isEmpty ? (nextTagLabel ?? "") : trimmed
+        } else {
+            nextTask = old.task_assignment
+        }
+        let nextResolutionNote: String?
+        if includeResolutionNote && (old.status == "resolved" || old.status == "no_show") {
+            let trimmed = resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+            nextResolutionNote = (trimmed?.isEmpty == false) ? trimmed : nil
+        } else {
+            nextResolutionNote = old.resolution_note
+        }
+        timeouts[idx] = TimeoutIncident(
+            id: old.id,
+            pupil_id: old.pupil_id,
+            class_id: old.class_id,
+            sent_by_teacher_id: old.sent_by_teacher_id,
+            sent_at: old.sent_at,
+            recorded_at: old.recorded_at,
+            retroactive: old.retroactive,
+            task_assignment: nextTask,
+            tag_id: nextTagId,
+            tag_label: nextTagLabel,
+            kind: old.kind,
+            status: old.status,
+            arrived_at: old.arrived_at,
+            checked_in_by: old.checked_in_by,
+            checked_in_by_short: old.checked_in_by_short,
+            pupil_name: old.pupil_name,
+            class_name: old.class_name,
+            sent_by_short: old.sent_by_short,
+            sent_by_name: old.sent_by_name,
+            resolved_at: old.resolved_at,
+            resolution_note: nextResolutionNote
+        )
+    }
+
     func deleteTimeout(id: String) {
         timeouts.removeAll { $0.id == id }
     }

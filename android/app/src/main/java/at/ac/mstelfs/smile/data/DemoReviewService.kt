@@ -701,6 +701,42 @@ class DemoReviewService internal constructor(
         )
     }
 
+    fun updateTimeout(
+        id: String,
+        taskAssignment: String? = null,
+        tagId: String? = null,
+        includeTagId: Boolean = false,
+        resolutionNote: String? = null,
+        includeResolutionNote: Boolean = false,
+    ) {
+        val idx = timeouts.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        val old = timeouts[idx]
+        val nextTagId = if (includeTagId) tagId?.trim()?.takeIf { it.isNotEmpty() } else old.tagId
+        val nextTagLabel = if (includeTagId) {
+            nextTagId?.let { tid -> behaviorTags.firstOrNull { it.id == tid }?.label }
+        } else {
+            old.tagLabel
+        }
+        val nextTask = if (taskAssignment != null) {
+            val trimmed = taskAssignment.trim()
+            trimmed.ifEmpty { nextTagLabel ?: "" }
+        } else {
+            old.taskAssignment
+        }
+        val nextResolutionNote = if (includeResolutionNote && (old.status == "resolved" || old.status == "no_show")) {
+            resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
+        } else {
+            old.resolutionNote
+        }
+        timeouts[idx] = old.copy(
+            taskAssignment = nextTask,
+            tagId = nextTagId,
+            tagLabel = nextTagLabel,
+            resolutionNote = nextResolutionNote,
+        )
+    }
+
     fun deleteTimeout(id: String) {
         timeouts.removeAll { it.id == id }
     }
