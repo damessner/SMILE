@@ -650,6 +650,38 @@ final class DemoReviewService {
                 currentRank: effective
             ),
             calculation: calculation,
+            cards: pCards
+                .filter { $0.card_type != "cooldown" }
+                .map {
+                    PupilProfileCardItem(
+                        id: $0.id,
+                        card_type: $0.card_type,
+                        tag_id: $0.tag_id,
+                        tag_label: $0.tag_label,
+                        note: $0.note,
+                        created_at: $0.created_at,
+                        teacher_id: $0.teacher_id,
+                        teacher_short: $0.teacher_short,
+                        teacher_name: $0.teacher_name
+                    )
+                },
+            timeouts: pTos.map {
+                PupilProfileTimeoutItem(
+                    id: $0.id,
+                    sent_at: $0.sent_at,
+                    recorded_at: $0.recorded_at,
+                    retroactive: $0.retroactive,
+                    task_assignment: $0.task_assignment,
+                    tag_id: $0.tag_id,
+                    tag_label: $0.tag_label,
+                    kind: $0.kind,
+                    status: $0.status,
+                    resolved_at: $0.resolved_at,
+                    resolution_note: $0.resolution_note,
+                    sent_by_short: $0.sent_by_short,
+                    resolved_by_short: nil
+                )
+            },
             actions: [
                 PupilBehaviorActionItem(
                     id: "demo-act-\(seed.id)",
@@ -775,6 +807,7 @@ final class DemoReviewService {
         )
         cards[idx] = updated
         return updated
+    }
 
     func revokeCard(cardId: String) {
         cards.removeAll { $0.id == cardId }
@@ -859,6 +892,8 @@ final class DemoReviewService {
             recorded_at: old.recorded_at,
             retroactive: old.retroactive,
             task_assignment: old.task_assignment,
+            tag_id: old.tag_id,
+            tag_label: old.tag_label,
             kind: old.kind,
             status: old.status,
             arrived_at: isoString(Date()),
@@ -885,6 +920,8 @@ final class DemoReviewService {
             recorded_at: old.recorded_at,
             retroactive: old.retroactive,
             task_assignment: old.task_assignment,
+            tag_id: old.tag_id,
+            tag_label: old.tag_label,
             kind: old.kind,
             status: "no_show",
             arrived_at: old.arrived_at,

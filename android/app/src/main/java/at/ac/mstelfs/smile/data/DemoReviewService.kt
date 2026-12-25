@@ -584,6 +584,37 @@ class DemoReviewService internal constructor(
         return PupilBehaviorProfile(
             pupil = PupilBehaviorProfileSummary(seed.id, seed.fullName, seed.classId, cls?.name ?: "3a", effective),
             calculation = calculation,
+            cards = pCards
+                .filter { it.cardType != "cooldown" }
+                .map {
+                    PupilProfileCardItem(
+                        id = it.id,
+                        cardType = it.cardType,
+                        tagId = it.tagId,
+                        tagLabel = it.tagLabel,
+                        note = it.note,
+                        createdAt = it.createdAt,
+                        teacherId = it.teacherId,
+                        teacherShort = it.teacherShort,
+                        teacherName = it.teacherName,
+                    )
+                },
+            timeouts = pTos.map {
+                PupilProfileTimeoutItem(
+                    id = it.id,
+                    sentAt = it.sentAt,
+                    recordedAt = it.recordedAt,
+                    retroactive = it.retroactive,
+                    taskAssignment = it.taskAssignment,
+                    tagId = it.tagId,
+                    tagLabel = it.tagLabel,
+                    kind = it.kind,
+                    status = it.status,
+                    resolvedAt = it.resolvedAt,
+                    resolutionNote = it.resolutionNote,
+                    sentByShort = it.sentByShort,
+                )
+            },
             actions = listOf(
                 PupilBehaviorActionItem(
                     id = "demo-act-${seed.id}",

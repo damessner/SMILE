@@ -562,7 +562,7 @@ struct LernwerkstattView: View {
     private func completeCheckIn(_ item: TimeoutIncident) async {
         errorMessage = nil
         do {
-            try await api.checkInTimeout(id: item.id, pupilName: item.pupilName, className: item.className)
+            try await api.checkInTimeout(id: item.id, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             await loadData()
         } catch {
@@ -574,7 +574,7 @@ struct LernwerkstattView: View {
     private func completeNoShow(_ item: TimeoutIncident) async {
         errorMessage = nil
         do {
-            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupilName, className: item.className)
+            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             noShowItem = nil
             await loadData()
@@ -587,7 +587,7 @@ struct LernwerkstattView: View {
     private func completeResolve(_ item: TimeoutIncident) async {
         resolveError = nil
         do {
-            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupilName, className: item.className)
+            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             resolvingItem = nil
             await loadData()

@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   verify-simulator:
@@ -71,36 +71,54 @@ jobs:
             ${{ runner.os }}-xcode-deriveddata-
 
       - name: Run iOS unit tests
+        timeout-minutes: 15
         run: |
           python3 - <<'PY'
           import json
+          import re
           import subprocess
+          import threading
+          import time
 
-          devices_raw = subprocess.check_output(
-              ["xcrun", "simctl", "list", "devices", "available", "-j"],
-              text=True,
-          )
-          devices_data = json.loads(devices_raw)["devices"]
+          stage = "init"
+          detail = ""
+          try:
+              stage = "list_devices"
+              devices_raw = subprocess.check_output(
+                  ["xcrun", "simctl", "list", "devices", "available", "-j"],
+                  text=True,
+              )
+              devices_data = json.loads(devices_raw)["devices"]
 
-          selected = None
-          for runtime, devs in sorted(devices_data.items(), reverse=True):
-              if "iOS" not in runtime:
-                  continue
-              for d in devs:
-                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
-                      selected = (d["udid"], d["name"], runtime)
-                      break
-              if selected:
-                  break
+              # Prefer standard iOS-X-Y runtimes (skip hardware-variant runtimes like
+              # iOS-27-2-iPhone19-4 / iPhone Duo which stall CoreSimulator on CI).
+              std_runtimes = []
+              for runtime, devs in devices_data.items():
+                  m = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)$", runtime)
+                  if m:
+                      std_runtimes.append(((int(m.group(1)), int(m.group(2))), runtime, devs))
+              std_runtimes.sort(key=lambda item: item[0], reverse=True)
 
-          if not selected:
-              raise RuntimeError("No available iPhone simulator found")
+              candidates = []
+              for _, runtime, devs in std_runtimes:
+                  iphones = [
+                      d for d in devs
+                      if d.get("isAvailable")
+                      and d.get("name", "").startswith("iPhone")
+                      and "Duo" not in d.get("name", "")
+                  ]
+                  if iphones:
+                      d = iphones[0]
+                      candidates.append((d["udid"], d["name"], runtime, d.get("state")))
 
-          iphone_udid, iphone_name, runtime = selected
-          print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]")
+              if not candidates:
+                  raise RuntimeError(f"No standard available iPhone simulator found in {list(devices_data.keys())}")
 
-          subprocess.run(
-              [
+              iphone_udid, iphone_name, runtime, state = candidates[0]
+              print(f"Selected standard iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}] state={state}", flush=True)
+
+              stage = f"xcodebuild:{iphone_name}:{runtime}"
+              cmd = [
                   "xcodebuild",
                   "test",
                   "-project",
@@ -114,13 +132,50 @@ jobs:
                   "-derivedDataPath",
                   "build/DerivedData",
                   "-only-testing:SMILETests",
-                  "CODE_SIGNING_ALLOWED=NO",
+                  "-parallel-testing-enabled",
+                  "NO",
                   "CODE_SIGNING_REQUIRED=NO",
-                  "CODE_SIGN_IDENTITY=",
+                  "CODE_SIGN_IDENTITY=-",
                   "CODE_SIGN_STYLE=Automatic",
-              ],
-              check=True,
-          )
+                  "DEVELOPMENT_TEAM=",
+              ]
+              tail_lines = []
+              failure_lines = []
+              proc = subprocess.Popen(
+                  cmd,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.STDOUT,
+                  text=True,
+                  errors="replace",
+              )
+              timed_out = [False]
+              def watchdog():
+                  time.sleep(600)
+                  if proc.poll() is None:
+                      timed_out[0] = True
+                      proc.terminate()
+                      time.sleep(5)
+                      if proc.poll() is None:
+                          proc.kill()
+              threading.Thread(target=watchdog, daemon=True).start()
+              assert proc.stdout is not None
+              for line in proc.stdout:
+                  print(line, end="", flush=True)
+                  stripped = line.strip()
+                  if stripped:
+                      tail_lines.append(stripped)
+                      if len(tail_lines) > 25:
+                          tail_lines.pop(0)
+                      if any(k in stripped for k in ("error:", "failed (", "XCTAssert", "Fatal error", "Timed out", "** TEST FAILED **")):
+                          failure_lines.append(stripped)
+              rc = proc.wait()
+              if rc != 0 or timed_out[0]:
+                  detail = " | ".join((failure_lines[:10] if failure_lines else tail_lines[-8:]))
+                  raise RuntimeError(f"xcodebuild timed_out={timed_out[0]} rc={rc}")
+          except Exception as exc:
+              msg = f"stage={stage} exc={exc} detail={detail}".replace("\r", " ").replace("\n", " ")[:950]
+              print(f"::error::{msg}", flush=True)
+              raise SystemExit(1)
           PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
