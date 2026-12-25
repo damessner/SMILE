@@ -6,10 +6,18 @@ import type { User } from '../../types';
 
 const onboardingFactorySpy = vi.fn();
 const onboardingRenderSpy = vi.fn();
-let shouldFailCardDrawer = false;
+let shouldFailBehaviorTagManager = false;
 let releaseNotificationSettings: (() => void) | null = null;
 const webUntisModalFactorySpy = vi.fn();
 const webUntisModalRenderSpy = vi.fn();
+const setWebUntisAutoSyncCardsMock = vi.fn(async (enabled: boolean) => ({
+  success: true,
+  webuntisAutoSyncCards: enabled,
+}));
+
+vi.mock('../../services/api', () => ({
+  setWebUntisAutoSyncCards: (enabled: boolean) => setWebUntisAutoSyncCardsMock(enabled),
+}));
 
 vi.mock('../../components/OnboardingTour', () => {
   onboardingFactorySpy();
@@ -21,12 +29,12 @@ vi.mock('../../components/OnboardingTour', () => {
   };
 });
 
-vi.mock('../../components/CardDrawer', () => ({
-  CardDrawer: () => {
-    if (shouldFailCardDrawer) {
-      throw new Error('Failed to fetch dynamically imported module: CardDrawer.js');
+vi.mock('../../components/BehaviorTagManagerModal', () => ({
+  BehaviorTagManagerModal: () => {
+    if (shouldFailBehaviorTagManager) {
+      throw new Error('Failed to fetch dynamically imported module: BehaviorTagManagerModal.js');
     }
-    return <div role="dialog">CardDrawer Loaded</div>;
+    return <div role="dialog">BehaviorTagManagerModal Loaded</div>;
   },
 }));
 
@@ -64,10 +72,6 @@ vi.mock('../../features/webuntis/WebUntisConnectModal', () => {
 
 function createClosedModals(overrides: Partial<AppModalsState> = {}): AppModalsState {
   return {
-    activeCardDrawer: null,
-    setActiveCardDrawer: vi.fn(),
-    activeKelPupil: null,
-    setActiveKelPupil: vi.fn(),
     pupilManagerOpen: false,
     setPupilManagerOpen: vi.fn(),
     conferenceModalOpen: false,
@@ -111,7 +115,7 @@ describe('AppModals lazy gating', () => {
   beforeEach(() => {
     onboardingFactorySpy.mockClear();
     onboardingRenderSpy.mockClear();
-    shouldFailCardDrawer = false;
+    shouldFailBehaviorTagManager = false;
     releaseNotificationSettings = null;
     webUntisModalFactorySpy.mockClear();
     webUntisModalRenderSpy.mockClear();
@@ -182,9 +186,9 @@ describe('AppModals lazy gating', () => {
 
   it('renders localized alertdialog on modal chunk failure and closes cleanly via Schließen', async () => {
     const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    shouldFailCardDrawer = true;
+    shouldFailBehaviorTagManager = true;
     const modals = createClosedModals({
-      activeCardDrawer: { pupilId: 10, name: 'Lukas Berger' },
+      behaviorTagManagerOpen: true,
     });
 
     render(
@@ -315,5 +319,47 @@ describe('AppModals lazy gating', () => {
     });
     expect(webUntisModalFactorySpy).toHaveBeenCalledTimes(1);
     expect(webUntisModalRenderSpy).toHaveBeenCalledWith(expect.objectContaining({ isOpen: true }));
+  });
+
+  it('shows first-login WebUntis auto-sync prompt with Ja focused as primary default and persists choice', async () => {
+    setWebUntisAutoSyncCardsMock.mockClear();
+    const onChanged = vi.fn();
+    render(
+      <AppModals
+        modals={createClosedModals()}
+        currentUser={{ ...currentUser, webuntisAutoSyncCards: null }}
+        currentClass={null}
+        classes={[]}
+        selectedClassId={null}
+        pupils={[]}
+        criteria={[]}
+        isAccountAdministrator={false}
+        isSystemAdministrator={false}
+        canAccessConference={false}
+        activeTab="schulalltag"
+        setActiveTab={vi.fn()}
+        schulalltagView="class"
+        setSchulalltagView={vi.fn()}
+        loadClassData={vi.fn().mockResolvedValue(undefined)}
+        refreshPendingTimeoutCount={vi.fn()}
+        onReloadSelectedClass={vi.fn()}
+        onWebUntisAutoSyncChanged={onChanged}
+      />,
+    );
+
+    const dialog = await screen.findByRole('dialog', {
+      name: /Klassenbucheintrag bei Karten aktivieren/i,
+    });
+    expect(dialog).toHaveTextContent(
+      'Möchten Sie, dass Karten automatisch auch als Klassenbucheintrag vermerkt werden?',
+    );
+    const yesBtn = screen.getByRole('button', { name: 'Ja, automatisch vermerken' });
+    expect(document.activeElement).toBe(yesBtn);
+
+    fireEvent.click(yesBtn);
+    await waitFor(() => {
+      expect(setWebUntisAutoSyncCardsMock).toHaveBeenCalledWith(true);
+      expect(onChanged).toHaveBeenCalledWith(true);
+    });
   });
 });

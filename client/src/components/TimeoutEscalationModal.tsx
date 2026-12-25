@@ -1,5 +1,5 @@
 import type React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -8,6 +8,7 @@ import {
   Circle,
   CircleDot,
   FileText,
+  Info,
   Pencil,
   RotateCcw,
   X,
@@ -57,6 +58,7 @@ export interface EscalationItem {
   reopenedAt?: string | null;
   reopenedByShort?: string | null;
   reopenReason?: string | null;
+  updatedAt?: string | null;
   timeoutsHistory?: TimeoutHistoryRow[];
 }
 
@@ -113,7 +115,7 @@ function formatViennaDate(raw?: string | null): string {
   }).format(parsed);
 }
 
-function isoToViennaDatetimeLocal(raw?: string | null): string {
+export function isoToViennaDatetimeLocal(raw?: string | null): string {
   if (!raw) return '';
   const parsed = new Date(raw);
   if (Number.isNaN(parsed.getTime())) return '';
@@ -124,7 +126,7 @@ function isoToViennaDatetimeLocal(raw?: string | null): string {
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).formatToParts(parsed);
   const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '';
   const year = get('year');
@@ -136,17 +138,121 @@ function isoToViennaDatetimeLocal(raw?: string | null): string {
   return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
-function datetimeLocalToIso(localValue: string): string | null {
+function getTimeZoneOffsetMs(utcMs: number, timeZone: string): number {
+  const parts = new Intl.DateTimeFormat('sv-SE', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date(utcMs));
+  const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 'NaN');
+  const asUtc = Date.UTC(
+    get('year'),
+    get('month') - 1,
+    get('day'),
+    get('hour'),
+    get('minute'),
+    get('second'),
+  );
+  return asUtc - utcMs;
+}
+
+export function datetimeLocalToIso(localValue: string): string | null {
   const trimmed = localValue.trim();
   if (!trimmed) return null;
-  const parsed = new Date(trimmed);
-  if (Number.isNaN(parsed.getTime())) return null;
-  return parsed.toISOString();
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (!match) return null;
+
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = match[6] ? Number(match[6]) : 0;
+
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59 ||
+    second < 0 ||
+    second > 59
+  ) {
+    return null;
+  }
+
+  const utcGuess = Date.UTC(year, month - 1, day, hour, minute, second);
+  const check = new Date(utcGuess);
+  if (
+    check.getUTCFullYear() !== year ||
+    check.getUTCMonth() !== month - 1 ||
+    check.getUTCDate() !== day
+  ) {
+    return null;
+  }
+
+  // Two-pass offset resolution keeps wall-clock times accurate across CET/CEST transitions.
+  const firstOffset = getTimeZoneOffsetMs(utcGuess, VIENNA_TZ);
+  const firstCandidate = utcGuess - firstOffset;
+  const secondOffset = getTimeZoneOffsetMs(firstCandidate, VIENNA_TZ);
+  const resolved = new Date(utcGuess - secondOffset);
+  if (Number.isNaN(resolved.getTime())) return null;
+  return resolved.toISOString();
+}
+
+function getViennaZoneLabel(localValue: string): string {
+  const iso = datetimeLocalToIso(localValue);
+  const refDate = iso ? new Date(iso) : new Date();
+  const tzPart = new Intl.DateTimeFormat('de-AT', {
+    timeZone: VIENNA_TZ,
+    timeZoneName: 'short',
+  })
+    .formatToParts(refDate)
+    .find((p) => p.type === 'timeZoneName')?.value;
+  return `Wien (${tzPart || 'MEZ'})`;
+}
+
+function itemToDraft(item: EscalationItem): DraftState {
+  return {
+    contactChannel: item.contactChannel ?? '',
+    scheduledForLocal: isoToViennaDatetimeLocal(item.scheduledFor),
+    notes: item.notes ?? '',
+    reopenReason: '',
+  };
+}
+
+function hasServerItemChanged(prev: EscalationItem | undefined, next: EscalationItem): boolean {
+  if (!prev) return false;
+  if ((prev.updatedAt ?? null) !== (next.updatedAt ?? null)) return true;
+  if ((prev.status ?? null) !== (next.status ?? null)) return true;
+  if ((prev.contactChannel ?? null) !== (next.contactChannel ?? null)) return true;
+  if ((prev.scheduledFor ?? null) !== (next.scheduledFor ?? null)) return true;
+  if ((prev.notes ?? null) !== (next.notes ?? null)) return true;
+  if ((prev.contactAttempts ?? 0) !== (next.contactAttempts ?? 0)) return true;
+  if ((prev.parentContactedAt ?? null) !== (next.parentContactedAt ?? null)) return true;
+  if ((prev.completedAt ?? null) !== (next.completedAt ?? null)) return true;
+  if ((prev.reopenedAt ?? null) !== (next.reopenedAt ?? null)) return true;
+  if ((prev.reopenReason ?? null) !== (next.reopenReason ?? null)) return true;
+  return false;
 }
 
 function resolveStatus(item: EscalationItem, fallback: EscalationStatus): EscalationStatus {
   return item.status ?? fallback;
 }
+
+const LIFECYCLE_STEP_STATUS_LABELS: Record<'done' | 'active' | 'idle', string> = {
+  done: 'Abgeschlossen',
+  active: 'Aktueller Schritt',
+  idle: 'Ausstehend',
+};
 
 const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: EscalationStatus }> = ({
   item,
@@ -173,8 +279,14 @@ const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: Escalat
         : state === 'active'
           ? 'text-accent'
           : 'text-on-surface-muted';
+    const baseStatusLabel = LIFECYCLE_STEP_STATUS_LABELS[state];
+    const statusLabel =
+      state === 'done' && label === baseStatusLabel ? 'Erledigt' : baseStatusLabel;
     return (
-      <li className={`flex items-center gap-1.5 text-2xs font-medium ${colorClass}`}>
+      <li
+        aria-current={state === 'active' ? 'step' : undefined}
+        className={`flex items-center gap-1.5 text-2xs font-medium ${colorClass}`}
+      >
         {state === 'done' ? (
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
         ) : state === 'active' ? (
@@ -183,6 +295,7 @@ const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: Escalat
           <Circle className="w-4 h-4 shrink-0" aria-hidden="true" />
         )}
         <span>{label}</span>
+        <span className="sr-only">: {statusLabel}</span>
       </li>
     );
   };
@@ -206,6 +319,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
   onUpdated,
 }) => {
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [pending, setPending] = useState<EscalationItem[]>([]);
   const [handled, setHandled] = useState<EscalationItem[]>([]);
   const [activeTab, setActiveTab] = useState<ModalTab>('open');
@@ -213,9 +327,15 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
   const [editingCompletedKey, setEditingCompletedKey] = useState<string | null>(null);
   const [reopeningCompletedKey, setReopeningCompletedKey] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, DraftState>>({});
+  const [dirtyKeys, setDirtyKeys] = useState<Record<string, boolean>>({});
+  const [staleNoticeKeys, setStaleNoticeKeys] = useState<Record<string, boolean>>({});
   const [submittingKey, setSubmittingKey] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [hasLoaded, setHasLoaded] = useState(false);
+
+  const hasLoadedRef = useRef(false);
+  const dirtyKeysRef = useRef<Record<string, boolean>>({});
+  const serverItemsRef = useRef<Record<string, EscalationItem>>({});
 
   const openItems = useMemo(
     () => pending.filter((item) => resolveStatus(item, 'open') === 'open'),
@@ -230,52 +350,110 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
     [pending],
   );
 
-  const seedDrafts = useCallback((items: EscalationItem[]) => {
-    setDrafts((prev) => {
-      const next = { ...prev };
+  const mergeFetchedDrafts = useCallback(
+    (items: EscalationItem[], clearDirtyKey?: string) => {
+      const nextDirty = { ...dirtyKeysRef.current };
+      if (clearDirtyKey) {
+        delete nextDirty[clearDirtyKey];
+        dirtyKeysRef.current = nextDirty;
+        setDirtyKeys(nextDirty);
+      }
+
+      const prevServerItems = serverItemsRef.current;
+      const nextServerItems: Record<string, EscalationItem> = {};
+      const nextStaleUpdates: Record<string, boolean> = {};
+
       for (const item of items) {
         const key = escalationKey(item);
-        next[key] = {
-          contactChannel: item.contactChannel ?? '',
-          scheduledForLocal: isoToViennaDatetimeLocal(item.scheduledFor),
-          notes: item.notes ?? '',
-          reopenReason: '',
-        };
+        nextServerItems[key] = item;
+        if (nextDirty[key] && hasServerItemChanged(prevServerItems[key], item)) {
+          nextStaleUpdates[key] = true;
+        }
       }
-      return next;
-    });
-  }, []);
+      serverItemsRef.current = nextServerItems;
 
-  const loadData = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await getTimeoutEscalations();
-      const nextPending: EscalationItem[] = res.pendingEscalations || [];
-      const nextHandled: EscalationItem[] = res.handledEscalations || [];
-      setPending(nextPending);
-      setHandled(nextHandled);
-      seedDrafts([...nextPending, ...nextHandled]);
-      setHasLoaded(true);
-
-      setExpandedKeys((prev) => {
-        if (Object.keys(prev).length > 0) return prev;
-        const initial: Record<string, boolean> = {};
-        const firstOpen = nextPending.find((item) => resolveStatus(item, 'open') === 'open');
-        const firstInProgress = nextPending.find((item) => {
-          const st = resolveStatus(item, 'open');
-          return st === 'contact_pending' || st === 'scheduled';
-        });
-        if (firstOpen) initial[escalationKey(firstOpen)] = true;
-        if (firstInProgress) initial[escalationKey(firstInProgress)] = true;
-        return initial;
+      setDrafts((prev) => {
+        const next = { ...prev };
+        for (const item of items) {
+          const key = escalationKey(item);
+          if (nextDirty[key] && prev[key]) {
+            continue;
+          }
+          next[key] = itemToDraft(item);
+        }
+        return next;
       });
-    } catch {
-      setError('Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut.');
-    } finally {
-      setLoading(false);
-    }
-  }, [seedDrafts]);
+
+      setStaleNoticeKeys((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        if (clearDirtyKey && next[clearDirtyKey]) {
+          delete next[clearDirtyKey];
+          changed = true;
+        }
+        for (const item of items) {
+          const key = escalationKey(item);
+          if (nextStaleUpdates[key]) {
+            if (!next[key]) {
+              next[key] = true;
+              changed = true;
+            }
+          } else if (!nextDirty[key] && next[key]) {
+            delete next[key];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    },
+    [],
+  );
+
+  const loadData = useCallback(
+    async (options?: { clearDirtyKey?: string }) => {
+      const isInitialLoad = !hasLoadedRef.current;
+      if (isInitialLoad) {
+        setLoading(true);
+      } else {
+        setRefreshing(true);
+      }
+      setError(null);
+      try {
+        const res = await getTimeoutEscalations();
+        const nextPending: EscalationItem[] = res.pendingEscalations || [];
+        const nextHandled: EscalationItem[] = res.handledEscalations || [];
+        setPending(nextPending);
+        setHandled(nextHandled);
+        mergeFetchedDrafts([...nextPending, ...nextHandled], options?.clearDirtyKey);
+        hasLoadedRef.current = true;
+        setHasLoaded(true);
+
+        setExpandedKeys((prev) => {
+          if (Object.keys(prev).length > 0) return prev;
+          const initial: Record<string, boolean> = {};
+          const firstOpen = nextPending.find((item) => resolveStatus(item, 'open') === 'open');
+          const firstInProgress = nextPending.find((item) => {
+            const st = resolveStatus(item, 'open');
+            return st === 'contact_pending' || st === 'scheduled';
+          });
+          if (firstOpen) initial[escalationKey(firstOpen)] = true;
+          if (firstInProgress) initial[escalationKey(firstInProgress)] = true;
+          return initial;
+        });
+      } catch {
+        setError(
+          'Die Time-Out-Eskalationen konnten nicht geladen werden. Bitte versuchen Sie es erneut.',
+        );
+      } finally {
+        if (isInitialLoad) {
+          setLoading(false);
+        } else {
+          setRefreshing(false);
+        }
+      }
+    },
+    [mergeFetchedDrafts],
+  );
 
   useEffect(() => {
     void loadData();
@@ -293,14 +471,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   const getDraft = (item: EscalationItem): DraftState => {
     const key = escalationKey(item);
-    return (
-      drafts[key] ?? {
-        contactChannel: item.contactChannel ?? '',
-        scheduledForLocal: isoToViennaDatetimeLocal(item.scheduledFor),
-        notes: item.notes ?? '',
-        reopenReason: '',
-      }
-    );
+    return drafts[key] ?? itemToDraft(item);
   };
 
   const updateDraft = (item: EscalationItem, patch: Partial<DraftState>) => {
@@ -308,10 +479,33 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
     setDrafts((prev) => ({
       ...prev,
       [key]: {
-        ...getDraft(item),
+        ...(prev[key] ?? itemToDraft(item)),
         ...patch,
       },
     }));
+    if (!dirtyKeysRef.current[key]) {
+      const nextDirty = { ...dirtyKeysRef.current, [key]: true };
+      dirtyKeysRef.current = nextDirty;
+      setDirtyKeys(nextDirty);
+    }
+  };
+
+  const applyServerSnapshot = (item: EscalationItem) => {
+    const key = escalationKey(item);
+    const nextDirty = { ...dirtyKeysRef.current };
+    delete nextDirty[key];
+    dirtyKeysRef.current = nextDirty;
+    setDirtyKeys(nextDirty);
+    setDrafts((prev) => ({
+      ...prev,
+      [key]: itemToDraft(item),
+    }));
+    setStaleNoticeKeys((prev) => {
+      if (!prev[key]) return prev;
+      const next = { ...prev };
+      delete next[key];
+      return next;
+    });
   };
 
   const toggleExpanded = (item: EscalationItem) => {
@@ -357,7 +551,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
             : null),
       });
       setEditingCompletedKey(null);
-      await loadData();
+      await loadData({ clearDirtyKey: key });
       if (options?.forceCompleted) {
         setActiveTab('completed');
       } else if (!options?.preserveCompleted && activeTab === 'open') {
@@ -387,7 +581,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
       });
       setReopeningCompletedKey(null);
       setEditingCompletedKey(null);
-      await loadData();
+      await loadData({ clearDirtyKey: key });
       setActiveTab('open');
       setExpandedKeys((prev) => ({ ...prev, [key]: true }));
       onUpdated?.();
@@ -400,8 +594,32 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
     }
   };
 
+  const renderBackgroundSyncNotice = (item: EscalationItem) => {
+    const key = escalationKey(item);
+    if (!staleNoticeKeys[key] || !dirtyKeys[key]) return null;
+    return (
+      <div
+        role="status"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-accent/10 border border-accent/30 px-4 py-2 text-accent text-sm"
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          <Info className="w-4 h-4 shrink-0" aria-hidden="true" />
+          <span>Im Hintergrund aktualisiert – ungespeicherte Eingaben bleiben erhalten.</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => applyServerSnapshot(item)}
+          className="focus-ring min-h-11 px-3 py-1.5 rounded-lg text-sm font-semibold text-accent hover:bg-accent/15 transition shrink-0"
+        >
+          Übernehmen
+        </button>
+      </div>
+    );
+  };
+
   const renderActiveCard = (item: EscalationItem) => {
     const key = escalationKey(item);
+    const detailsPanelId = `active-escalation-details-${key}`;
     const isExpanded = Boolean(expandedKeys[key]);
     const isSubmitting = submittingKey === key;
     const draft = getDraft(item);
@@ -433,6 +651,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               type="button"
               onClick={() => toggleExpanded(item)}
               aria-expanded={isExpanded}
+              aria-controls={detailsPanelId}
               className="focus-ring min-h-11 px-3.5 py-2 rounded-lg border border-hairline-strong text-on-surface hover:bg-surface-2 text-sm font-medium transition"
             >
               {isExpanded ? 'Ausblenden' : 'Bearbeiten'}
@@ -441,7 +660,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         </div>
 
         {isExpanded && (
-          <>
+          <div id={detailsPanelId}>
             {/* Reopen info banner if previously reopened */}
             {item.reopenedAt && (
               <div className="px-5 py-2.5 border-t border-hairline bg-accent/10 text-accent text-2xs flex flex-wrap items-center gap-2 tabular-nums">
@@ -493,6 +712,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
             {/* Inline Action Form */}
             <div className="px-5 py-4 border-t border-hairline bg-surface-1/50 space-y-4">
+              {renderBackgroundSyncNotice(item)}
               <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
                 <div className="md:col-span-3">
                   <div className="flex items-center justify-between gap-2 mb-1.5">
@@ -527,12 +747,17 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                 </div>
 
                 <div className="md:col-span-4">
-                  <label
-                    htmlFor={`followup-datetime-${key}`}
-                    className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
-                  >
-                    Nachholtermin
-                  </label>
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor={`followup-datetime-${key}`}
+                      className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted"
+                    >
+                      Nachholtermin
+                    </label>
+                    <span className="text-2xs text-on-surface-muted tabular-nums">
+                      {getViennaZoneLabel(draft.scheduledForLocal)}
+                    </span>
+                  </div>
                   <div className="relative flex items-center">
                     <Calendar
                       className="w-4 h-4 text-info absolute left-3 pointer-events-none"
@@ -576,10 +801,22 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                 <div className="flex flex-wrap items-center justify-end gap-3">
                   <button
                     type="button"
+                    disabled={isSubmitting || !draft.contactChannel}
+                    onClick={() =>
+                      void handleSaveProgress(item, {
+                        logContactAttempt: true,
+                      })
+                    }
+                    className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface hover:bg-surface-2 text-sm font-medium transition disabled:opacity-50"
+                  >
+                    + Kontaktversuch
+                  </button>
+                  <button
+                    type="button"
                     disabled={isSubmitting}
                     onClick={() =>
                       void handleSaveProgress(item, {
-                        logContactAttempt: Boolean(draft.contactChannel),
+                        logContactAttempt: false,
                       })
                     }
                     className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface hover:bg-surface-2 text-sm font-medium transition disabled:opacity-50"
@@ -600,7 +837,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                 </div>
               </div>
             </div>
-          </>
+          </div>
         )}
       </section>
     );
@@ -608,6 +845,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
   const renderCompletedCard = (item: EscalationItem) => {
     const key = escalationKey(item);
+    const editPanelId = `completed-escalation-edit-${key}`;
+    const reopenPanelId = `completed-escalation-reopen-${key}`;
     const isEditing = editingCompletedKey === key;
     const isReopening = reopeningCompletedKey === key;
     const isSubmitting = submittingKey === key;
@@ -678,6 +917,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               <button
                 type="button"
                 disabled={isSubmitting}
+                aria-expanded={isEditing}
+                aria-controls={editPanelId}
                 onClick={() => {
                   setReopeningCompletedKey(null);
                   setEditingCompletedKey(isEditing ? null : key);
@@ -690,6 +931,8 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
               <button
                 type="button"
                 disabled={isSubmitting}
+                aria-expanded={isReopening}
+                aria-controls={reopenPanelId}
                 onClick={() => {
                   setEditingCompletedKey(null);
                   setReopeningCompletedKey(isReopening ? null : key);
@@ -705,89 +948,109 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
 
         {/* Inline Edit Form for Completed Card */}
         {isEditing && (
-          <div className="px-5 py-4 border-t border-hairline bg-surface-1/50 space-y-4">
+          <div
+            id={editPanelId}
+            className="px-5 py-4 border-t border-hairline bg-surface-1/50 space-y-4"
+          >
+            {renderBackgroundSyncNotice(item)}
             <div className="grid grid-cols-1 md:grid-cols-12 gap-4">
-              <div className="md:col-span-3">
-                <label
-                  htmlFor={`edit-channel-${key}`}
-                  className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
+                <div className="md:col-span-3">
+                  <label
+                    htmlFor={`edit-channel-${key}`}
+                    className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
+                  >
+                    Kontaktkanal
+                  </label>
+                  <select
+                    id={`edit-channel-${key}`}
+                    value={draft.contactChannel}
+                    onChange={(e) =>
+                      updateDraft(item, {
+                        contactChannel: e.target.value as EscalationContactChannel | '',
+                      })
+                    }
+                    className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
+                  >
+                    <option value="">Bitte wählen…</option>
+                    <option value="phone">Telefon</option>
+                    <option value="email">E-Mail</option>
+                    <option value="in_person">Persönlich</option>
+                    <option value="other">Sonstiges</option>
+                  </select>
+                </div>
+
+                <div className="md:col-span-4">
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <label
+                      htmlFor={`edit-schedule-${key}`}
+                      className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted"
+                    >
+                      Nachholtermin
+                    </label>
+                    <span className="text-2xs text-on-surface-muted tabular-nums">
+                      {getViennaZoneLabel(draft.scheduledForLocal)}
+                    </span>
+                  </div>
+                  <input
+                    id={`edit-schedule-${key}`}
+                    type="datetime-local"
+                    value={draft.scheduledForLocal}
+                    onChange={(e) => updateDraft(item, { scheduledForLocal: e.target.value })}
+                    className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2 tabular-nums"
+                  />
+                </div>
+
+                <div className="md:col-span-5">
+                  <label
+                    htmlFor={`edit-notes-${key}`}
+                    className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
+                  >
+                    Notizen
+                  </label>
+                  <input
+                    id={`edit-notes-${key}`}
+                    type="text"
+                    value={draft.notes}
+                    onChange={(e) => updateDraft(item, { notes: e.target.value })}
+                    className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    applyServerSnapshot(item);
+                    setEditingCompletedKey(null);
+                  }}
+                  className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface-variant hover:text-on-surface hover:bg-surface-2 text-sm font-medium transition"
                 >
-                  Kontaktkanal
-                </label>
-                <select
-                  id={`edit-channel-${key}`}
-                  value={draft.contactChannel}
-                  onChange={(e) =>
-                    updateDraft(item, {
-                      contactChannel: e.target.value as EscalationContactChannel | '',
+                  Abbrechen
+                </button>
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={() =>
+                    void handleSaveProgress(item, {
+                      preserveCompleted: true,
+                      logContactAttempt: false,
                     })
                   }
-                  className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
+                  className="focus-ring min-h-11 px-4 py-2 rounded-lg bg-accent text-on-accent hover:brightness-110 text-sm font-semibold transition disabled:opacity-50"
                 >
-                  <option value="">Bitte wählen…</option>
-                  <option value="phone">Telefon</option>
-                  <option value="email">E-Mail</option>
-                  <option value="in_person">Persönlich</option>
-                  <option value="other">Sonstiges</option>
-                </select>
+                  {isSubmitting ? 'Speichere…' : 'Änderungen speichern'}
+                </button>
               </div>
-
-              <div className="md:col-span-4">
-                <label
-                  htmlFor={`edit-schedule-${key}`}
-                  className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
-                >
-                  Nachholtermin
-                </label>
-                <input
-                  id={`edit-schedule-${key}`}
-                  type="datetime-local"
-                  value={draft.scheduledForLocal}
-                  onChange={(e) => updateDraft(item, { scheduledForLocal: e.target.value })}
-                  className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2 tabular-nums"
-                />
-              </div>
-
-              <div className="md:col-span-5">
-                <label
-                  htmlFor={`edit-notes-${key}`}
-                  className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted mb-1.5"
-                >
-                  Notizen
-                </label>
-                <input
-                  id={`edit-notes-${key}`}
-                  type="text"
-                  value={draft.notes}
-                  onChange={(e) => updateDraft(item, { notes: e.target.value })}
-                  className="field focus-ring w-full min-h-11 rounded-lg bg-surface-lowest text-on-surface text-sm px-3 py-2"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setEditingCompletedKey(null)}
-                className="focus-ring min-h-11 px-4 py-2 rounded-lg border border-hairline-strong text-on-surface-variant hover:text-on-surface hover:bg-surface-2 text-sm font-medium transition"
-              >
-                Abbrechen
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={() => void handleSaveProgress(item, { preserveCompleted: true })}
-                className="focus-ring min-h-11 px-4 py-2 rounded-lg bg-accent text-on-accent hover:brightness-110 text-sm font-semibold transition disabled:opacity-50"
-              >
-                {isSubmitting ? 'Speichere…' : 'Änderungen speichern'}
-              </button>
-            </div>
           </div>
         )}
 
         {/* Inline Reopen Confirmation */}
         {isReopening && (
-          <div className="px-5 py-4 border-t border-hairline bg-critical/5 space-y-3">
+          <div
+            id={reopenPanelId}
+            className="px-5 py-4 border-t border-hairline bg-critical/5 space-y-3"
+          >
             <label
               htmlFor={`reopen-reason-${key}`}
               className="block text-2xs font-semibold uppercase tracking-wider text-on-surface-muted"
@@ -905,7 +1168,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
             <button
               type="button"
               onClick={() => void loadData()}
-              disabled={loading}
+              disabled={loading || refreshing}
               className="pressable focus-ring min-h-11 shrink-0 px-3 py-1 rounded-lg bg-critical/20 hover:bg-critical/30 border border-critical/40 text-critical-soft text-2xs font-bold transition disabled:opacity-50"
             >
               Erneut versuchen
@@ -923,7 +1186,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
         value={activeTab}
         className="flex-1 overflow-y-auto p-6 space-y-5 bg-surface-1"
       >
-        {loading ? (
+        {loading && !hasLoaded ? (
           <div className="py-16 text-center text-on-surface-muted text-sm">
             Lade Time-Out-Eskalationen...
           </div>

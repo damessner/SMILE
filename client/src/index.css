@@ -86,6 +86,59 @@
   --color-warning: #fb923c;
   --color-purple: #c084fc;
 
+  /* --- Semantic tinted container surfaces -------------------------------
+     Theme-aware tinted cards over surface-1 so on-surface-muted text and
+     semantic foregrounds stay >= 4.5:1 in dark, light, and beamer themes. */
+  --color-tint-positive: color-mix(in srgb, var(--color-positive) 10%, var(--color-surface-1));
+  --color-tint-caution: color-mix(in srgb, var(--color-caution) 10%, var(--color-surface-1));
+  --color-tint-warning: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface-1));
+  --color-tint-critical: color-mix(in srgb, var(--color-critical) 10%, var(--color-surface-1));
+  --color-tint-info: color-mix(in srgb, var(--color-info) 10%, var(--color-surface-1));
+
+  /* --- Component tokens: BehaviorPyramid graduated step surfaces --------
+     Deep tinted steps over surface-1 in dark/beamer mode; overridden to pale
+     graduated tints in light mode so every step clears >= 4.5:1 contrast. */
+  --color-pyramid-pos-1: color-mix(in srgb, #064e3b 15%, var(--color-surface-1));
+  --color-pyramid-pos-2: color-mix(in srgb, #064e3b 20%, var(--color-surface-1));
+  --color-pyramid-pos-3: color-mix(in srgb, #064e3b 25%, var(--color-surface-1));
+  --color-pyramid-pos-4: color-mix(in srgb, #064e3b 30%, var(--color-surface-1));
+  --color-pyramid-pos-5: color-mix(in srgb, #064e3b 35%, var(--color-surface-1));
+  --color-pyramid-pos-6: color-mix(in srgb, #064e3b 40%, var(--color-surface-1));
+  --color-pyramid-pos-7: color-mix(in srgb, #064e3b 50%, var(--color-surface-1));
+  --color-pyramid-pos-8: color-mix(in srgb, #064e3b 60%, var(--color-surface-1));
+  --color-pyramid-pos-9: color-mix(in srgb, #064e3b 75%, var(--color-surface-1));
+  --color-pyramid-pos-10: color-mix(in srgb, #064e3b 85%, var(--color-surface-1));
+  --color-pyramid-pos-1-hover: color-mix(in srgb, #065f46 35%, var(--color-surface-1));
+  --color-pyramid-pos-2-hover: color-mix(in srgb, #065f46 40%, var(--color-surface-1));
+  --color-pyramid-pos-3-hover: color-mix(in srgb, #065f46 40%, var(--color-surface-1));
+  --color-pyramid-pos-4-hover: color-mix(in srgb, #065f46 50%, var(--color-surface-1));
+  --color-pyramid-pos-5-hover: color-mix(in srgb, #065f46 50%, var(--color-surface-1));
+  --color-pyramid-pos-6-hover: color-mix(in srgb, #065f46 60%, var(--color-surface-1));
+  --color-pyramid-pos-7-hover: color-mix(in srgb, #065f46 70%, var(--color-surface-1));
+  --color-pyramid-pos-8-hover: color-mix(in srgb, #065f46 80%, var(--color-surface-1));
+  --color-pyramid-pos-9-hover: color-mix(in srgb, #065f46 90%, var(--color-surface-1));
+  --color-pyramid-pos-10-hover: color-mix(in srgb, #065f46 92%, var(--color-surface-1));
+  --color-pyramid-neg-1: color-mix(in srgb, #451a03 30%, var(--color-surface-1));
+  --color-pyramid-neg-2: color-mix(in srgb, #451a03 40%, var(--color-surface-1));
+  --color-pyramid-neg-3: color-mix(in srgb, #431407 45%, var(--color-surface-1));
+  --color-pyramid-neg-4: color-mix(in srgb, #431407 55%, var(--color-surface-1));
+  --color-pyramid-neg-5: color-mix(in srgb, #4c0519 50%, var(--color-surface-1));
+  --color-pyramid-neg-6: color-mix(in srgb, #4c0519 60%, var(--color-surface-1));
+  --color-pyramid-neg-7: color-mix(in srgb, #4c0519 70%, var(--color-surface-1));
+  --color-pyramid-neg-8: color-mix(in srgb, #4c0519 80%, var(--color-surface-1));
+  --color-pyramid-neg-9: color-mix(in srgb, #450a0a 90%, var(--color-surface-1));
+  --color-pyramid-neg-10: color-mix(in srgb, #450a0a 100%, var(--color-surface-1));
+  --color-pyramid-neg-1-hover: color-mix(in srgb, #78350f 40%, var(--color-surface-1));
+  --color-pyramid-neg-2-hover: color-mix(in srgb, #78350f 50%, var(--color-surface-1));
+  --color-pyramid-neg-3-hover: color-mix(in srgb, #7c2d12 55%, var(--color-surface-1));
+  --color-pyramid-neg-4-hover: color-mix(in srgb, #7c2d12 65%, var(--color-surface-1));
+  --color-pyramid-neg-5-hover: color-mix(in srgb, #881337 60%, var(--color-surface-1));
+  --color-pyramid-neg-6-hover: color-mix(in srgb, #881337 70%, var(--color-surface-1));
+  --color-pyramid-neg-7-hover: color-mix(in srgb, #881337 80%, var(--color-surface-1));
+  --color-pyramid-neg-8-hover: color-mix(in srgb, #881337 90%, var(--color-surface-1));
+  --color-pyramid-neg-9-hover: color-mix(in srgb, #7f1d1d 90%, var(--color-surface-1));
+  --color-pyramid-neg-10-hover: color-mix(in srgb, #7f1d1d 95%, var(--color-surface-1));
+
   /* --- Component tokens: buttons ---------------------------------------
      Derived from the semantic layer where possible; the foreground colors
      need per-theme overrides because the accent flips light/dark. */
@@ -221,14 +274,16 @@
   /*
     Layout chrome offsets for WCAG 2.2 SC 2.4.11 (Focus Not Obscured) and
     SC 1.4.10 (Reflow). AppHeader is 64px (h-16), ClassNavBar is 48px
-    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and
-    BulkCardActionBar publishes its live height + bottom gap into
-    --bulk-bar-offset while mounted.
+    (min-h-[48px]), MobileBottomNav is 64px (h-16 below md), and floating
+    overlays publish their live heights into --bulk-bar-offset,
+    --toast-viewport-offset, and --grid-banner-offset while mounted.
   */
   :root {
     --chrome-top-offset: calc(64px + 48px + env(safe-area-inset-top, 0px) + 16px);
     --chrome-bottom-offset: calc(64px + env(safe-area-inset-bottom, 0px));
     --bulk-bar-offset: 0px;
+    --toast-viewport-offset: 0px;
+    --grid-banner-offset: 0px;
   }
 
   :root[data-has-class-nav='false'] {
@@ -242,8 +297,8 @@
   }
 
   html {
-    scroll-padding-top: var(--chrome-top-offset);
-    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + var(--bulk-bar-offset) + 16px);
+    scroll-padding-top: calc(var(--chrome-top-offset) + var(--grid-banner-offset));
+    scroll-padding-bottom: calc(var(--chrome-bottom-offset) + max(var(--bulk-bar-offset), var(--toast-viewport-offset)) + 16px);
   }
 
   html, body {
@@ -356,6 +411,55 @@
     --color-warning: #9a3412;
     --color-purple: #7e22ce;
 
+    /* --- Semantic tinted container surfaces (pale tints over white) ---- */
+    --color-tint-positive: color-mix(in srgb, var(--color-positive) 7%, var(--color-surface-1));
+    --color-tint-caution: color-mix(in srgb, var(--color-caution) 7%, var(--color-surface-1));
+    --color-tint-warning: color-mix(in srgb, var(--color-warning) 7%, var(--color-surface-1));
+    --color-tint-critical: color-mix(in srgb, var(--color-critical) 7%, var(--color-surface-1));
+    --color-tint-info: color-mix(in srgb, var(--color-info) 7%, var(--color-surface-1));
+
+    /* --- BehaviorPyramid graduated step surfaces (pale progression) ---- */
+    --color-pyramid-pos-1: color-mix(in srgb, var(--color-positive) 4%, var(--color-surface-1));
+    --color-pyramid-pos-2: color-mix(in srgb, var(--color-positive) 6%, var(--color-surface-1));
+    --color-pyramid-pos-3: color-mix(in srgb, var(--color-positive) 8%, var(--color-surface-1));
+    --color-pyramid-pos-4: color-mix(in srgb, var(--color-positive) 10%, var(--color-surface-1));
+    --color-pyramid-pos-5: color-mix(in srgb, var(--color-positive) 12%, var(--color-surface-1));
+    --color-pyramid-pos-6: color-mix(in srgb, var(--color-positive) 14%, var(--color-surface-1));
+    --color-pyramid-pos-7: color-mix(in srgb, var(--color-positive) 16%, var(--color-surface-1));
+    --color-pyramid-pos-8: color-mix(in srgb, var(--color-positive) 18%, var(--color-surface-1));
+    --color-pyramid-pos-9: color-mix(in srgb, var(--color-positive) 20%, var(--color-surface-1));
+    --color-pyramid-pos-10: color-mix(in srgb, var(--color-positive) 22%, var(--color-surface-1));
+    --color-pyramid-pos-1-hover: color-mix(in srgb, var(--color-positive) 8%, var(--color-surface-1));
+    --color-pyramid-pos-2-hover: color-mix(in srgb, var(--color-positive) 10%, var(--color-surface-1));
+    --color-pyramid-pos-3-hover: color-mix(in srgb, var(--color-positive) 12%, var(--color-surface-1));
+    --color-pyramid-pos-4-hover: color-mix(in srgb, var(--color-positive) 14%, var(--color-surface-1));
+    --color-pyramid-pos-5-hover: color-mix(in srgb, var(--color-positive) 16%, var(--color-surface-1));
+    --color-pyramid-pos-6-hover: color-mix(in srgb, var(--color-positive) 18%, var(--color-surface-1));
+    --color-pyramid-pos-7-hover: color-mix(in srgb, var(--color-positive) 20%, var(--color-surface-1));
+    --color-pyramid-pos-8-hover: color-mix(in srgb, var(--color-positive) 22%, var(--color-surface-1));
+    --color-pyramid-pos-9-hover: color-mix(in srgb, var(--color-positive) 24%, var(--color-surface-1));
+    --color-pyramid-pos-10-hover: color-mix(in srgb, var(--color-positive) 26%, var(--color-surface-1));
+    --color-pyramid-neg-1: color-mix(in srgb, var(--color-caution) 6%, var(--color-surface-1));
+    --color-pyramid-neg-2: color-mix(in srgb, var(--color-caution) 10%, var(--color-surface-1));
+    --color-pyramid-neg-3: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface-1));
+    --color-pyramid-neg-4: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface-1));
+    --color-pyramid-neg-5: color-mix(in srgb, var(--color-critical) 6%, var(--color-surface-1));
+    --color-pyramid-neg-6: color-mix(in srgb, var(--color-critical) 8%, var(--color-surface-1));
+    --color-pyramid-neg-7: color-mix(in srgb, var(--color-critical) 10%, var(--color-surface-1));
+    --color-pyramid-neg-8: color-mix(in srgb, var(--color-critical) 12%, var(--color-surface-1));
+    --color-pyramid-neg-9: color-mix(in srgb, var(--color-critical) 14%, var(--color-surface-1));
+    --color-pyramid-neg-10: color-mix(in srgb, var(--color-critical) 16%, var(--color-surface-1));
+    --color-pyramid-neg-1-hover: color-mix(in srgb, var(--color-caution) 10%, var(--color-surface-1));
+    --color-pyramid-neg-2-hover: color-mix(in srgb, var(--color-caution) 14%, var(--color-surface-1));
+    --color-pyramid-neg-3-hover: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface-1));
+    --color-pyramid-neg-4-hover: color-mix(in srgb, var(--color-warning) 16%, var(--color-surface-1));
+    --color-pyramid-neg-5-hover: color-mix(in srgb, var(--color-critical) 9%, var(--color-surface-1));
+    --color-pyramid-neg-6-hover: color-mix(in srgb, var(--color-critical) 11%, var(--color-surface-1));
+    --color-pyramid-neg-7-hover: color-mix(in srgb, var(--color-critical) 13%, var(--color-surface-1));
+    --color-pyramid-neg-8-hover: color-mix(in srgb, var(--color-critical) 15%, var(--color-surface-1));
+    --color-pyramid-neg-9-hover: color-mix(in srgb, var(--color-critical) 17%, var(--color-surface-1));
+    --color-pyramid-neg-10-hover: color-mix(in srgb, var(--color-critical) 18%, var(--color-surface-1));
+
     /* --- Component tokens that need a real light value ----------------- */
     --btn-primary-bg: var(--color-accent);
     --btn-primary-bg-hover: #92400e;
@@ -425,6 +529,53 @@
     --color-info: #60a5fa;
     --color-warning: #fb923c;
     --color-purple: #c084fc;
+
+    --color-tint-positive: color-mix(in srgb, var(--color-positive) 10%, var(--color-surface-1));
+    --color-tint-caution: color-mix(in srgb, var(--color-caution) 10%, var(--color-surface-1));
+    --color-tint-warning: color-mix(in srgb, var(--color-warning) 10%, var(--color-surface-1));
+    --color-tint-critical: color-mix(in srgb, var(--color-critical) 10%, var(--color-surface-1));
+    --color-tint-info: color-mix(in srgb, var(--color-info) 10%, var(--color-surface-1));
+
+    --color-pyramid-pos-1: color-mix(in srgb, #064e3b 15%, var(--color-surface-1));
+    --color-pyramid-pos-2: color-mix(in srgb, #064e3b 20%, var(--color-surface-1));
+    --color-pyramid-pos-3: color-mix(in srgb, #064e3b 25%, var(--color-surface-1));
+    --color-pyramid-pos-4: color-mix(in srgb, #064e3b 30%, var(--color-surface-1));
+    --color-pyramid-pos-5: color-mix(in srgb, #064e3b 35%, var(--color-surface-1));
+    --color-pyramid-pos-6: color-mix(in srgb, #064e3b 40%, var(--color-surface-1));
+    --color-pyramid-pos-7: color-mix(in srgb, #064e3b 50%, var(--color-surface-1));
+    --color-pyramid-pos-8: color-mix(in srgb, #064e3b 60%, var(--color-surface-1));
+    --color-pyramid-pos-9: color-mix(in srgb, #064e3b 75%, var(--color-surface-1));
+    --color-pyramid-pos-10: color-mix(in srgb, #064e3b 85%, var(--color-surface-1));
+    --color-pyramid-pos-1-hover: color-mix(in srgb, #065f46 35%, var(--color-surface-1));
+    --color-pyramid-pos-2-hover: color-mix(in srgb, #065f46 40%, var(--color-surface-1));
+    --color-pyramid-pos-3-hover: color-mix(in srgb, #065f46 40%, var(--color-surface-1));
+    --color-pyramid-pos-4-hover: color-mix(in srgb, #065f46 50%, var(--color-surface-1));
+    --color-pyramid-pos-5-hover: color-mix(in srgb, #065f46 50%, var(--color-surface-1));
+    --color-pyramid-pos-6-hover: color-mix(in srgb, #065f46 60%, var(--color-surface-1));
+    --color-pyramid-pos-7-hover: color-mix(in srgb, #065f46 70%, var(--color-surface-1));
+    --color-pyramid-pos-8-hover: color-mix(in srgb, #065f46 80%, var(--color-surface-1));
+    --color-pyramid-pos-9-hover: color-mix(in srgb, #065f46 90%, var(--color-surface-1));
+    --color-pyramid-pos-10-hover: color-mix(in srgb, #065f46 92%, var(--color-surface-1));
+    --color-pyramid-neg-1: color-mix(in srgb, #451a03 30%, var(--color-surface-1));
+    --color-pyramid-neg-2: color-mix(in srgb, #451a03 40%, var(--color-surface-1));
+    --color-pyramid-neg-3: color-mix(in srgb, #431407 45%, var(--color-surface-1));
+    --color-pyramid-neg-4: color-mix(in srgb, #431407 55%, var(--color-surface-1));
+    --color-pyramid-neg-5: color-mix(in srgb, #4c0519 50%, var(--color-surface-1));
+    --color-pyramid-neg-6: color-mix(in srgb, #4c0519 60%, var(--color-surface-1));
+    --color-pyramid-neg-7: color-mix(in srgb, #4c0519 70%, var(--color-surface-1));
+    --color-pyramid-neg-8: color-mix(in srgb, #4c0519 80%, var(--color-surface-1));
+    --color-pyramid-neg-9: color-mix(in srgb, #450a0a 90%, var(--color-surface-1));
+    --color-pyramid-neg-10: color-mix(in srgb, #450a0a 100%, var(--color-surface-1));
+    --color-pyramid-neg-1-hover: color-mix(in srgb, #78350f 40%, var(--color-surface-1));
+    --color-pyramid-neg-2-hover: color-mix(in srgb, #78350f 50%, var(--color-surface-1));
+    --color-pyramid-neg-3-hover: color-mix(in srgb, #7c2d12 55%, var(--color-surface-1));
+    --color-pyramid-neg-4-hover: color-mix(in srgb, #7c2d12 65%, var(--color-surface-1));
+    --color-pyramid-neg-5-hover: color-mix(in srgb, #881337 60%, var(--color-surface-1));
+    --color-pyramid-neg-6-hover: color-mix(in srgb, #881337 70%, var(--color-surface-1));
+    --color-pyramid-neg-7-hover: color-mix(in srgb, #881337 80%, var(--color-surface-1));
+    --color-pyramid-neg-8-hover: color-mix(in srgb, #881337 90%, var(--color-surface-1));
+    --color-pyramid-neg-9-hover: color-mix(in srgb, #7f1d1d 90%, var(--color-surface-1));
+    --color-pyramid-neg-10-hover: color-mix(in srgb, #7f1d1d 95%, var(--color-surface-1));
 
     --btn-primary-bg: var(--color-accent);
     --btn-primary-bg-hover: color-mix(in srgb, var(--color-accent) 82%, white);
@@ -606,7 +757,10 @@
     color: var(--field-fg);
     border-radius: var(--radius-xl);
   }
-  .field::placeholder { color: var(--field-placeholder); }
+  .field::placeholder {
+    color: var(--field-placeholder);
+    opacity: 1;
+  }
   .field:focus {
 
     border-color: var(--field-border-focus);
@@ -868,6 +1022,27 @@
     background-color: color-mix(in srgb, var(--color-rose-500) 7%, var(--color-surface-2));
   }
 
+  /* --- Semantic row & multi-select card states ----------------------------
+     Opaque state styles replace opacity-60/opacity-50 so active text, badges,
+     and clickable card controls stay >= 4.5:1 in dark, light, and beamer themes. */
+  .row-absent {
+    background-color: var(--color-surface-1);
+    border-style: dashed;
+    border-color: var(--color-hairline-strong);
+  }
+
+  .card-action-muted {
+    background-image: none;
+    background-color: var(--color-surface-1);
+    border: 1px solid var(--color-hairline-strong);
+    color: var(--color-on-surface-variant);
+  }
+  .card-action-muted:hover {
+    background-image: none;
+    background-color: var(--color-surface-2);
+    color: var(--color-on-surface);
+  }
+
   /* --- Printable white-paper surface scope -------------------------------
      Printable report previews always render dark ink on white paper,
      regardless of whether the app is in dark, light, force-dark, or beamer
@@ -1025,6 +1200,8 @@ summary:focus-visible,
     --chrome-top-offset: 0px;
     --chrome-bottom-offset: 0px;
     --bulk-bar-offset: 0px;
+    --toast-viewport-offset: 0px;
+    --grid-banner-offset: 0px;
   }
 
   html {
@@ -1044,6 +1221,20 @@ summary:focus-visible,
     margin-inline: auto;
     width: 100%;
     max-width: 100%;
+  }
+
+  .fullscreen-modal-shell {
+    height: auto;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .fullscreen-modal-pane {
+    overflow: visible;
+  }
+
+  .fullscreen-modal-sticky {
+    position: static;
   }
 }
 
@@ -1097,6 +1288,31 @@ summary:focus-visible,
     --color-critical-soft: #be123c;
     --color-info: #1d4ed8;
     --color-warning: #c2410c;
+    --color-tint-positive: color-mix(in srgb, var(--color-positive) 7%, var(--color-surface-1));
+    --color-tint-caution: color-mix(in srgb, var(--color-caution) 7%, var(--color-surface-1));
+    --color-tint-warning: color-mix(in srgb, var(--color-warning) 7%, var(--color-surface-1));
+    --color-tint-critical: color-mix(in srgb, var(--color-critical) 7%, var(--color-surface-1));
+    --color-tint-info: color-mix(in srgb, var(--color-info) 7%, var(--color-surface-1));
+    --color-pyramid-pos-1: color-mix(in srgb, var(--color-positive) 4%, var(--color-surface-1));
+    --color-pyramid-pos-2: color-mix(in srgb, var(--color-positive) 6%, var(--color-surface-1));
+    --color-pyramid-pos-3: color-mix(in srgb, var(--color-positive) 8%, var(--color-surface-1));
+    --color-pyramid-pos-4: color-mix(in srgb, var(--color-positive) 10%, var(--color-surface-1));
+    --color-pyramid-pos-5: color-mix(in srgb, var(--color-positive) 12%, var(--color-surface-1));
+    --color-pyramid-pos-6: color-mix(in srgb, var(--color-positive) 14%, var(--color-surface-1));
+    --color-pyramid-pos-7: color-mix(in srgb, var(--color-positive) 16%, var(--color-surface-1));
+    --color-pyramid-pos-8: color-mix(in srgb, var(--color-positive) 18%, var(--color-surface-1));
+    --color-pyramid-pos-9: color-mix(in srgb, var(--color-positive) 20%, var(--color-surface-1));
+    --color-pyramid-pos-10: color-mix(in srgb, var(--color-positive) 22%, var(--color-surface-1));
+    --color-pyramid-neg-1: color-mix(in srgb, var(--color-caution) 6%, var(--color-surface-1));
+    --color-pyramid-neg-2: color-mix(in srgb, var(--color-caution) 10%, var(--color-surface-1));
+    --color-pyramid-neg-3: color-mix(in srgb, var(--color-warning) 8%, var(--color-surface-1));
+    --color-pyramid-neg-4: color-mix(in srgb, var(--color-warning) 12%, var(--color-surface-1));
+    --color-pyramid-neg-5: color-mix(in srgb, var(--color-critical) 6%, var(--color-surface-1));
+    --color-pyramid-neg-6: color-mix(in srgb, var(--color-critical) 8%, var(--color-surface-1));
+    --color-pyramid-neg-7: color-mix(in srgb, var(--color-critical) 10%, var(--color-surface-1));
+    --color-pyramid-neg-8: color-mix(in srgb, var(--color-critical) 12%, var(--color-surface-1));
+    --color-pyramid-neg-9: color-mix(in srgb, var(--color-critical) 14%, var(--color-surface-1));
+    --color-pyramid-neg-10: color-mix(in srgb, var(--color-critical) 16%, var(--color-surface-1));
     --color-emerald-200: #065f46;
     --color-emerald-300: #047857;
     --color-emerald-400: #047857;

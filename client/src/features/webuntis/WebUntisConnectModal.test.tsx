@@ -1,14 +1,37 @@
 import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { WebUntisConnectModal } from './WebUntisConnectModal';
+import { ConfirmProvider } from '../../components/ConfirmDialog';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
   connectWebUntisAccount: vi.fn(),
   disconnectWebUntisAccount: vi.fn(),
+  setWebUntisAutoSyncCards: vi.fn(),
 }));
+
+function renderWithConfirm(ui: React.ReactElement) {
+  const result = render(<ConfirmProvider>{ui}</ConfirmProvider>);
+  return {
+    ...result,
+    rerender: (nextUi: React.ReactElement) =>
+      result.rerender(<ConfirmProvider>{nextUi}</ConfirmProvider>),
+  };
+}
+
+const CONNECTED_ACCOUNT_STATUS: api.WebUntisAccountStatus = {
+  connected: true,
+  account: {
+    username: 'OFJ',
+    teacherShort: 'OFJ',
+    school: 'ms-telfs',
+    server: 'ms-telfs.webuntis.com',
+    authMethod: 'password',
+    lastVerifiedAt: '2026-12-20T08:00:00.000Z',
+  },
+};
 
 describe('WebUntisConnectModal', () => {
   beforeEach(() => {
@@ -16,7 +39,7 @@ describe('WebUntisConnectModal', () => {
   });
 
   it('does not render when isOpen is false', () => {
-    const { container } = render(
+    const { container } = renderWithConfirm(
       <WebUntisConnectModal
         isOpen={false}
         onClose={vi.fn()}
@@ -29,7 +52,7 @@ describe('WebUntisConnectModal', () => {
   });
 
   it('renders modal with default MS-Telfs preset and inputs when isOpen is true', () => {
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -49,7 +72,7 @@ describe('WebUntisConnectModal', () => {
   });
 
   it('allows switching to playground preset', () => {
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -76,7 +99,7 @@ describe('WebUntisConnectModal', () => {
     const onSuccess = vi.fn();
     const onClose = vi.fn();
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={onClose}
@@ -116,7 +139,7 @@ describe('WebUntisConnectModal', () => {
       new Error('Ungültiger Benutzername oder Passwort'),
     );
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -138,43 +161,105 @@ describe('WebUntisConnectModal', () => {
     expect(await screen.findByText('Ungültiger Benutzername oder Passwort')).toBeInTheDocument();
   });
 
-  it('shows disconnect button and active status when already connected', async () => {
+  it('shows disconnect button and confirms via accessible alertdialog when already connected', async () => {
+    const user = userEvent.setup();
     const onDisconnected = vi.fn();
+    const onClose = vi.fn();
     vi.mocked(api.disconnectWebUntisAccount).mockResolvedValue({ success: true });
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    const confirmSpy = vi.spyOn(window, 'confirm');
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
-        onClose={vi.fn()}
-        accountStatus={{
-          connected: true,
-          account: {
-            username: 'OFJ',
-            teacherShort: 'OFJ',
-            school: 'ms-telfs',
-            server: 'ms-telfs.webuntis.com',
-            authMethod: 'password',
-            lastVerifiedAt: new Date().toISOString(),
-          },
-        }}
+        onClose={onClose}
+        accountStatus={CONNECTED_ACCOUNT_STATUS}
         onSuccess={vi.fn()}
         onDisconnected={onDisconnected}
       />,
     );
 
     expect(screen.getByText(/Aktuell verbunden als Lehrkraft: OFJ/)).toBeInTheDocument();
-    const disconnectBtn = screen.getByText('Konto trennen');
-    fireEvent.click(disconnectBtn);
+    const disconnectBtn = screen.getByRole('button', { name: 'Konto trennen' });
+    await user.click(disconnectBtn);
+
+    expect(confirmSpy).not.toHaveBeenCalled();
+
+    const alertDialog = screen.getByRole('alertdialog', { name: 'WebUntis-Konto trennen?' });
+    expect(alertDialog).toHaveAccessibleDescription(
+      'Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?',
+    );
+    expect(within(alertDialog).getByRole('button', { name: 'Abbrechen' })).toHaveFocus();
+
+    await user.click(within(alertDialog).getByRole('button', { name: 'Konto trennen' }));
 
     await waitFor(() => {
-      expect(api.disconnectWebUntisAccount).toHaveBeenCalled();
-      expect(onDisconnected).toHaveBeenCalled();
+      expect(api.disconnectWebUntisAccount).toHaveBeenCalledTimes(1);
+      expect(onDisconnected).toHaveBeenCalledTimes(1);
+      expect(onClose).toHaveBeenCalledTimes(1);
     });
   });
 
-  it('highlights Spielwiese (Test) only for the playground school ID and not arbitrary custom schools', () => {
-    render(
+  it('cancels disconnect via alertdialog Cancel button and restores focus without closing modal', async () => {
+    const user = userEvent.setup();
+    const onDisconnected = vi.fn();
+    const onClose = vi.fn();
+
+    renderWithConfirm(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={onClose}
+        accountStatus={CONNECTED_ACCOUNT_STATUS}
+        onSuccess={vi.fn()}
+        onDisconnected={onDisconnected}
+      />,
+    );
+
+    const disconnectBtn = screen.getByRole('button', { name: 'Konto trennen' });
+    await user.click(disconnectBtn);
+
+    const alertDialog = screen.getByRole('alertdialog', { name: 'WebUntis-Konto trennen?' });
+    await user.click(within(alertDialog).getByRole('button', { name: 'Abbrechen' }));
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' })).toBeInTheDocument();
+    expect(api.disconnectWebUntisAccount).not.toHaveBeenCalled();
+    expect(onDisconnected).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(disconnectBtn).toHaveFocus();
+  });
+
+  it('dismisses only the disconnect alertdialog on Escape and leaves WebUntisConnectModal open with focus restored', async () => {
+    const user = userEvent.setup();
+    const onDisconnected = vi.fn();
+    const onClose = vi.fn();
+
+    renderWithConfirm(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={onClose}
+        accountStatus={CONNECTED_ACCOUNT_STATUS}
+        onSuccess={vi.fn()}
+        onDisconnected={onDisconnected}
+      />,
+    );
+
+    const disconnectBtn = screen.getByRole('button', { name: 'Konto trennen' });
+    await user.click(disconnectBtn);
+
+    expect(screen.getByRole('alertdialog', { name: 'WebUntis-Konto trennen?' })).toBeInTheDocument();
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Eigenes WebUntis-Konto verknüpfen' })).toBeInTheDocument();
+    expect(api.disconnectWebUntisAccount).not.toHaveBeenCalled();
+    expect(onDisconnected).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(disconnectBtn).toHaveFocus();
+  });
+
+  it('exposes aria-pressed and a non-color Check indicator on server preset ToggleGroup buttons', () => {
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -184,27 +269,43 @@ describe('WebUntisConnectModal', () => {
       />,
     );
 
-    const playgroundBtn = screen.getByRole('button', { name: /Spielwiese \(Test\)/ });
-    const telfsBtn = screen.getByRole('button', { name: /MS-Telfs \(Live\)/ });
+    const presetGroup = screen.getByRole('group', { name: /Schul-Server/ });
+    expect(presetGroup).toHaveAttribute('aria-labelledby', 'webuntis-server-preset-label');
+
+    const playgroundBtn = within(presetGroup).getByRole('button', { name: /Spielwiese \(Test\)/ });
+    const telfsBtn = within(presetGroup).getByRole('button', { name: /MS-Telfs \(Live\)/ });
     const schoolInput = screen.getByDisplayValue('ms-telfs');
 
+    // Default MS-Telfs preset is pressed and renders a decorative Check icon alongside Server
+    expect(telfsBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(playgroundBtn).toHaveAttribute('aria-pressed', 'false');
     expect(telfsBtn.className).toContain('bg-sky-500/20');
     expect(playgroundBtn.className).not.toContain('bg-amber-500/20');
+    expect(telfsBtn.querySelector('svg.lucide-check[aria-hidden="true"]')).toBeInTheDocument();
+    expect(playgroundBtn.querySelector('svg.lucide-check')).not.toBeInTheDocument();
 
-    // Typing a custom school should highlight neither preset
+    // Typing a custom school clears both presets (aria-pressed="false" and no Check icon)
     fireEvent.change(schoolInput, { target: { value: 'custom-school' } });
+    expect(telfsBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(playgroundBtn).toHaveAttribute('aria-pressed', 'false');
     expect(telfsBtn.className).not.toContain('bg-sky-500/20');
     expect(playgroundBtn.className).not.toContain('bg-amber-500/20');
+    expect(telfsBtn.querySelector('svg.lucide-check')).not.toBeInTheDocument();
+    expect(playgroundBtn.querySelector('svg.lucide-check')).not.toBeInTheDocument();
 
-    // Selecting playground preset highlights Spielwiese (Test)
+    // Selecting playground preset marks Spielwiese (Test) pressed with its Check icon
     fireEvent.click(playgroundBtn);
+    expect(telfsBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(playgroundBtn).toHaveAttribute('aria-pressed', 'true');
     expect(playgroundBtn.className).toContain('bg-amber-500/20');
+    expect(telfsBtn.querySelector('svg.lucide-check')).not.toBeInTheDocument();
+    expect(playgroundBtn.querySelector('svg.lucide-check[aria-hidden="true"]')).toBeInTheDocument();
   });
 
   it('reflects updated accountStatus and clears prior errors when reopened', async () => {
     vi.mocked(api.connectWebUntisAccount).mockRejectedValueOnce(new Error('Falsches Passwort'));
 
-    const { rerender } = render(
+    const { rerender } = renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -282,7 +383,7 @@ describe('WebUntisConnectModal', () => {
       );
     }
 
-    render(<Harness />);
+    renderWithConfirm(<Harness />);
     const trigger = screen.getByRole('button', { name: 'WebUntis verbinden' });
     await user.click(trigger);
 
@@ -309,7 +410,7 @@ describe('WebUntisConnectModal', () => {
       new Error('Ungültige WebUntis-Zugangsdaten'),
     );
 
-    render(
+    renderWithConfirm(
       <WebUntisConnectModal
         isOpen={true}
         onClose={vi.fn()}
@@ -356,5 +457,75 @@ describe('WebUntisConnectModal', () => {
     });
     expect(usernameInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
     expect(secretInput).toHaveAccessibleDescription('Ungültige WebUntis-Zugangsdaten');
+  });
+
+  it('renders auto-sync preference in a labelled ToggleGroup with aria-pressed, guards active clicks, and disables during save', async () => {
+    let resolveSave!: () => void;
+    vi.mocked(api.setWebUntisAutoSyncCards).mockImplementation(
+      () =>
+        new Promise<{ success: boolean; webuntisAutoSyncCards: boolean }>((resolve) => {
+          resolveSave = () => resolve({ success: true, webuntisAutoSyncCards: false });
+        }),
+    );
+
+    const onAutoSyncCardsChanged = vi.fn();
+    const { rerender } = renderWithConfirm(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={vi.fn()}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+        autoSyncCards={true}
+        onAutoSyncCardsChanged={onAutoSyncCardsChanged}
+      />,
+    );
+
+    const group = screen.getByRole('group', {
+      name: 'Karten automatisch als Klassenbucheintrag',
+    });
+    expect(group).toHaveAttribute('aria-labelledby');
+
+    const yesBtn = screen.getByRole('button', { name: 'Ja (Standard)' });
+    const noBtn = screen.getByRole('button', { name: 'Nein' });
+    expect(yesBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(noBtn).toHaveAttribute('aria-pressed', 'false');
+
+    // Clicking the already active option must not trigger an API call
+    fireEvent.click(yesBtn);
+    expect(api.setWebUntisAutoSyncCards).not.toHaveBeenCalled();
+
+    // Clicking the inactive option disables both buttons while saving
+    fireEvent.click(noBtn);
+    expect(api.setWebUntisAutoSyncCards).toHaveBeenCalledTimes(1);
+    expect(api.setWebUntisAutoSyncCards).toHaveBeenCalledWith(false);
+    expect(yesBtn).toBeDisabled();
+    expect(noBtn).toBeDisabled();
+
+    resolveSave();
+
+    await waitFor(() => {
+      expect(onAutoSyncCardsChanged).toHaveBeenCalledWith(false);
+      expect(yesBtn).not.toBeDisabled();
+      expect(noBtn).not.toBeDisabled();
+    });
+
+    rerender(
+      <WebUntisConnectModal
+        isOpen={true}
+        onClose={vi.fn()}
+        accountStatus={null}
+        onSuccess={vi.fn()}
+        onDisconnected={vi.fn()}
+        autoSyncCards={false}
+        onAutoSyncCardsChanged={onAutoSyncCardsChanged}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: 'Ja (Standard)' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(screen.getByRole('button', { name: 'Nein' })).toHaveAttribute('aria-pressed', 'true');
   });
 });

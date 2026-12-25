@@ -61,6 +61,42 @@ const TAILWIND_DEFAULT_SLATE: Record<string, string> = {
   '--color-slate-950': '#020617',
 };
 
+function rgbToHex([r, g, b]: [number, number, number]): string {
+  return `#${[r, g, b].map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function resolveColorExpr(
+  expr: string,
+  tokens: Record<string, string>,
+  seen = new Set<string>(),
+): string {
+  const trimmed = expr.trim();
+  if (trimmed === 'white') return '#ffffff';
+  if (trimmed === 'black') return '#000000';
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return trimmed;
+
+  const varMatch = /^var\(\s*(--[\w-]+)\s*\)$/.exec(trimmed);
+  if (varMatch) {
+    return resolveToken(varMatch[1], tokens, seen);
+  }
+
+  const mixMatch =
+    /^color-mix\(\s*in\s+srgb\s*,\s*(.+?)\s+(\d+(?:\.\d+)?)%\s*,\s*(.+?)\s*\)$/.exec(trimmed);
+  if (mixMatch) {
+    const c1 = parseHex(resolveColorExpr(mixMatch[1], tokens, new Set(seen)));
+    const p1 = parseFloat(mixMatch[2]) / 100;
+    const c2Raw = mixMatch[3].replace(/\s+\d+(?:\.\d+)?%$/, '').trim();
+    const c2 = parseHex(resolveColorExpr(c2Raw, tokens, new Set(seen)));
+    return rgbToHex([
+      Math.round(c1[0] * p1 + c2[0] * (1 - p1)),
+      Math.round(c1[1] * p1 + c2[1] * (1 - p1)),
+      Math.round(c1[2] * p1 + c2[2] * (1 - p1)),
+    ]);
+  }
+
+  return trimmed;
+}
+
 function resolveToken(name: string, tokens: Record<string, string>, seen = new Set<string>()): string {
   if (seen.has(name)) {
     throw new Error(`Circular CSS variable reference: ${name}`);
@@ -70,11 +106,7 @@ function resolveToken(name: string, tokens: Record<string, string>, seen = new S
   if (!raw) {
     throw new Error(`Undefined CSS token: ${name}`);
   }
-  const varMatch = /^var\((--[\w-]+)\)$/.exec(raw);
-  if (varMatch) {
-    return resolveToken(varMatch[1], tokens, seen);
-  }
-  return raw;
+  return resolveColorExpr(raw, tokens, seen);
 }
 
 function parseHex(hex: string): [number, number, number] {
@@ -160,6 +192,13 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
   { label: 'on-surface-variant / surface-0', fg: '--color-on-surface-variant', bg: '--color-surface-0' },
   { label: 'on-surface-variant / surface-1', fg: '--color-on-surface-variant', bg: '--color-surface-1' },
   { label: 'on-surface-variant / surface-2', fg: '--color-on-surface-variant', bg: '--color-surface-2' },
+  // Muted text & placeholder tokens across all five surface levels (WCAG 1.4.3 — >= 4.5:1)
+  ...SURFACE_LEVELS.map(({ name, token }) => ({
+    label: `on-surface-muted / ${name}`,
+    fg: '--color-on-surface-muted',
+    bg: token,
+  })),
+  { label: 'field-placeholder / field-bg', fg: '--field-placeholder', bg: '--field-bg' },
   // Heatmap & card counter tokens
   { label: 'heat-hot-fg / critical', fg: '--heat-hot-fg', bg: '--color-critical' },
   { label: 'card-count-green', fg: '--card-count-green-fg', bg: '--card-count-green-bg' },
@@ -180,6 +219,52 @@ const CONTRAST_PAIRS: Array<{ label: string; fg: string; bg: string; minRatio?: 
     bg: token,
     minRatio: WCAG_AA_NON_TEXT,
   })),
+  // Semantic tinted container surfaces (WCAG 1.4.3 — >= 4.5:1 across all text levels)
+  ...[
+    { name: 'tint-positive', bg: '--color-tint-positive', semanticFg: '--color-positive' },
+    { name: 'tint-caution', bg: '--color-tint-caution', semanticFg: '--color-caution' },
+    { name: 'tint-warning', bg: '--color-tint-warning', semanticFg: '--color-warning' },
+    { name: 'tint-critical', bg: '--color-tint-critical', semanticFg: '--color-critical' },
+    { name: 'tint-info', bg: '--color-tint-info', semanticFg: '--color-info' },
+  ].flatMap(({ name, bg, semanticFg }) => [
+    { label: `on-surface / ${name}`, fg: '--color-on-surface', bg },
+    { label: `on-surface-variant / ${name}`, fg: '--color-on-surface-variant', bg },
+    { label: `on-surface-muted / ${name}`, fg: '--color-on-surface-muted', bg },
+    { label: `${semanticFg.slice(8)} / ${name}`, fg: semanticFg, bg },
+  ]),
+  // BehaviorPyramid graduated step tokens — default and :hover (WCAG 1.4.3 — >= 4.5:1)
+  ...Array.from({ length: 10 }, (_, i) => i + 1).flatMap((level) => [
+    {
+      label: `positive / pyramid-pos-${level}`,
+      fg: '--color-positive',
+      bg: `--color-pyramid-pos-${level}`,
+    },
+    {
+      label: `positive / pyramid-pos-${level}-hover`,
+      fg: '--color-positive',
+      bg: `--color-pyramid-pos-${level}-hover`,
+    },
+  ]),
+  ...Array.from({ length: 10 }, (_, i) => i + 1).flatMap((level) => {
+    const fgTokens =
+      level <= 2
+        ? ['--color-caution', '--color-critical']
+        : level <= 4
+          ? ['--color-warning', '--color-critical']
+          : ['--color-critical'];
+    return fgTokens.flatMap((fg) => [
+      {
+        label: `${fg.slice(8)} / pyramid-neg-${level}`,
+        fg,
+        bg: `--color-pyramid-neg-${level}`,
+      },
+      {
+        label: `${fg.slice(8)} / pyramid-neg-${level}-hover`,
+        fg,
+        bg: `--color-pyramid-neg-${level}-hover`,
+      },
+    ]);
+  }),
 ];
 
 describe('SMILE theme token WCAG AA contrast', () => {
@@ -194,6 +279,21 @@ describe('SMILE theme token WCAG AA contrast', () => {
             ratio,
             `${theme.name} ${pair.label}: ${fg} on ${bg} has contrast ${ratio.toFixed(2)}:1`,
           ).toBeGreaterThanOrEqual(pair.minRatio ?? WCAG_AA_NORMAL_TEXT);
+        });
+      }
+
+      for (const surface of ['--color-surface-0', '--color-surface-1', '--color-surface-2'] as const) {
+        it(`danger hover (critical on critical/15 over ${surface.slice(8)}) meets WCAG AA non-text (>= ${WCAG_AA_NON_TEXT}:1)`, () => {
+          const fg = resolveToken('--color-critical', theme.tokens);
+          const bg = resolveColorExpr(
+            `color-mix(in srgb, var(--color-critical) 15%, var(${surface}))`,
+            theme.tokens,
+          );
+          const ratio = contrastRatio(fg, bg);
+          expect(
+            ratio,
+            `${theme.name} danger hover on ${surface.slice(8)}: ${fg} on ${bg} has contrast ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(WCAG_AA_NON_TEXT);
         });
       }
     });
@@ -214,5 +314,62 @@ describe('SMILE theme token WCAG AA contrast', () => {
     const segmentedRule = extractBlock(INDEX_CSS, /\.segmented\s*\{/);
     expect(segmentedRule).toContain('border: 1px solid var(--field-border)');
     expect(segmentedRule).not.toContain('var(--color-hairline)');
+  });
+
+  it('sets opacity: 1 on .field::placeholder so Firefox renders --field-placeholder at full contrast', () => {
+    const placeholderRule = extractBlock(INDEX_CSS, /\.field::placeholder\s*\{/);
+    expect(placeholderRule).toContain('color: var(--field-placeholder)');
+    expect(placeholderRule).toMatch(/opacity:\s*1\s*;/);
+  });
+
+  it('defines .row-absent with opaque surface-1, dashed hairline-strong border, and >= 4.5:1 text contrast across all themes', () => {
+    const rowAbsentRule = extractBlock(INDEX_CSS, /\.row-absent\s*\{/);
+    expect(rowAbsentRule).toContain('background-color: var(--color-surface-1)');
+    expect(rowAbsentRule).toContain('border-style: dashed');
+    expect(rowAbsentRule).toContain('border-color: var(--color-hairline-strong)');
+
+    for (const theme of THEMES) {
+      const bg = resolveToken('--color-surface-1', theme.tokens);
+      for (const fgToken of [
+        '--color-on-surface',
+        '--color-on-surface-variant',
+        '--color-on-surface-muted',
+        '--chip-muted-fg',
+      ]) {
+        const fg = resolveToken(fgToken, theme.tokens);
+        const ratio = contrastRatio(fg, bg);
+        expect(
+          ratio,
+          `${theme.name} .row-absent ${fgToken} (${fg}) on ${bg} has contrast ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+      }
+    }
+  });
+
+  it('defines .card-action-muted with opaque neutral surface, hairline-strong border, and >= 4.5:1 contrast across all themes', () => {
+    const baseRule = extractBlock(INDEX_CSS, /\.card-action-muted\s*\{/);
+    const hoverRule = extractBlock(INDEX_CSS, /\.card-action-muted:hover\s*\{/);
+
+    expect(baseRule).toContain('background-color: var(--color-surface-1)');
+    expect(baseRule).toContain('var(--color-hairline-strong)');
+    expect(baseRule).toContain('color: var(--color-on-surface-variant)');
+    expect(hoverRule).toContain('background-color: var(--color-surface-2)');
+    expect(hoverRule).toContain('color: var(--color-on-surface)');
+
+    for (const theme of THEMES) {
+      const baseFg = resolveToken('--color-on-surface-variant', theme.tokens);
+      const baseBg = resolveToken('--color-surface-1', theme.tokens);
+      expect(
+        contrastRatio(baseFg, baseBg),
+        `${theme.name} .card-action-muted default contrast`,
+      ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+
+      const hoverFg = resolveToken('--color-on-surface', theme.tokens);
+      const hoverBg = resolveToken('--color-surface-2', theme.tokens);
+      expect(
+        contrastRatio(hoverFg, hoverBg),
+        `${theme.name} .card-action-muted:hover contrast`,
+      ).toBeGreaterThanOrEqual(WCAG_AA_NORMAL_TEXT);
+    }
   });
 });

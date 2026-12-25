@@ -17,10 +17,12 @@ npm run lint
 npm run format:check
 npm run lint:design
 npm run lint:a11y
+npm run test:a11y-lint
 npm run typecheck
 npm test
 npm run test:demo --workspace=client
 npm run test:scripts
+npm run test:pre-commit
 npm run build
 npm run build:demo --workspace=client
 python3 scripts/deploy.py --dry-run
@@ -30,7 +32,7 @@ find scripts -name '*.py' -exec python3 -m py_compile {} +
 ruff check scripts/
 ```
 
-Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design` and `npm run lint:a11y` forward to `npm run lint:design --workspace=client` and `npm run lint:a11y --workspace=client` to match CI.
+Use `npm run lint:fix` and `npm run format` to apply safe Biome lint and formatting fixes locally. `npm run lint:design`, `npm run lint:a11y`, and `npm run test:a11y-lint` forward to `npm run lint:design --workspace=client`, `npm run lint:a11y --workspace=client`, and `npm run test:a11y-lint --workspace=client` to match CI.
 
 When updating dependencies or manifest metadata, run `npm install --package-lock-only` (on Node 22 / npm 10) to keep `package-lock.json` synchronized with all workspace manifests so local workflows match CI.
 
@@ -65,10 +67,17 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 
 - Re-enable hooks after a git config reset: `npm run hooks:install`
 - Run the staged pre-commit guard manually: `npm run check:commit`
+- Run the pre-commit guard unit tests: `npm run test:pre-commit`
 - The hook blocks forbidden paths and secrets (pointing to `docs/SECURITY.md`
-  without printing matched secret values) and runs targeted syntax, design lint,
-  accessibility lint, and typecheck checks on staged files. CI enforces the same
-  secret and forbidden-file guard on every pull request and push to `main`.
+  without printing matched secret values) and runs targeted syntax, ShellCheck
+  (`.sh`), Ruff (`.py`), design lint, accessibility lint, and typecheck checks
+  on staged files. CI enforces the same secret and forbidden-file guard on every
+  pull request and push to `main`.
+- Script linter prerequisites: committing staged `.sh` files requires
+  `shellcheck` on `PATH` (configured by `.shellcheckrc`), and committing staged
+  `.py` files requires `ruff` on `PATH` or `pipx` (which falls back to
+  `pipx run --spec ruff==0.17.6 ruff check` using `ruff.toml`). Commits that do
+  not stage `.sh` or `.py` files skip both linters.
 
 ### Native mobile clients
 
@@ -76,6 +85,7 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 
 ```bash
 cd android
+./gradlew lintDebug
 ./gradlew testDebugUnitTest
 ./gradlew assembleDebug
 ./gradlew assembleRelease

@@ -558,7 +558,7 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
   );
 
   /**
-   * GET /api/backup/list (and /backups) — list available database backup files.
+   * GET /api/backup/list — list available database backup files.
    * Administrator only.
    */
   const listBackupsHandler = async (request: any, reply: any) => {
@@ -630,7 +630,6 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
   };
 
   fastify.get('/list', { preValidation: [fastify.requireRole('admin')] }, listBackupsHandler);
-  fastify.get('/backups', { preValidation: [fastify.requireRole('admin')] }, listBackupsHandler);
 
   /**
    * POST /api/backup/restore — restores the database from a selected backup snapshot.
@@ -689,7 +688,7 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Ensure backup directory exists if writing safety snapshot
-      await fsPromises.mkdir(backupDir, { recursive: true });
+      await fsPromises.mkdir(backupDir, { recursive: true, mode: 0o700 });
 
       // Pre-restore safety snapshot
       const safetyTimestamp = new Date().toISOString().replace(/[:.]/g, '-');

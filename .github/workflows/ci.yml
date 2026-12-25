@@ -36,6 +36,7 @@ jobs:
       JWT_SECRET: ci-only-secret-that-is-long-enough-to-pass-123456
       DATABASE_URL: postgres://smile_test:password@127.0.0.1:5432/smile_db_test
       SMILE_ENV_FILE: no-such-env-file-for-ci
+      RUFF_VERSION: '0.17.6'
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -68,12 +69,13 @@ jobs:
             npm run check:commit -- --ci --base "${{ github.event.before }}" --head "${{ github.sha }}"
           fi
       - name: Guard script unit tests
-        run: node --test scripts/test/pre-commit-check.test.mjs
-      - run: npm run lint:design --workspace=client
+        run: npm run test:pre-commit
       - run: npm run lint:design --workspace=client
       - run: npm run lint:a11y --workspace=client
-      - name: 'Enforce node: import protocol'
-        run: npx biome lint --only=style/useNodejsImportProtocol .
+      - name: Accessibility linter unit tests
+        run: npm run test:a11y-lint --workspace=client
+      - name: 'Enforce import guardrails (node: protocol and restricted imports)'
+        run: npx biome lint --only=style/useNodejsImportProtocol --only=style/noRestrictedImports .
       - run: npm run typecheck
       - name: Shell syntax
         run: find scripts -name '*.sh' -exec bash -n {} +
@@ -81,8 +83,20 @@ jobs:
         run: find scripts -name '*.sh' -exec shellcheck {} +
       - name: Python syntax
         run: find scripts -name '*.py' -exec python3 -m py_compile {} +
+      - name: Cache Ruff
+        id: ruff-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.tool_cache }}/ruff/${{ env.RUFF_VERSION }}
+          key: ${{ runner.os }}-${{ runner.arch }}-ruff-${{ env.RUFF_VERSION }}
+      - name: Install Ruff
+        if: steps.ruff-cache.outputs.cache-hit != 'true'
+        run: |
+          python3 -m venv "${RUNNER_TOOL_CACHE}/ruff/${RUFF_VERSION}"
+          "${RUNNER_TOOL_CACHE}/ruff/${RUFF_VERSION}/bin/pip" install --no-cache-dir "ruff==${RUFF_VERSION}"
       - name: Python lint (Ruff)
-        run: pipx run --spec ruff==0.17.6 ruff check scripts/
+        run: |
+          "${RUNNER_TOOL_CACHE}/ruff/${RUFF_VERSION}/bin/ruff" check scripts/
       - run: npm test
       - run: npm run test:demo --workspace=client
       - run: npm run test:scripts

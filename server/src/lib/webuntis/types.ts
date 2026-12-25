@@ -73,6 +73,7 @@ export interface CreateEventParams {
   text: string;
   categoryId?: number; // default 2 ("Verhalten")
   teacherName?: string;
+  lessonId?: number;
 }
 
 export interface SaveLessonTopicParams {

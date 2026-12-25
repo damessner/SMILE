@@ -5,6 +5,7 @@ import {
   Server,
   UserCheck,
   AlertCircle,
+  Check,
   CheckCircle2,
   RefreshCw,
   ShieldCheck,
@@ -13,9 +14,11 @@ import {
 import {
   connectWebUntisAccount,
   disconnectWebUntisAccount,
+  setWebUntisAutoSyncCards,
   type WebUntisAccountStatus,
 } from '../../services/api';
-import { Button, Dialog, FormField, StatusBanner } from '../../components/ui';
+import { useConfirm } from '../../components/ConfirmDialog';
+import { Button, Dialog, FormField, StatusBanner, ToggleGroup } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -23,6 +26,8 @@ interface WebUntisConnectModalProps {
   accountStatus: WebUntisAccountStatus | null;
   onSuccess: (result: { teacherShort: string; teacherName?: string }) => void;
   onDisconnected: () => void;
+  autoSyncCards?: boolean | null;
+  onAutoSyncCardsChanged?: (enabled: boolean) => void;
 }
 
 const TELFS_SERVER = 'ms-telfs.webuntis.com';
@@ -36,6 +41,8 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   accountStatus,
   onSuccess,
   onDisconnected,
+  autoSyncCards,
+  onAutoSyncCardsChanged,
 }) => {
   const currentServer = accountStatus?.account?.server || TELFS_SERVER;
   const currentSchool = accountStatus?.account?.school || TELFS_SCHOOL;
@@ -49,12 +56,15 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
 
   const [loading, setLoading] = useState<boolean>(false);
   const [disconnecting, setDisconnecting] = useState<boolean>(false);
+  const [savingAutoSync, setSavingAutoSync] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [usernameError, setUsernameError] = useState<string | null>(null);
   const [secretError, setSecretError] = useState<string | null>(null);
   const [successInfo, setSuccessInfo] = useState<string | null>(null);
   const usernameInputRef = useRef<HTMLInputElement>(null);
   const errorBannerId = useId();
+  const autoSyncHeadingId = useId();
+  const confirm = useConfirm();
 
   useEffect(() => {
     if (!isOpen) return;
@@ -126,7 +136,13 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
   };
 
   const handleDisconnect = async () => {
-    if (!window.confirm('Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?')) {
+    const confirmed = await confirm({
+      title: 'WebUntis-Konto trennen?',
+      message: 'Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?',
+      confirmLabel: 'Konto trennen',
+      tone: 'danger',
+    });
+    if (!confirmed) {
       return;
     }
 
@@ -142,6 +158,13 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
       setDisconnecting(false);
     }
   };
+
+  const activePreset: 'telfs' | 'playground' | null =
+    school === TELFS_SCHOOL
+      ? 'telfs'
+      : school === PLAYGROUND_SCHOOL
+        ? 'playground'
+        : null;
 
   return (
     <Dialog
@@ -219,36 +242,37 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                 <span>Schul-Server</span>
                 <span className="text-2xs text-on-surface-muted">Schnellauswahl:</span>
               </div>
-              <div
-                role="group"
+              <ToggleGroup<'telfs' | 'playground'>
                 aria-labelledby="webuntis-server-preset-label"
+                variant="custom"
+                value={activePreset}
+                onChange={handleSelectPreset}
                 className="flex gap-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectPreset('telfs')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === TELFS_SCHOOL
-                      ? 'bg-sky-500/20 text-info border-sky-500/40'
-                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
-                  }`}
-                >
-                  <Server className="w-3 h-3" />
-                  <span>MS-Telfs (Live)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectPreset('playground')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === PLAYGROUND_SCHOOL
-                      ? 'bg-amber-500/20 text-caution border-amber-500/40'
-                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
-                  }`}
-                >
-                  <Server className="w-3 h-3" />
-                  <span>Spielwiese (Test)</span>
-                </button>
-              </div>
+                itemClassName="flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5"
+                inactiveItemClassName="bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3"
+                items={[
+                  {
+                    value: 'telfs',
+                    label: 'MS-Telfs (Live)',
+                    icon: <Server className="w-3 h-3 shrink-0" aria-hidden="true" />,
+                    badge:
+                      activePreset === 'telfs' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : undefined,
+                    activeClassName: 'bg-sky-500/20 text-info border-sky-500/40',
+                  },
+                  {
+                    value: 'playground',
+                    label: 'Spielwiese (Test)',
+                    icon: <Server className="w-3 h-3 shrink-0" aria-hidden="true" />,
+                    badge:
+                      activePreset === 'playground' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : undefined,
+                    activeClassName: 'bg-amber-500/20 text-caution border-amber-500/40',
+                  },
+                ]}
+              />
             </div>
 
             {/* Server Host & School Identifier */}
@@ -353,6 +377,64 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
               >
                 {successInfo}
               </StatusBanner>
+            )}
+
+            {/* Automatic card -> Klassenbuch sync preference */}
+            {onAutoSyncCardsChanged && (
+              <div className="p-3.5 rounded-xl bg-surface-2/40 border border-hairline space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div>
+                    <p id={autoSyncHeadingId} className="text-sm font-semibold text-on-surface">
+                      Karten automatisch als Klassenbucheintrag
+                    </p>
+                    <p className="text-2xs text-on-surface-muted mt-0.5">
+                      Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs automatisch in WebUntis („Verhalten“) vermerken.
+                    </p>
+                  </div>
+                </div>
+                <ToggleGroup<'yes' | 'no'>
+                  aria-labelledby={autoSyncHeadingId}
+                  variant="custom"
+                  value={autoSyncCards === true ? 'yes' : autoSyncCards === false ? 'no' : null}
+                  onChange={async (nextValue) => {
+                    const nextEnabled = nextValue === 'yes';
+                    if (savingAutoSync || autoSyncCards === nextEnabled) return;
+                    setSavingAutoSync(true);
+                    setError(null);
+                    try {
+                      await setWebUntisAutoSyncCards(nextEnabled);
+                      onAutoSyncCardsChanged(nextEnabled);
+                    } catch (err) {
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Einstellung konnte nicht gespeichert werden.',
+                      );
+                    } finally {
+                      setSavingAutoSync(false);
+                    }
+                  }}
+                  className="flex gap-2"
+                  itemClassName="pressable inline-flex items-center justify-center gap-2 font-bold transition disabled:opacity-40 disabled:cursor-not-allowed min-h-[36px] px-3 text-sm rounded-lg flex-1"
+                  inactiveItemClassName="bg-(--btn-secondary-bg) hover:bg-(--btn-secondary-bg-hover) text-(--btn-secondary-fg) border border-(--btn-secondary-border)"
+                  items={[
+                    {
+                      value: 'yes',
+                      label: 'Ja (Standard)',
+                      disabled: savingAutoSync,
+                      activeClassName:
+                        'bg-(--btn-primary-bg) hover:bg-(--btn-primary-bg-hover) text-(--btn-primary-fg) shadow-md',
+                    },
+                    {
+                      value: 'no',
+                      label: 'Nein',
+                      disabled: savingAutoSync,
+                      activeClassName:
+                        'bg-(--btn-danger-bg) hover:bg-(--btn-danger-bg-hover) text-(--btn-danger-fg) shadow-md',
+                    },
+                  ]}
+                />
+              </div>
             )}
 
             {/* Privacy Note */}
