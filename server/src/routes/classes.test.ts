@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
+import { invalidateLatestRoundCache } from '../lib/rounds.js';
 
 /**
  * The class roster endpoint is what BeobachtungsGrid renders from, and it is
@@ -211,6 +212,7 @@ function sessionCookie(): string {
 }
 
 function resetState(): void {
+  invalidateLatestRoundCache();
   classState.round = null;
   classState.classLockRow = { isLocked: false };
   classState.finalRanks = [];

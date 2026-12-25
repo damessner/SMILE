@@ -11,6 +11,25 @@ vi.mock('../lib/session.js', () => ({
   })),
 }));
 
+const dbHarness = vi.hoisted(() => ({
+  select: null as (() => unknown) | null,
+  transaction: null as ((cb: (tx: unknown) => Promise<unknown>) => Promise<unknown>) | null,
+}));
+
+vi.mock('../db/index.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../db/index.js')>();
+  return {
+    ...actual,
+    db: new Proxy(actual.db as unknown as Record<string, unknown>, {
+      get(target, prop, receiver) {
+        if (prop === 'select' && dbHarness.select) return dbHarness.select;
+        if (prop === 'transaction' && dbHarness.transaction) return dbHarness.transaction;
+        return Reflect.get(target, prop, receiver);
+      },
+    }),
+  };
+});
+
 class TestSocket {
   readyState = 1;
   handlers = new Map<string, (...args: any[]) => unknown>();
@@ -431,5 +450,198 @@ describe('live UPDATE_RATING subject validation', () => {
       expect.objectContaining({ type: 'ERROR', code: 'ACCOUNT_DEACTIVATED' }),
     );
     expect(socket.closeCode).toBe(1008);
+  });
+});
+
+describe('live-sync warm-cache query budgets and invalidation (real guards & rounds)', () => {
+  it('runs 0 DB statements on warm CELL_FOCUS, <= 4 statements on warm UPDATE_RATING, and re-queries after cache invalidation', async () => {
+    const { getTableName } = await import('drizzle-orm');
+    const { config } = await import('../config.js');
+    const { invalidatePupilCache } = await import('../lib/guards.js');
+
+    const prevDeadline = config.submissionDeadline;
+    (config as { submissionDeadline: Date }).submissionDeadline = new Date('2099-01-01T00:00:00.000Z');
+
+    let statementCount = 0;
+    let pupilArchived = false;
+    let itemVersion = 1;
+
+    const makeSelect = () => {
+      let tableName = '';
+      const query: any = {
+        from: (table: unknown) => {
+          try {
+            tableName = getTableName(table as never);
+          } catch {
+            tableName = 'unknown';
+          }
+          return query;
+        },
+        where: () => query,
+        orderBy: () => query,
+        limit: async () => {
+          statementCount += 1;
+          switch (tableName) {
+            case 'school_classes':
+              return [{ id: 101, name: '1A', grade: 1, headTeacher1: null, headTeacher2: null }];
+            case 'teachers':
+              return [{ id: 1, shortName: 'TEA', fullName: 'Teacher One', active: true }];
+            case 'observation_rounds':
+              return [{ id: 'round-1', isLocked: false, createdAt: new Date() }];
+            case 'class_round_locks':
+              return [{ roundId: 'round-1', classId: 101, isLocked: false }];
+            case 'pupils':
+              return [{ id: 501, classId: 101, fullName: 'Max Mustermann', isArchived: pupilArchived }];
+            case 'evaluations':
+              return [{ id: 'eval-1', roundId: 'round-1', pupilId: 501, classId: 101, subjectCode: 'D', isSubmitted: false }];
+            case 'evaluation_items':
+              return [{ id: 'item-1', evaluationId: 'eval-1', itemKey: 'org_1', rating: '+', version: itemVersion, updatedAt: new Date() }];
+            case 'assessment_rubrics':
+              return [{ id: 'rubric-1', isActive: true, allowedRatings: ['-', 'o', '+', '++', 'n.b.'], createdAt: new Date() }];
+            default:
+              return [];
+          }
+        },
+        then: (onFulfilled: (v: unknown[]) => unknown) => {
+          statementCount += 1;
+          let rows: unknown[] = [];
+          switch (tableName) {
+            case 'teaching_assignments':
+              rows = [{ subjectName: 'Deutsch', subjectCode: 'D' }];
+              break;
+            case 'pupil_subject_teachers':
+              rows = [{ pupilId: 501, teacherId: 1 }];
+              break;
+            case 'rubric_criteria':
+              rows = [{ id: 'crit-1', rubricId: 'rubric-1', items: [{ key: 'org_1' }] }];
+              break;
+            default:
+              rows = [];
+          }
+          return Promise.resolve(rows).then(onFulfilled);
+        },
+      };
+      return query;
+    };
+
+    const txStub: any = {
+      select: () => makeSelect(),
+      execute: async () => {
+        statementCount += 1;
+        return { rows: [] };
+      },
+      insert: () => ({
+        values: (vals: Record<string, unknown>) => ({
+          onConflictDoNothing: () => ({
+            returning: async () => {
+              statementCount += 1;
+              return [{ id: 'item-new', ...vals }];
+            },
+          }),
+        }),
+      }),
+      update: () => ({
+        set: (vals: Record<string, unknown>) => ({
+          where: () => ({
+            returning: async () => {
+              statementCount += 1;
+              itemVersion += 1;
+              return [{ id: 'item-1', evaluationId: 'eval-1', itemKey: 'org_1', rating: vals.rating, version: itemVersion, updatedAt: new Date() }];
+            },
+          }),
+        }),
+      }),
+    };
+
+    dbHarness.select = () => makeSelect();
+    dbHarness.transaction = async (cb) => cb(txStub);
+
+    try {
+      const user: AuthUser = {
+        id: 'teacher-1',
+        username: 'teacher',
+        role: 'teacher',
+        teacherId: 1,
+        mustChangePassword: false,
+        sessionVersion: 0,
+      };
+      const socket = new TestSocket();
+      handleWebSocketConnection(socket, user, 'Lehrkraft');
+      await socket.receive({ type: 'SUBSCRIBE_CLASS', payload: { classId: 101 } });
+
+      // Cold focus warms guards + rubric caches
+      await socket.receive({
+        type: 'CELL_FOCUS',
+        payload: { classId: 101, pupilId: 501, itemKey: 'org_1', subjectCode: 'D' },
+      });
+
+      // Warm CELL_FOCUS must execute 0 DB queries
+      statementCount = 0;
+      await socket.receive({
+        type: 'CELL_FOCUS',
+        payload: { classId: 101, pupilId: 501, itemKey: 'org_1', subjectCode: 'D' },
+      });
+      expect(statementCount).toBe(0);
+
+      // Warm UPDATE_RATING must execute <= 4 DB statements (shared lock, lock check, evaluations select, item update)
+      statementCount = 0;
+      socket.messages.length = 0;
+      await socket.receive({
+        type: 'UPDATE_RATING',
+        payload: {
+          classId: 101,
+          pupilId: 501,
+          itemKey: 'org_1',
+          subjectCode: 'D',
+          rating: '++',
+          expectedVersion: 1,
+          clientMutationId: 'warm-budget-1',
+        },
+      });
+      expect(socket.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'warm-budget-1' });
+      expect(statementCount).toBeLessThanOrEqual(4);
+
+      // Archiving the pupil + invalidating pupil cache must immediately reject expectedVersion === 0
+      // while still allowing expectedVersion > 0 on the same cached PupilLookup.
+      pupilArchived = true;
+      invalidatePupilCache(501, 101);
+      socket.messages.length = 0;
+      await socket.receive({
+        type: 'UPDATE_RATING',
+        payload: {
+          classId: 101,
+          pupilId: 501,
+          itemKey: 'org_1',
+          subjectCode: 'D',
+          rating: '+',
+          expectedVersion: 0,
+          clientMutationId: 'archived-v0',
+        },
+      });
+      expect(socket.messages).toContainEqual({
+        type: 'ERROR',
+        message: 'Dieser Schüler gehört nicht zu dieser Klasse.',
+        clientMutationId: 'archived-v0',
+      });
+
+      socket.messages.length = 0;
+      await socket.receive({
+        type: 'UPDATE_RATING',
+        payload: {
+          classId: 101,
+          pupilId: 501,
+          itemKey: 'org_1',
+          subjectCode: 'D',
+          rating: '+',
+          expectedVersion: 2,
+          clientMutationId: 'archived-v2',
+        },
+      });
+      expect(socket.messages).toContainEqual({ type: 'RATING_ACK', clientMutationId: 'archived-v2' });
+    } finally {
+      dbHarness.select = null;
+      dbHarness.transaction = null;
+      (config as { submissionDeadline: Date }).submissionDeadline = prevDeadline;
+    }
   });
 });
