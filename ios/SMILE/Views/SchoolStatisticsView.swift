@@ -132,7 +132,7 @@ struct SchoolStatisticsView: View {
             }
             .padding()
         }
-        .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+        .background(SmileColors.background)
         .navigationTitle("Schulstatistik")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchQuery, prompt: "Schüler*in oder Klasse suchen…")
@@ -191,8 +191,8 @@ struct SchoolStatisticsView: View {
                 .font(.caption)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-                .background(Color.blue.opacity(0.22), in: Capsule())
-                .foregroundStyle(.white)
+                .background(SmileColors.blue.opacity(0.16), in: Capsule())
+                .foregroundStyle(SmileColors.blue)
             }
         }
     }
@@ -212,14 +212,14 @@ struct SchoolStatisticsView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(
-                                    selected ? Color.blue.opacity(0.28) : Color.white.opacity(0.06),
+                                    selected ? SmileColors.blue.opacity(0.18) : SmileColors.overlaySubtle,
                                     in: Capsule()
                                 )
                                 .overlay(
                                     Capsule()
-                                        .stroke(selected ? Color.blue : Color.white.opacity(0.10), lineWidth: 1)
+                                        .stroke(selected ? SmileColors.blue : SmileColors.hairline, lineWidth: 1)
                                 )
-                                .foregroundStyle(selected ? .white : .secondary)
+                                .foregroundStyle(selected ? SmileColors.blue : SmileColors.textSecondary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -262,10 +262,10 @@ struct SchoolStatisticsView: View {
                     }
                 }
                 .padding(12)
-                .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 14))
+                .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 14))
                 .overlay(
                     RoundedRectangle(cornerRadius: 14)
-                        .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                        .stroke(SmileColors.hairline, lineWidth: 1)
                 )
             }
         }
@@ -291,12 +291,12 @@ struct SchoolStatisticsView: View {
 
     private func kpiGrid(totals: CardsSummaryTotals) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 10)], spacing: 10) {
-            kpiCard(title: "Gesamt", count: totals.total, color: .white, icon: "number.circle.fill")
-            kpiCard(title: "Grün", count: totals.green, color: .green, icon: "circle.fill")
-            kpiCard(title: "Gelb", count: totals.yellow, color: .yellow, icon: "circle.fill")
-            kpiCard(title: "Rot", count: totals.red, color: .red, icon: "circle.fill")
-            kpiCard(title: "Time-Out", count: totals.timeout, color: .orange, icon: "clock.fill")
-            kpiCard(title: "Cool-Down", count: totals.cooldown, color: .cyan, icon: "snowflake")
+            kpiCard(title: "Gesamt", count: totals.total, color: SmileColors.textPrimary, icon: "number.circle.fill")
+            kpiCard(title: "Grün", count: totals.green, color: SmileColors.green, icon: "circle.fill")
+            kpiCard(title: "Gelb", count: totals.yellow, color: SmileColors.yellow, icon: "circle.fill")
+            kpiCard(title: "Rot", count: totals.red, color: SmileColors.red, icon: "circle.fill")
+            kpiCard(title: "Time-Out", count: totals.timeout, color: SmileColors.orange, icon: "clock.fill")
+            kpiCard(title: "Cool-Down", count: totals.cooldown, color: SmileColors.cyan, icon: "snowflake")
         }
     }
 
@@ -316,10 +316,10 @@ struct SchoolStatisticsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 16))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(color.opacity(0.2), lineWidth: 1)
+                .stroke(color.opacity(0.24), lineWidth: 1)
         )
     }
 
@@ -346,16 +346,17 @@ struct SchoolStatisticsView: View {
             // Percentage Breakdown Legend
             let sum = max(1, totals.total)
             HStack(spacing: 12) {
-                legendDot(label: "Grün", count: totals.green, pct: Int(round(Double(totals.green) / Double(sum) * 100)), color: .green)
-                legendDot(label: "Gelb", count: totals.yellow, pct: Int(round(Double(totals.yellow) / Double(sum) * 100)), color: .yellow)
-                legendDot(label: "Rot", count: totals.red, pct: Int(round(Double(totals.red) / Double(sum) * 100)), color: .red)
-                legendDot(label: "Time-Out", count: totals.timeout, pct: Int(round(Double(totals.timeout) / Double(sum) * 100)), color: .orange)
-                legendDot(label: "Cool-Down", count: totals.cooldown, pct: Int(round(Double(totals.cooldown) / Double(sum) * 100)), color: .cyan)
+                legendDot(label: "Grün", count: totals.green, pct: Int(round(Double(totals.green) / Double(sum) * 100)), color: SmileColors.green)
+                legendDot(label: "Gelb", count: totals.yellow, pct: Int(round(Double(totals.yellow) / Double(sum) * 100)), color: SmileColors.yellow)
+                legendDot(label: "Rot", count: totals.red, pct: Int(round(Double(totals.red) / Double(sum) * 100)), color: SmileColors.red)
+                legendDot(label: "Time-Out", count: totals.timeout, pct: Int(round(Double(totals.timeout) / Double(sum) * 100)), color: SmileColors.orange)
+                legendDot(label: "Cool-Down", count: totals.cooldown, pct: Int(round(Double(totals.cooldown) / Double(sum) * 100)), color: SmileColors.cyan)
             }
             .font(.caption2)
         }
         .padding(16)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(SmileColors.hairline, lineWidth: 1))
     }
 
     private func legendDot(label: String, count: Int, pct: Int, color: Color) -> some View {
@@ -394,9 +395,9 @@ struct SchoolStatisticsView: View {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color.white.opacity(0.06))
+                                .fill(SmileColors.overlaySubtle)
                             Capsule()
-                                .fill(Color.orange)
+                                .fill(SmileColors.orange)
                                 .frame(width: geo.size.width * CGFloat(item.count) / CGFloat(maxCount))
                         }
                     }
@@ -410,7 +411,8 @@ struct SchoolStatisticsView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(SmileColors.hairline, lineWidth: 1))
     }
 
     private func periodDistributionCard(periods: [IncidentByPeriod]) -> some View {
@@ -433,9 +435,9 @@ struct SchoolStatisticsView: View {
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {
                             Capsule()
-                                .fill(Color.white.opacity(0.06))
+                                .fill(SmileColors.overlaySubtle)
                             Capsule()
-                                .fill(Color.red.opacity(0.85))
+                                .fill(SmileColors.red.opacity(0.85))
                                 .frame(width: geo.size.width * CGFloat(item.count) / CGFloat(maxCount))
                         }
                     }
@@ -449,7 +451,8 @@ struct SchoolStatisticsView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(SmileColors.hairline, lineWidth: 1))
     }
 
     private func classBreakdownSection(classes: [ClassBreakdownItem]) -> some View {
@@ -467,11 +470,11 @@ struct SchoolStatisticsView: View {
                             .foregroundStyle(.secondary)
                         Spacer()
                         HStack(spacing: 8) {
-                            statBadge(count: cls.green, color: .green)
-                            statBadge(count: cls.yellow, color: .yellow)
-                            statBadge(count: cls.red, color: .red)
-                            statBadge(count: cls.timeout, color: .orange)
-                            statBadge(count: cls.cooldown, color: .cyan)
+                            statBadge(count: cls.green, color: SmileColors.green)
+                            statBadge(count: cls.yellow, color: SmileColors.yellow)
+                            statBadge(count: cls.red, color: SmileColors.red)
+                            statBadge(count: cls.timeout, color: SmileColors.orange)
+                            statBadge(count: cls.cooldown, color: SmileColors.cyan)
                         }
                     }
 
@@ -485,11 +488,12 @@ struct SchoolStatisticsView: View {
                     )
                 }
                 .padding(12)
-                .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+                .background(SmileColors.surfaceSubtle, in: RoundedRectangle(cornerRadius: 12))
             }
         }
         .padding(16)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(SmileColors.hairline, lineWidth: 1))
     }
 
     private var pupilStatsSection: some View {
@@ -511,10 +515,10 @@ struct SchoolStatisticsView: View {
                                 .padding(.horizontal, 10)
                                 .padding(.vertical, 5)
                                 .background(
-                                    pupilFilter == filter ? Color.blue : Color.white.opacity(0.06),
+                                    pupilFilter == filter ? SmileColors.blue : SmileColors.overlaySubtle,
                                     in: Capsule()
                                 )
-                                .foregroundStyle(.white)
+                                .foregroundStyle(pupilFilter == filter ? Color.white : SmileColors.textPrimary)
                         }
                     }
                 }
@@ -543,11 +547,11 @@ struct SchoolStatisticsView: View {
                     .frame(width: 90)
 
                     HStack(spacing: 6) {
-                        statBadge(count: pupil.green, color: .green)
-                        statBadge(count: pupil.yellow, color: .yellow)
-                        statBadge(count: pupil.red, color: .red)
-                        statBadge(count: pupil.timeout, color: .orange)
-                        statBadge(count: pupil.cooldown, color: .cyan)
+                        statBadge(count: pupil.green, color: SmileColors.green)
+                        statBadge(count: pupil.yellow, color: SmileColors.yellow)
+                        statBadge(count: pupil.red, color: SmileColors.red)
+                        statBadge(count: pupil.timeout, color: SmileColors.orange)
+                        statBadge(count: pupil.cooldown, color: SmileColors.cyan)
                     }
                 }
                 .padding(.vertical, 6)
@@ -555,7 +559,8 @@ struct SchoolStatisticsView: View {
             }
         }
         .padding(16)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(SmileColors.hairline, lineWidth: 1))
     }
 
     private func statBadge(count: Int, color: Color) -> some View {
@@ -563,8 +568,8 @@ struct SchoolStatisticsView: View {
             .font(.caption2.weight(.bold))
             .frame(minWidth: 22)
             .padding(.vertical, 2)
-            .background(count > 0 ? color.opacity(0.2) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 5))
-            .foregroundStyle(count > 0 ? color : .secondary.opacity(0.4))
+            .background(count > 0 ? color.opacity(0.18) : SmileColors.overlaySubtle, in: RoundedRectangle(cornerRadius: 5))
+            .foregroundStyle(count > 0 ? color : SmileColors.textMuted)
     }
 
     private func loadStatistics() async {
@@ -602,32 +607,32 @@ struct ColorDistributionBar: View {
         GeometryReader { geo in
             if total == 0 {
                 Capsule()
-                    .fill(Color.white.opacity(0.06))
+                    .fill(SmileColors.overlaySubtle)
             } else {
                 HStack(spacing: 1) {
                     if green > 0 {
                         Rectangle()
-                            .fill(Color.green)
+                            .fill(SmileColors.green)
                             .frame(width: max(4, geo.size.width * CGFloat(green) / CGFloat(total)))
                     }
                     if yellow > 0 {
                         Rectangle()
-                            .fill(Color.yellow)
+                            .fill(SmileColors.yellow)
                             .frame(width: max(4, geo.size.width * CGFloat(yellow) / CGFloat(total)))
                     }
                     if red > 0 {
                         Rectangle()
-                            .fill(Color.red)
+                            .fill(SmileColors.red)
                             .frame(width: max(4, geo.size.width * CGFloat(red) / CGFloat(total)))
                     }
                     if timeout > 0 {
                         Rectangle()
-                            .fill(Color.orange)
+                            .fill(SmileColors.orange)
                             .frame(width: max(4, geo.size.width * CGFloat(timeout) / CGFloat(total)))
                     }
                     if cooldown > 0 {
                         Rectangle()
-                            .fill(Color.cyan)
+                            .fill(SmileColors.cyan)
                             .frame(width: max(4, geo.size.width * CGFloat(cooldown) / CGFloat(total)))
                     }
                 }

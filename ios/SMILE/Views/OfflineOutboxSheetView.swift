@@ -4,21 +4,21 @@ struct OfflineOutboxSheetView: View {
     @ObservedObject var outbox: OfflineOutboxStore
     @Environment(\.dismiss) private var dismiss
 
-    private let surfaceBackground = Color(red: 0.075, green: 0.106, blue: 0.180)
-    private let cardBackground = Color(red: 0.090, green: 0.122, blue: 0.200)
-    private let borderColor = Color(red: 0.325, green: 0.267, blue: 0.204)
-    private let textPrimary = Color(red: 0.855, green: 0.886, blue: 0.992)
-    private let textMuted = Color(red: 0.847, green: 0.765, blue: 0.678)
-    private let amberContainer = Color(red: 0.961, green: 0.620, blue: 0.043)
-    private let onAmberContainer = Color(red: 0.278, green: 0.165, blue: 0.000)
-    private let amberText = Color(red: 1.000, green: 0.757, blue: 0.455)
-    private let errorRed = Color(red: 1.000, green: 0.706, blue: 0.671)
-    private let errorContainer = Color(red: 0.576, green: 0.000, blue: 0.039)
-    private let onErrorContainer = Color(red: 1.000, green: 0.855, blue: 0.839)
-    private let infoContainer = Color(red: 0.000, green: 0.635, blue: 0.902)
-    private let onInfoContainer = Color(red: 0.000, green: 0.204, blue: 0.306)
-    private let greenContainer = Color(red: 0.188, green: 0.784, blue: 0.561)
-    private let onGreenContainer = Color(red: 0.000, green: 0.220, blue: 0.141)
+    private var surfaceBackground: Color { SmileColors.sheetSurface }
+    private var cardBackground: Color { SmileColors.sheetCard }
+    private var borderColor: Color { SmileColors.hairlineStrong }
+    private var textPrimary: Color { SmileColors.textPrimary }
+    private var textMuted: Color { SmileColors.textSecondary }
+    private var amberContainer: Color { SmileColors.amber }
+    private var onAmberContainer: Color { .white }
+    private var amberText: Color { SmileColors.amber }
+    private var errorRed: Color { SmileColors.red }
+    private var errorContainer: Color { SmileColors.red.opacity(0.16) }
+    private var onErrorContainer: Color { SmileColors.red }
+    private var infoContainer: Color { SmileColors.cyan.opacity(0.16) }
+    private var onInfoContainer: Color { SmileColors.cyan }
+    private var greenContainer: Color { SmileColors.green.opacity(0.16) }
+    private var onGreenContainer: Color { SmileColors.green }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -40,7 +40,7 @@ struct OfflineOutboxSheetView: View {
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(textMuted)
                         .frame(width: 30, height: 30)
-                        .background(Color.white.opacity(0.08), in: Circle())
+                        .background(SmileColors.overlayMedium, in: Circle())
                 }
                 .accessibilityLabel("Schließen")
             }
@@ -133,7 +133,6 @@ struct OfflineOutboxSheetView: View {
         .background(surfaceBackground.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
-        .preferredColorScheme(.dark)
     }
 
     @ViewBuilder

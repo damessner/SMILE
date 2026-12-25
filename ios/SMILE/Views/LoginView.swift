@@ -34,7 +34,7 @@ struct LoginView: View {
     var body: some View {
         NavigationStack {
             ZStack {
-                Color(red: 0.03, green: 0.04, blue: 0.07)
+                SmileColors.background
                     .ignoresSafeArea()
 
                 ScrollView {
@@ -94,10 +94,10 @@ struct LoginView: View {
                                     .keyboardType(.URL)
                                     .textContentType(.URL)
                                     .padding(14)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                                    .background(SmileColors.overlaySubtle, in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12)
-                                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                                            .stroke(SmileColors.hairlineStrong, lineWidth: 1)
                                     )
 
                                 if let normalized = normalizedServer,
@@ -120,10 +120,10 @@ struct LoginView: View {
                                     .autocorrectionDisabled()
                                     .textContentType(.username)
                                     .padding(14)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                                    .background(SmileColors.overlaySubtle, in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12)
-                                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                                            .stroke(SmileColors.hairlineStrong, lineWidth: 1)
                                     )
                             }
 
@@ -135,10 +135,10 @@ struct LoginView: View {
                                 SecureField("Passwort eingeben", text: $password)
                                     .textContentType(.password)
                                     .padding(14)
-                                    .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 12))
+                                    .background(SmileColors.overlaySubtle, in: RoundedRectangle(cornerRadius: 12))
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12)
-                                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                                            .stroke(SmileColors.hairlineStrong, lineWidth: 1)
                                     )
                                     .onSubmit {
                                         Task { await performLogin() }
@@ -160,7 +160,7 @@ struct LoginView: View {
                                 }
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 15)
-                                .background(Color.blue, in: RoundedRectangle(cornerRadius: 14))
+                                .background(SmileColors.blue, in: RoundedRectangle(cornerRadius: 14))
                                 .foregroundStyle(.white)
                             }
                             .disabled(isLoading || !canSubmit)
@@ -177,14 +177,14 @@ struct LoginView: View {
                                     }
                                     .frame(maxWidth: .infinity)
                                     .padding(.vertical, 13)
-                                    .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
-                                    .foregroundStyle(.white)
+                                    .background(SmileColors.overlayMedium, in: RoundedRectangle(cornerRadius: 14))
+                                    .foregroundStyle(SmileColors.textPrimary)
                                 }
                                 .disabled(isLoading)
                             }
 
                             Divider()
-                                .overlay(Color.white.opacity(0.10))
+                                .overlay(SmileColors.hairline)
 
                             if passwordResetEnabled {
                                 Button {
@@ -192,7 +192,7 @@ struct LoginView: View {
                                 } label: {
                                     Text("Passwort vergessen?")
                                         .font(.footnote.weight(.semibold))
-                                        .foregroundStyle(.blue)
+                                        .foregroundStyle(SmileColors.blue)
                                 }
                                 .disabled(isLoading)
                             } else {
@@ -204,10 +204,10 @@ struct LoginView: View {
                         }
                         .padding(24)
                         .frame(maxWidth: 440)
-                        .background(Color(red: 0.07, green: 0.09, blue: 0.15), in: RoundedRectangle(cornerRadius: 22))
+                        .background(SmileColors.loginCard, in: RoundedRectangle(cornerRadius: 22))
                         .overlay(
                             RoundedRectangle(cornerRadius: 22)
-                                .stroke(Color.white.opacity(0.08), lineWidth: 1)
+                                .stroke(SmileColors.hairline, lineWidth: 1)
                         )
 
                     }

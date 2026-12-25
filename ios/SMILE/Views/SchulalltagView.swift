@@ -281,8 +281,8 @@ struct SchulalltagView: View {
                                 .listRowInsets(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 12))
                                 .listRowBackground(
                                     isSelectionMode && isSelected
-                                        ? Color.blue.opacity(0.16)
-                                        : Color(red: 0.06, green: 0.08, blue: 0.13)
+                                        ? SmileColors.blue.opacity(0.14)
+                                        : SmileColors.surfaceRow
                                 )
                         }
                     } header: {
@@ -320,7 +320,7 @@ struct SchulalltagView: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
-                .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+                .background(SmileColors.background)
                 .refreshable {
                     if let cid = selectedClassId {
                         await loadClassDetails(classId: cid)
@@ -328,7 +328,7 @@ struct SchulalltagView: View {
                 }
             }
         }
-        .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+        .background(SmileColors.background)
         .navigationTitle("Schulalltag")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $searchQuery, prompt: "Schüler*in suchen…")
@@ -349,10 +349,10 @@ struct SchulalltagView: View {
                             .padding(.horizontal, 12)
                             .padding(.vertical, 5)
                             .background(
-                                isSelectionMode ? Color.blue : Color.white.opacity(0.12),
+                                isSelectionMode ? SmileColors.blue : SmileColors.overlayMedium,
                                 in: Capsule()
                             )
-                            .foregroundStyle(.white)
+                            .foregroundStyle(isSelectionMode ? Color.white : SmileColors.textPrimary)
                     }
                 }
             }
@@ -513,7 +513,7 @@ struct SchulalltagView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("\(lesson.period). Stunde · Klasse \(lesson.className) · \(lesson.subjectCode)")
                             .font(.caption.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(SmileColors.textPrimary)
                         if let pInfo = timetable?.periodInfo {
                             Text("\(pInfo.start)–\(pInfo.end) Uhr\(lesson.room != nil ? " · Raum \(lesson.room!)" : "")")
                                 .font(.caption2)
@@ -566,8 +566,8 @@ struct SchulalltagView: View {
                         .font(.subheadline)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 7)
-                        .background(Color.blue.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.white)
+                        .background(SmileColors.blue.opacity(0.16), in: Capsule())
+                        .foregroundStyle(SmileColors.blue)
                     }
 
                     Divider().frame(height: 20)
@@ -587,7 +587,7 @@ struct SchulalltagView: View {
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(Color(red: 0.05, green: 0.07, blue: 0.12))
+        .background(SmileColors.surfaceCard)
     }
 
     private func rankFilterChip(title: String, rank: AssessmentRank?) -> some View {
@@ -607,8 +607,8 @@ struct SchulalltagView: View {
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(isSelected ? Color.white.opacity(0.18) : Color.white.opacity(0.06), in: Capsule())
-            .foregroundStyle(isSelected ? .white : .secondary)
+            .background(isSelected ? SmileColors.overlayMedium : SmileColors.overlaySubtle, in: Capsule())
+            .foregroundStyle(isSelected ? SmileColors.textPrimary : SmileColors.textSecondary)
         }
     }
 
@@ -625,12 +625,12 @@ struct SchulalltagView: View {
             }
             .padding(.horizontal, 11)
             .padding(.vertical, 6)
-            .background(hideAbsent ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
+            .background(hideAbsent ? SmileColors.overlayMedium : Color.clear, in: Capsule())
             .overlay(
                 Capsule()
-                    .stroke(Color.white.opacity(hideAbsent ? 0.35 : 0.22), lineWidth: 1)
+                    .stroke(hideAbsent ? SmileColors.hairlineStrong : SmileColors.hairline, lineWidth: 1)
             )
-            .foregroundStyle(hideAbsent ? .white : .secondary)
+            .foregroundStyle(hideAbsent ? SmileColors.textPrimary : SmileColors.textSecondary)
         }
     }
 
@@ -643,12 +643,12 @@ struct SchulalltagView: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
-        .background(Color.white.opacity(0.05), in: Capsule())
+        .background(SmileColors.overlaySubtle, in: Capsule())
         .overlay(
             Capsule()
-                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                .stroke(SmileColors.hairline, lineWidth: 1)
         )
-        .foregroundStyle(.secondary)
+        .foregroundStyle(SmileColors.textSecondary)
     }
 
     private func absenceBadge(for absence: ActivePupilAbsence) -> some View {
@@ -661,8 +661,8 @@ struct SchulalltagView: View {
         }
         .padding(.horizontal, 7)
         .padding(.vertical, 2)
-        .background(Color.white.opacity(0.12), in: Capsule())
-        .foregroundStyle(Color.white.opacity(0.82))
+        .background(SmileColors.overlayMedium, in: Capsule())
+        .foregroundStyle(SmileColors.textSecondary)
     }
 
     @ViewBuilder
@@ -680,11 +680,11 @@ struct SchulalltagView: View {
                 HStack(spacing: 10) {
                     ZStack {
                         Circle()
-                            .fill(isSelected ? Color.blue : Color.clear)
+                            .fill(isSelected ? SmileColors.blue : Color.clear)
                             .frame(width: 22, height: 22)
                             .overlay(
                                 Circle()
-                                    .stroke(isSelected ? Color.blue : Color.white.opacity(0.35), lineWidth: 1.5)
+                                    .stroke(isSelected ? SmileColors.blue : SmileColors.hairlineStrong, lineWidth: 1.5)
                             )
                         if isSelected {
                             Image(systemName: "checkmark")
@@ -700,7 +700,7 @@ struct SchulalltagView: View {
                     VStack(alignment: .leading, spacing: 3) {
                         Text(pupil.fullName)
                             .font(.subheadline.weight(.bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(SmileColors.textPrimary)
                             .lineLimit(1)
                         HStack(spacing: 6) {
                             Text(rank.rawValue)
@@ -803,7 +803,7 @@ struct SchulalltagView: View {
                         : "\(selectedPupilIds.count) ausgewählt"
                 )
                 .font(.subheadline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(SmileColors.textPrimary)
 
                 Spacer()
 
@@ -833,10 +833,10 @@ struct SchulalltagView: View {
                             : "\(skippedAbsentIds.count) abwesende übersprungen"
                     )
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color.white.opacity(0.78))
+                    .foregroundStyle(SmileColors.textSecondary)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 4)
-                    .background(Color.white.opacity(0.10), in: Capsule())
+                    .background(SmileColors.overlayMedium, in: Capsule())
 
                     Spacer()
 
@@ -860,22 +860,22 @@ struct SchulalltagView: View {
                 HStack(spacing: 6) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .font(.caption2)
-                        .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                        .foregroundStyle(SmileColors.amber)
                     Text(
                         selectedAbsentCount == 1
                             ? "1 abwesende*r Schüler*in eingeschlossen"
                             : "\(selectedAbsentCount) abwesende Schüler*innen eingeschlossen"
                     )
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(Color(red: 0.98, green: 0.75, blue: 0.14))
+                    .foregroundStyle(SmileColors.amber)
                     Spacer()
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
-                .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+                .background(SmileColors.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10)
-                        .stroke(Color.orange.opacity(0.45), lineWidth: 1)
+                        .stroke(SmileColors.orange.opacity(0.4), lineWidth: 1)
                 )
             }
 
@@ -893,10 +893,10 @@ struct SchulalltagView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .background(
-                        selectedPupilIds.isEmpty ? Color.green.opacity(0.25) : Color.green,
+                        selectedPupilIds.isEmpty ? SmileColors.green.opacity(0.22) : SmileColors.green,
                         in: Capsule()
                     )
-                    .foregroundStyle(selectedPupilIds.isEmpty ? Color.white.opacity(0.5) : Color.black)
+                    .foregroundStyle(selectedPupilIds.isEmpty ? SmileColors.textSecondary : Color.white)
                 }
                 .disabled(selectedPupilIds.isEmpty)
 
@@ -913,21 +913,21 @@ struct SchulalltagView: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 10)
                     .background(
-                        selectedPupilIds.isEmpty ? Color.yellow.opacity(0.25) : Color.yellow,
+                        selectedPupilIds.isEmpty ? SmileColors.yellow.opacity(0.22) : SmileColors.yellow,
                         in: Capsule()
                     )
-                    .foregroundStyle(selectedPupilIds.isEmpty ? Color.white.opacity(0.5) : Color.black)
+                    .foregroundStyle(selectedPupilIds.isEmpty ? SmileColors.textSecondary : Color.white)
                 }
                 .disabled(selectedPupilIds.isEmpty)
             }
         }
         .padding(14)
-        .background(Color(red: 0.09, green: 0.12, blue: 0.20), in: RoundedRectangle(cornerRadius: 16))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 16))
         .overlay(
             RoundedRectangle(cornerRadius: 16)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                .stroke(SmileColors.hairlineStrong, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
     }
@@ -935,13 +935,13 @@ struct SchulalltagView: View {
     private func undoBanner(for batch: BulkUndoBatch) -> some View {
         HStack(spacing: 10) {
             Circle()
-                .fill(batch.cardType == "green" ? Color.green : Color.yellow)
+                .fill(batch.cardType == "green" ? SmileColors.green : SmileColors.yellow)
                 .frame(width: 10, height: 10)
             Text(
                 "\(batch.count) \(batch.cardType == "green" ? "Grüne" : "Gelbe") \(batch.count == 1 ? "Karte" : "Karten") vergeben"
             )
             .font(.subheadline.weight(.semibold))
-            .foregroundStyle(.white)
+            .foregroundStyle(SmileColors.textPrimary)
             Spacer()
             Button {
                 guard !isUndoingBulk else { return }
@@ -966,19 +966,19 @@ struct SchulalltagView: View {
                     .font(.caption.weight(.bold))
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color.blue.opacity(0.25), in: Capsule())
-                    .foregroundStyle(.blue)
+                    .background(SmileColors.blue.opacity(0.18), in: Capsule())
+                    .foregroundStyle(SmileColors.blue)
             }
             .disabled(isUndoingBulk)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 11)
-        .background(Color(red: 0.09, green: 0.12, blue: 0.20), in: RoundedRectangle(cornerRadius: 14))
+        .background(SmileColors.surfaceCard, in: RoundedRectangle(cornerRadius: 14))
         .overlay(
             RoundedRectangle(cornerRadius: 14)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                .stroke(SmileColors.hairlineStrong, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 10, y: 4)
+        .shadow(color: .black.opacity(0.18), radius: 10, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
     }
@@ -997,7 +997,7 @@ struct SchulalltagView: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text(pupil.fullName)
                     .font(.subheadline.weight(.bold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(SmileColors.textPrimary)
                     .lineLimit(1)
 
                 HStack(spacing: 6) {
@@ -1014,8 +1014,8 @@ struct SchulalltagView: View {
                             .font(.caption2.weight(.bold))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 1)
-                            .background((active.isCooldown ? Color.cyan : Color.orange).opacity(0.2), in: Capsule())
-                            .foregroundStyle(active.isCooldown ? .cyan : .orange)
+                            .background((active.isCooldown ? SmileColors.cyan : SmileColors.orange).opacity(0.18), in: Capsule())
+                            .foregroundStyle(active.isCooldown ? SmileColors.cyan : SmileColors.orange)
                     }
                 }
             }
@@ -1045,17 +1045,17 @@ struct SchulalltagView: View {
     /// Compact 5-counter block directly left of the 5 action buttons (🟢 🟡 🔴 ⏱️ ❄️)
     private func countersBlock(green: Int, yellow: Int, red: Int, timeout: Int, cooldown: Int) -> some View {
         HStack(spacing: 4) {
-            counterPill(count: green, color: .green, icon: nil)
-            counterPill(count: yellow, color: .yellow, icon: nil)
-            counterPill(count: red, color: .red, icon: nil)
-            counterPill(count: timeout, color: .orange, icon: "clock.fill")
-            counterPill(count: cooldown, color: .cyan, icon: "snowflake")
+            counterPill(count: green, color: SmileColors.green, icon: nil)
+            counterPill(count: yellow, color: SmileColors.yellow, icon: nil)
+            counterPill(count: red, color: SmileColors.red, icon: nil)
+            counterPill(count: timeout, color: SmileColors.orange, icon: "clock.fill")
+            counterPill(count: cooldown, color: SmileColors.cyan, icon: "snowflake")
         }
         .padding(4)
-        .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 10))
+        .background(SmileColors.surfaceSubtle, in: RoundedRectangle(cornerRadius: 10))
         .overlay(
             RoundedRectangle(cornerRadius: 10)
-                .stroke(Color.white.opacity(0.07), lineWidth: 1)
+                .stroke(SmileColors.hairline, lineWidth: 1)
         )
     }
 
@@ -1064,20 +1064,20 @@ struct SchulalltagView: View {
             if let icon = icon {
                 Image(systemName: icon)
                     .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(count > 0 ? color : .secondary.opacity(0.5))
+                    .foregroundStyle(count > 0 ? color : SmileColors.textDisabled)
             } else {
                 Circle()
-                    .fill(count > 0 ? color : Color.gray.opacity(0.35))
+                    .fill(count > 0 ? color : SmileColors.textDisabled.opacity(0.5))
                     .frame(width: 6, height: 6)
             }
             Text("\(count)")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(count > 0 ? color : .secondary.opacity(0.6))
+                .foregroundStyle(count > 0 ? color : SmileColors.textDisabled)
         }
         .frame(minWidth: 28, minHeight: 26)
         .padding(.horizontal, 4)
         .background(
-            count > 0 ? color.opacity(0.16) : Color.white.opacity(0.03),
+            count > 0 ? color.opacity(0.15) : Color.clear,
             in: RoundedRectangle(cornerRadius: 7)
         )
     }
@@ -1086,7 +1086,7 @@ struct SchulalltagView: View {
         HStack(spacing: 6) {
             cardActionButton(
                 title: "Grün",
-                color: .green,
+                color: SmileColors.green,
                 icon: "hand.thumbsup.fill",
                 disabled: isReadOnly
             ) {
@@ -1097,7 +1097,7 @@ struct SchulalltagView: View {
 
             cardActionButton(
                 title: "Gelb",
-                color: .yellow,
+                color: SmileColors.yellow,
                 icon: "exclamationmark.triangle.fill",
                 disabled: isReadOnly
             ) {
@@ -1108,7 +1108,7 @@ struct SchulalltagView: View {
 
             cardActionButton(
                 title: "Rot",
-                color: .red,
+                color: SmileColors.red,
                 icon: "octagon.fill",
                 disabled: isReadOnly
             ) {
@@ -1119,7 +1119,7 @@ struct SchulalltagView: View {
 
             cardActionButton(
                 title: "Time-Out",
-                color: .orange,
+                color: SmileColors.orange,
                 icon: "clock.arrow.circlepath",
                 disabled: isReadOnly || activeIncident != nil
             ) {
@@ -1130,7 +1130,7 @@ struct SchulalltagView: View {
 
             cardActionButton(
                 title: "Cool-Down",
-                color: .cyan,
+                color: SmileColors.cyan,
                 icon: "snowflake",
                 disabled: isReadOnly || activeIncident != nil
             ) {
@@ -1518,17 +1518,17 @@ struct BehaviorTagGrid: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 6)
                             .background(
-                                isSelected ? accentColor.opacity(0.20) : Color.white.opacity(0.06),
+                                isSelected ? accentColor.opacity(0.18) : SmileColors.overlaySubtle,
                                 in: RoundedRectangle(cornerRadius: 10)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 10)
                                     .stroke(
-                                        isSelected ? accentColor : Color.white.opacity(0.14),
+                                        isSelected ? accentColor : SmileColors.hairlineStrong,
                                         lineWidth: isSelected ? 1.5 : 1
                                     )
                             )
-                            .foregroundStyle(isSelected ? .white : .primary)
+                            .foregroundStyle(SmileColors.textPrimary)
                         }
                         .buttonStyle(.plain)
                     }
@@ -2076,10 +2076,10 @@ struct PupilHistorySheet: View {
                                                                 .padding(.horizontal, 8)
                                                                 .padding(.vertical, 4)
                                                                 .background(
-                                                                    selected ? cardColor(card.card_type).opacity(0.25) : Color.white.opacity(0.08),
+                                                                    selected ? cardColor(card.card_type).opacity(0.22) : SmileColors.overlaySubtle,
                                                                     in: Capsule()
                                                                 )
-                                                                .foregroundStyle(selected ? cardColor(card.card_type) : .secondary)
+                                                                .foregroundStyle(selected ? cardColor(card.card_type) : SmileColors.textSecondary)
                                                         }
                                                         .buttonStyle(.plain)
                                                     }
@@ -2091,7 +2091,7 @@ struct PupilHistorySheet: View {
                                             .font(.caption)
                                             .lineLimit(2...4)
                                             .padding(8)
-                                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+                                            .background(SmileColors.overlaySubtle, in: RoundedRectangle(cornerRadius: 8))
 
                                         HStack {
                                             Spacer()
@@ -2155,15 +2155,15 @@ struct PupilHistorySheet: View {
                                         .font(.caption2.weight(.bold))
                                         .foregroundStyle(
                                             item.isNoShow
-                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                                                ? SmileColors.red
                                                 : item.statusBadgeColor
                                         )
                                         .padding(.horizontal, 8)
                                         .padding(.vertical, 2)
                                         .background(
                                             item.isNoShow
-                                                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.72)
-                                                : item.statusBadgeColor.opacity(0.2),
+                                                ? SmileColors.red.opacity(0.16)
+                                                : item.statusBadgeColor.opacity(0.18),
                                             in: Capsule()
                                         )
                                     if !isReadOnly {
@@ -2192,8 +2192,8 @@ struct PupilHistorySheet: View {
                                         .font(.caption2)
                                         .foregroundStyle(
                                             item.isNoShow
-                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
-                                                : Color.secondary
+                                                ? SmileColors.red
+                                                : SmileColors.textSecondary
                                         )
                                 }
                                 Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
@@ -2266,10 +2266,10 @@ struct PupilHistorySheet: View {
 
     private func cardColor(_ type: String) -> Color {
         switch type {
-        case "green": return .green
-        case "yellow": return .yellow
-        case "red": return .red
-        default: return .cyan
+        case "green": return SmileColors.green
+        case "yellow": return SmileColors.yellow
+        case "red": return SmileColors.red
+        default: return SmileColors.cyan
         }
     }
 

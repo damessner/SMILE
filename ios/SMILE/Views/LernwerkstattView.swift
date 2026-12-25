@@ -76,17 +76,17 @@ struct LernwerkstattView: View {
                     HStack(spacing: 8) {
                         Label("Unterwegs: \(inTransitItems.count)", systemImage: "figure.walk")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(SmileColors.orange)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Color.orange.opacity(0.16), in: Capsule())
+                            .background(SmileColors.orange.opacity(0.16), in: Capsule())
 
                         Label("Im Raum: \(inRoomItems.count)", systemImage: "checkmark.circle.fill")
                             .font(.caption.weight(.semibold))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(SmileColors.green)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .background(Color.green.opacity(0.16), in: Capsule())
+                            .background(SmileColors.green.opacity(0.16), in: Capsule())
 
                         Spacer()
                     }
@@ -114,7 +114,7 @@ struct LernwerkstattView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
-                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                        .background(SmileColors.overlaySubtle, in: RoundedRectangle(cornerRadius: 10))
 
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
@@ -129,11 +129,11 @@ struct LernwerkstattView: View {
                                             .padding(.vertical, 6)
                                             .background(
                                                 historyDatePreset == preset
-                                                    ? Color.orange.opacity(0.25)
-                                                    : Color.white.opacity(0.08),
+                                                    ? SmileColors.orange.opacity(0.20)
+                                                    : SmileColors.overlaySubtle,
                                                 in: Capsule()
                                             )
-                                            .foregroundStyle(historyDatePreset == preset ? .orange : .primary)
+                                            .foregroundStyle(historyDatePreset == preset ? SmileColors.orange : SmileColors.textPrimary)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -173,7 +173,7 @@ struct LernwerkstattView: View {
                 }
             }
             .padding()
-            .background(Color(red: 0.05, green: 0.07, blue: 0.12))
+            .background(SmileColors.surfaceCard)
 
             if let error = errorMessage {
                 Text(error)
@@ -202,7 +202,7 @@ struct LernwerkstattView: View {
                 List {
                     ForEach(items) { item in
                         incidentRow(item)
-                            .listRowBackground(Color(red: 0.06, green: 0.08, blue: 0.13))
+                            .listRowBackground(SmileColors.surfaceRow)
                     }
                     if showHistory && historyHasMore {
                         HStack {
@@ -229,13 +229,13 @@ struct LernwerkstattView: View {
                 }
                 .listStyle(.insetGrouped)
                 .scrollContentBackground(.hidden)
-                .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+                .background(SmileColors.background)
                 .refreshable {
                     await loadData()
                 }
             }
         }
-        .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+        .background(SmileColors.background)
         .navigationTitle("Lernwerkstatt")
         .navigationBarTitleDisplayMode(.inline)
         .alert(
@@ -308,33 +308,35 @@ struct LernwerkstattView: View {
     }
 
     private func incidentRow(_ item: TimeoutIncident) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let kindColor = item.isCooldown ? SmileColors.cyan : SmileColors.orange
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 HStack(spacing: 6) {
                     Image(systemName: item.isCooldown ? "snowflake" : "clock.fill")
-                        .foregroundStyle(item.isCooldown ? .cyan : .orange)
+                        .foregroundStyle(kindColor)
                     Text(item.isCooldown ? "Cool-Down" : "Time-Out")
                         .font(.caption.weight(.bold))
-                        .foregroundStyle(item.isCooldown ? .cyan : .orange)
+                        .foregroundStyle(kindColor)
                 }
                 .padding(.horizontal, 8)
                 .padding(.vertical, 3)
-                .background((item.isCooldown ? Color.cyan : Color.orange).opacity(0.18), in: Capsule())
+                .background(kindColor.opacity(0.16), in: Capsule())
 
                 if item.status == "active" {
+                    let statusColor = item.isArrived ? SmileColors.green : SmileColors.orange
                     Text(item.isArrived ? "Im Raum" : "Unterwegs")
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background((item.isArrived ? Color.green : Color.orange).opacity(0.18), in: Capsule())
-                        .foregroundStyle(item.isArrived ? .green : .orange)
+                        .background(statusColor.opacity(0.16), in: Capsule())
+                        .foregroundStyle(statusColor)
                 } else if item.isNoShow {
                     Text("Nicht erschienen")
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.red.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.red)
+                        .background(SmileColors.red.opacity(0.18), in: Capsule())
+                        .foregroundStyle(SmileColors.red)
                 }
 
                 if let clsName = item.class_name {
@@ -342,8 +344,8 @@ struct LernwerkstattView: View {
                         .font(.caption.weight(.bold))
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(Color.blue.opacity(0.2), in: Capsule())
-                        .foregroundStyle(.blue)
+                        .background(SmileColors.blue.opacity(0.16), in: Capsule())
+                        .foregroundStyle(SmileColors.blue)
                 }
 
                 Spacer()
@@ -355,7 +357,7 @@ struct LernwerkstattView: View {
 
             Text(item.pupil_name ?? "Schüler*in #\(item.pupil_id)")
                 .font(.headline.weight(.bold))
-                .foregroundStyle(.white)
+                .foregroundStyle(SmileColors.textPrimary)
 
             if !item.task_assignment.isEmpty {
                 VStack(alignment: .leading, spacing: 3) {
@@ -364,11 +366,11 @@ struct LernwerkstattView: View {
                         .foregroundStyle(.secondary)
                     Text(item.task_assignment)
                         .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(SmileColors.textPrimary)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                .background(SmileColors.surfaceSubtle, in: RoundedRectangle(cornerRadius: 10))
             }
 
             HStack(spacing: 8) {

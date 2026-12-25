@@ -94,21 +94,21 @@ struct EscalationsSheet: View {
     @State private var datePickerItem: TimeoutEscalationItem?
     @State private var tempPickedDate: Date = Date().addingTimeInterval(86400)
 
-    // Colors aligned with approved Stitch dark bottom-sheet palette
-    private let sheetSurface = Color(red: 0.08, green: 0.13, blue: 0.19)        // #152031
-    private let cardSurface = Color(red: 0.12, green: 0.16, blue: 0.24)         // #1F2A3C
-    private let inputSurface = Color(red: 0.07, green: 0.11, blue: 0.18)        // #111C2D
-    private let outlineColor = Color(red: 0.26, green: 0.28, blue: 0.33)        // #424754
-    private let primaryAccent = Color(red: 0.30, green: 0.56, blue: 1.00)       // #4D8EFF
-    private let primarySoft = Color(red: 0.68, green: 0.78, blue: 1.00)         // #ADC6FF
-    private let onPrimary = Color(red: 0.00, green: 0.16, blue: 0.36)           // #00285D
-    private let emeraldAccent = Color(red: 0.00, green: 0.65, blue: 0.45)       // #00A572
-    private let onEmerald = Color(red: 0.00, green: 0.19, blue: 0.12)           // #00311F
-    private let emeraldSoft = Color(red: 0.31, green: 0.87, blue: 0.64)         // #4EDEA3
-    private let errorContainer = Color(red: 0.58, green: 0.00, blue: 0.04)      // #93000A
-    private let onErrorContainer = Color(red: 1.00, green: 0.85, blue: 0.84)    // #FFDAD6
-    private let onSurface = Color(red: 0.85, green: 0.89, blue: 0.98)           // #D8E3FB
-    private let mutedText = Color(red: 0.76, green: 0.78, blue: 0.84)           // #C2C6D6
+    // Adaptive colors backed by SmileColors
+    private var sheetSurface: Color { SmileColors.sheetSurface }
+    private var cardSurface: Color { SmileColors.sheetCard }
+    private var inputSurface: Color { SmileColors.surfaceSubtle }
+    private var outlineColor: Color { SmileColors.hairlineStrong }
+    private var primaryAccent: Color { SmileColors.blue }
+    private var primarySoft: Color { SmileColors.blue }
+    private var onPrimary: Color { .white }
+    private var emeraldAccent: Color { SmileColors.green }
+    private var onEmerald: Color { .white }
+    private var emeraldSoft: Color { SmileColors.green }
+    private var errorContainer: Color { SmileColors.red.opacity(0.16) }
+    private var onErrorContainer: Color { SmileColors.red }
+    private var onSurface: Color { SmileColors.textPrimary }
+    private var mutedText: Color { SmileColors.textSecondary }
 
     private var openItems: [TimeoutEscalationItem] {
         pendingEscalations.filter { $0.resolvedStatus == .open }
@@ -134,15 +134,15 @@ struct EscalationsSheet: View {
                 if isReadOnly {
                     HStack(spacing: 8) {
                         Image(systemName: "eye.fill")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(SmileColors.orange)
                         Text("Ansicht als \(readOnlyUsername ?? "anderes Konto") — schreibgeschützt. Änderungen sind deaktiviert.")
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(SmileColors.orange)
                         Spacer()
                     }
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(Color.orange.opacity(0.22))
+                    .background(SmileColors.orange.opacity(0.16))
                 }
 
                 segmentedControl
@@ -259,7 +259,7 @@ struct EscalationsSheet: View {
                 Task { await loadData() }
             }
             .font(.caption.weight(.bold))
-            .foregroundStyle(.white)
+            .foregroundStyle(onErrorContainer)
             .disabled(isLoading)
         }
         .padding(.horizontal, 12)
@@ -923,7 +923,7 @@ struct EscalationsSheet: View {
                         .frame(width: 8, height: 8)
                 case .idle:
                     Circle()
-                        .fill(Color(red: 0.16, green: 0.21, blue: 0.28))
+                        .fill(SmileColors.surfaceSubtle)
                         .frame(width: 20, height: 20)
                         .overlay(Circle().stroke(outlineColor, lineWidth: 1))
                 }
@@ -958,7 +958,7 @@ struct EscalationsSheet: View {
     private func compactDot(_ state: LifecycleStepState) -> some View {
         Circle()
             .fill(
-                state == .done ? emeraldAccent : (state == .active ? primaryAccent : Color(red: 0.16, green: 0.21, blue: 0.28))
+                state == .done ? emeraldAccent : (state == .active ? primaryAccent : SmileColors.surfaceSubtle)
             )
             .frame(width: 14, height: 14)
             .overlay(

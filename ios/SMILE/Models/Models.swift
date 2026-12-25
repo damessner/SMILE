@@ -146,10 +146,10 @@ enum AssessmentRank: String, Codable, CaseIterable {
 
     var color: Color {
         switch self {
-        case .meister: return Color(red: 0.96, green: 0.62, blue: 0.04) // Amber
-        case .geselle: return Color(red: 0.23, green: 0.51, blue: 0.96) // Blue
-        case .lehrling: return Color(red: 0.96, green: 0.25, blue: 0.37) // Rose
-        case .ausstehend: return Color(red: 0.45, green: 0.50, blue: 0.58) // Slate
+        case .meister: return SmileColors.rankMeister
+        case .geselle: return SmileColors.rankGeselle
+        case .lehrling: return SmileColors.rankLehrling
+        case .ausstehend: return SmileColors.rankAusstehend
         }
     }
 

@@ -49,6 +49,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -89,9 +90,7 @@ import at.ac.mstelfs.smile.data.SchoolClass
 import at.ac.mstelfs.smile.data.TimeoutIncident
 import at.ac.mstelfs.smile.data.TimetableResponse
 import at.ac.mstelfs.smile.data.User
-import at.ac.mstelfs.smile.ui.theme.SmileBackground
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -101,26 +100,28 @@ import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-// MARK: - Rank & card colors (mirror the iOS palette)
+// MARK: - Rank & card colors (theme-aware)
 
-fun rankColor(rank: AssessmentRank): Color = when (rank) {
-    AssessmentRank.Meister -> Color(0xFFF59E0B)   // Amber
-    AssessmentRank.Geselle -> Color(0xFF3B82F6)   // Blue
-    AssessmentRank.Lehrling -> Color(0xFFF43F5E)  // Rose
-    AssessmentRank.Ausstehend -> Color(0xFF738094) // Slate
+@Composable
+fun rankColor(rank: AssessmentRank): Color {
+    val colors = MaterialTheme.smileColors
+    return when (rank) {
+        AssessmentRank.Meister -> colors.rankMeister
+        AssessmentRank.Geselle -> colors.rankGeselle
+        AssessmentRank.Lehrling -> colors.rankLehrling
+        AssessmentRank.Ausstehend -> colors.rankAusstehend
+    }
 }
 
-val Green = Color(0xFF22C55E)
-val Yellow = Color(0xFFEAB308)
-val Red = Color(0xFFEF4444)
-val Orange = Color(0xFFFB923C)
-val Cyan = Color(0xFF22D3EE)
-
-fun cardColor(type: String): Color = when (type) {
-    "green" -> Green
-    "yellow" -> Yellow
-    "red" -> Red
-    else -> Cyan
+@Composable
+fun cardColor(type: String): Color {
+    val colors = MaterialTheme.smileColors
+    return when (type) {
+        "green" -> colors.green
+        "yellow" -> colors.yellow
+        "red" -> colors.red
+        else -> colors.cyan
+    }
 }
 
 fun timeoutStatusLabel(item: TimeoutIncident): String = when {
@@ -129,10 +130,14 @@ fun timeoutStatusLabel(item: TimeoutIncident): String = when {
     else -> "Erledigt"
 }
 
-fun timeoutStatusColor(item: TimeoutIncident): Color = when {
-    item.isNoShow -> Red
-    item.status == "active" -> Orange
-    else -> Green
+@Composable
+fun timeoutStatusColor(item: TimeoutIncident): Color {
+    val colors = MaterialTheme.smileColors
+    return when {
+        item.isNoShow -> colors.red
+        item.status == "active" -> colors.orange
+        else -> colors.green
+    }
 }
 
 fun cardLabel(type: String): String = when (type) {
@@ -150,20 +155,23 @@ enum class BulkCardKind(
     val apiType: String,
     val title: String,
     val subtitle: String,
-    val accent: Color,
 ) {
     GreenCard(
         "green",
         "Grüne Karte (Sammelvergabe)",
         "Positive Anerkennung für alle ausgewählten Schüler*innen.",
-        Green,
     ),
     YellowCard(
         "yellow",
         "Gelbe Karte (Sammelvergabe)",
         "Verwarnung für alle ausgewählten Schüler*innen.",
-        Yellow,
-    ),
+    );
+
+    @Composable
+    fun accentColor(): Color = when (this) {
+        GreenCard -> MaterialTheme.smileColors.green
+        YellowCard -> MaterialTheme.smileColors.yellow
+    }
 }
 
 private data class BulkUndoBatch(
@@ -177,13 +185,24 @@ data class PendingPupilAction(val pupil: PupilWithData, val kind: ActionKind) {
         val targetType: String,
         val title: String,
         val subtitle: String,
-        val accent: Color,
     ) {
-        GreenCard("green", "Grüne Karte vergeben", "Positive Anerkennung für besonderes Engagement oder Verhalten.", Green),
-        YellowCard("yellow", "Gelbe Karte vergeben", "Verwarnung im Unterricht (3 aktive Gelbe Karten = Rangabstufung).", Yellow),
-        RedCard("red", "Rote Karte vergeben", "Disziplinarkarte mit direkter Rangabstufung.", Red),
-        Timeout("timeout", "Time-Out (Lernwerkstatt)", "Schüler*in mit Arbeitsauftrag in die Lernwerkstatt schicken.", Orange),
-        Cooldown("cooldown", "Cool-Down (Beruhigungsphase)", "Kurze Auszeit ohne Rangverlust oder Disziplinarfolge.", Cyan),
+        GreenCard("green", "Grüne Karte vergeben", "Positive Anerkennung für besonderes Engagement oder Verhalten."),
+        YellowCard("yellow", "Gelbe Karte vergeben", "Verwarnung im Unterricht (3 aktive Gelbe Karten = Rangabstufung)."),
+        RedCard("red", "Rote Karte vergeben", "Disziplinarkarte mit direkter Rangabstufung."),
+        Timeout("timeout", "Time-Out (Lernwerkstatt)", "Schüler*in mit Arbeitsauftrag in die Lernwerkstatt schicken."),
+        Cooldown("cooldown", "Cool-Down (Beruhigungsphase)", "Kurze Auszeit ohne Rangverlust oder Disziplinarfolge.");
+
+        @Composable
+        fun accentColor(): Color {
+            val colors = MaterialTheme.smileColors
+            return when (this) {
+                GreenCard -> colors.green
+                YellowCard -> colors.yellow
+                RedCard -> colors.red
+                Timeout -> colors.orange
+                Cooldown -> colors.cyan
+            }
+        }
     }
 }
 
@@ -331,13 +350,14 @@ fun SchulalltagScreen(
         }
     }
 
-    Box(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
+    val colors = MaterialTheme.smileColors
+    Box(modifier = Modifier.fillMaxSize().background(colors.background)) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header: lesson banner + class picker + rank filters + Auswahl toggle + search
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SmileSurfaceCard)
+                    .background(colors.surfaceCard)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -345,21 +365,21 @@ fun SchulalltagScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFF3B82F6).copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                            .background(colors.blue.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Icon(Icons.Default.Schedule, contentDescription = null, tint = Color(0xFF60A5FA))
+                        Icon(Icons.Default.Schedule, contentDescription = null, tint = colors.blue)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 "${lesson.period}. Stunde · Klasse ${lesson.className} · ${lesson.subjectCode}",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             )
                             val pInfo = timetable?.periodInfo
                             Text(
                                 "${pInfo?.start ?: ""}–${pInfo?.end ?: ""} Uhr${lesson.room?.let { " · Raum $it" } ?: ""}".trim(),
-                                color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp,
+                                color = colors.textSecondary, fontSize = 11.sp,
                             )
                         }
                         if (selectedClassId != lesson.classId) {
@@ -389,15 +409,15 @@ fun SchulalltagScreen(
                         Box {
                             Row(
                                 modifier = Modifier
-                                    .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
+                                    .background(colors.blue.copy(alpha = if (colors.isDark) 0.22f else 0.14f), CircleShape)
                                     .clickable { classMenuExpanded = true }
                                     .padding(horizontal = 12.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                                Text("Klasse ${currentClass?.name ?: "–"}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                Icon(Icons.Default.Person, contentDescription = null, tint = colors.blue, modifier = Modifier.size(16.dp))
+                                Text("Klasse ${currentClass?.name ?: "–"}", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Icon(Icons.Default.ExpandMore, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(14.dp))
                             }
                             DropdownMenu(expanded = classMenuExpanded, onDismissRequest = { classMenuExpanded = false }) {
                                 classes.forEach { cls ->
@@ -458,7 +478,7 @@ fun SchulalltagScreen(
                             modifier = Modifier
                                 .clip(CircleShape)
                                 .background(
-                                    if (isSelectionMode) Color(0xFF4D8EFF) else Color.White.copy(alpha = 0.12f),
+                                    if (isSelectionMode) colors.blue else colors.overlayMedium,
                                 )
                                 .clickable {
                                     Haptics.run { view.impact() }
@@ -473,7 +493,7 @@ fun SchulalltagScreen(
                         ) {
                             Text(
                                 if (isSelectionMode) "Fertig" else "Auswahl",
-                                color = if (isSelectionMode) Color(0xFF001A42) else Color.White,
+                                color = if (isSelectionMode) Color.White else colors.textPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                             )
@@ -496,13 +516,13 @@ fun SchulalltagScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFF87171).copy(alpha = 0.12f))
+                        .background(colors.red.copy(alpha = 0.12f))
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
-                    Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = colors.red, modifier = Modifier.size(16.dp))
+                    Text(error, color = colors.red, fontSize = 12.sp, modifier = Modifier.weight(1f))
                     TextButton(onClick = { scope.launch { bulkErrorMessage = null; viewModel.loadInitialData() } }) {
                         Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                     }
@@ -518,15 +538,15 @@ fun SchulalltagScreen(
                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             CircularProgressIndicator()
-                            Text("Schülerliste wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                            Text("Schülerliste wird geladen…", color = colors.textSecondary, fontSize = 13.sp)
                         }
                     }
                 } else if (filteredPupils.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Person, contentDescription = null, tint = Color.White.copy(alpha = 0.4f), modifier = Modifier.size(40.dp))
-                        Text("Keine Schüler*innen gefunden", color = Color.White, fontWeight = FontWeight.Bold)
-                        Text("Passen Sie die Suche oder den Rang-Filter an.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                        Icon(Icons.Default.Person, contentDescription = null, tint = colors.textMuted, modifier = Modifier.size(40.dp))
+                        Text("Keine Schüler*innen gefunden", color = colors.textPrimary, fontWeight = FontWeight.Bold)
+                        Text("Passen Sie die Suche oder den Rang-Filter an.", color = colors.textSecondary, fontSize = 12.sp)
                     }
                 }
             } else {
@@ -552,7 +572,7 @@ fun SchulalltagScreen(
                         ) {
                             Text(
                                 "Klasse ${currentClass?.name ?: ""} · ${filteredPupils.size} Schüler*innen",
-                                color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                             )
                             Spacer(Modifier.weight(1f))
                             if (isSelectionMode) {
@@ -564,7 +584,7 @@ fun SchulalltagScreen(
                                 val allSelected = selectableIds.isNotEmpty() && selectableIds.all { it in selectedPupilIds }
                                 Text(
                                     if (allSelected) "Auswahl leeren" else "Alle auswählen",
-                                    color = Color(0xFF60A5FA),
+                                    color = colors.blue,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.clickable {
@@ -579,7 +599,7 @@ fun SchulalltagScreen(
                                     },
                                 )
                             } else {
-                                Text("Zähler links · Aktion rechts", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                                Text("Zähler links · Aktion rechts", color = colors.textMuted, fontSize = 10.sp)
                             }
                         }
                     }
@@ -675,7 +695,7 @@ fun SchulalltagScreen(
                 ModalBottomSheet(
                     onDismissRequest = { pendingAction = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = SmileSurfaceCard,
+                    containerColor = colors.sheetSurface,
                 ) {
                     ActionConfirmContent(
                         api = api,
@@ -701,7 +721,7 @@ fun SchulalltagScreen(
                 ModalBottomSheet(
                     onDismissRequest = { pendingBulkCardKind = null },
                     sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-                    containerColor = SmileSurfaceCard,
+                    containerColor = colors.sheetSurface,
                 ) {
                     BulkCardConfirmContent(
                         api = api,
@@ -735,7 +755,7 @@ fun SchulalltagScreen(
         ModalBottomSheet(
             onDismissRequest = { historyPupil = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SmileSurfaceCard,
+            containerColor = colors.sheetSurface,
         ) {
             PupilHistoryContent(
                 api = api,
@@ -786,11 +806,12 @@ private fun RankChip(
     selected: AssessmentRank?,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     val isSelected = selected == rank
     Row(
         modifier = Modifier
             .background(
-                if (isSelected) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f),
+                if (isSelected) colors.overlayMedium else colors.overlaySubtle,
                 CircleShape,
             )
             .clickable(onClick = onClick)
@@ -801,7 +822,12 @@ private fun RankChip(
         if (rank != null) {
             Box(modifier = Modifier.size(7.dp).background(rankColor(rank), CircleShape))
         }
-        Text(title, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (isSelected) Color.White else Color.White.copy(alpha = 0.6f))
+        Text(
+            title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isSelected) colors.textPrimary else colors.textSecondary,
+        )
     }
 }
 
@@ -811,16 +837,17 @@ private fun HideAbsentChip(
     hideAbsent: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     Row(
         modifier = Modifier
             .clip(CircleShape)
             .background(
-                if (hideAbsent) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                if (hideAbsent) colors.overlayMedium else Color.Transparent,
                 CircleShape,
             )
             .border(
                 width = 1.dp,
-                color = if (hideAbsent) Color.White.copy(alpha = 0.35f) else Color.White.copy(alpha = 0.22f),
+                color = if (hideAbsent) colors.hairlineStrong else colors.hairline,
                 shape = CircleShape,
             )
             .clickable(onClick = onClick)
@@ -831,25 +858,26 @@ private fun HideAbsentChip(
         Icon(
             Icons.Default.EventBusy,
             contentDescription = null,
-            tint = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.7f),
+            tint = if (hideAbsent) colors.textPrimary else colors.textSecondary,
             modifier = Modifier.size(14.dp),
         )
         Text(
             "$absentCount abwesend · ${if (hideAbsent) "Anzeigen" else "Ausblenden"}",
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (hideAbsent) Color.White else Color.White.copy(alpha = 0.78f),
+            color = if (hideAbsent) colors.textPrimary else colors.textSecondary,
         )
     }
 }
 
 @Composable
 private fun AbsencesUnavailableChip() {
+    val colors = MaterialTheme.smileColors
     Row(
         modifier = Modifier
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = 0.05f), CircleShape)
-            .border(1.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+            .background(colors.overlaySubtle, CircleShape)
+            .border(1.dp, colors.hairline, CircleShape)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -857,14 +885,14 @@ private fun AbsencesUnavailableChip() {
         Icon(
             Icons.Default.EventBusy,
             contentDescription = null,
-            tint = Color.White.copy(alpha = 0.5f),
+            tint = colors.textMuted,
             modifier = Modifier.size(13.dp),
         )
         Text(
             "Abwesenheiten nicht verfügbar",
             fontSize = 11.sp,
             fontWeight = FontWeight.Medium,
-            color = Color.White.copy(alpha = 0.58f),
+            color = colors.textMuted,
         )
     }
 }
@@ -886,22 +914,21 @@ private fun PupilRow(
     onAction: (PendingPupilAction.ActionKind) -> Unit,
 ) {
     val view = LocalView.current
+    val colors = MaterialTheme.smileColors
     val rank = pupil.effectiveRank(subjectCode)
     val activeIncident = summary.activeIncident
     val isAbsent = activeAbsence != null
     val shouldDim = isAbsent && !(isSelectionMode && isSelected)
 
     val rowBackground = if (isSelectionMode && isSelected) {
-        Color(0xFF4D8EFF).copy(alpha = 0.14f)
+        colors.blue.copy(alpha = 0.14f)
     } else {
-        SmileSurfaceRow
+        colors.surfaceRow
     }
     val rowBorder = if (isSelectionMode && isSelected) {
-        BorderStroke(1.dp, Color(0xFF4D8EFF).copy(alpha = 0.7f))
-    } else if (isSelectionMode) {
-        BorderStroke(1.dp, Color.White.copy(alpha = 0.10f))
+        BorderStroke(1.dp, colors.blue.copy(alpha = 0.7f))
     } else {
-        null
+        BorderStroke(1.dp, colors.hairline)
     }
 
     Column(
@@ -910,7 +937,7 @@ private fun PupilRow(
             .alpha(if (shouldDim) 0.6f else 1f)
             .clip(RoundedCornerShape(14.dp))
             .background(rowBackground, RoundedCornerShape(14.dp))
-            .then(if (rowBorder != null) Modifier.border(rowBorder, RoundedCornerShape(14.dp)) else Modifier)
+            .border(rowBorder, RoundedCornerShape(14.dp))
             .then(if (isSelectionMode) Modifier.clickable(onClick = onToggleSelect) else Modifier)
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -921,10 +948,10 @@ private fun PupilRow(
                     modifier = Modifier
                         .size(22.dp)
                         .clip(CircleShape)
-                        .background(if (isSelected) Color(0xFF4D8EFF) else Color.Transparent)
+                        .background(if (isSelected) colors.blue else Color.Transparent)
                         .border(
                             width = 1.5.dp,
-                            color = if (isSelected) Color(0xFF4D8EFF) else Color.White.copy(alpha = 0.35f),
+                            color = if (isSelected) colors.blue else colors.hairlineStrong,
                             shape = CircleShape,
                         ),
                     contentAlignment = Alignment.Center,
@@ -933,7 +960,7 @@ private fun PupilRow(
                         Icon(
                             Icons.Default.Check,
                             contentDescription = "Ausgewählt",
-                            tint = Color(0xFF001A42),
+                            tint = Color.White,
                             modifier = Modifier.size(14.dp),
                         )
                     }
@@ -950,7 +977,7 @@ private fun PupilRow(
             ) {
                 Box(modifier = Modifier.width(5.dp).height(36.dp).clip(RoundedCornerShape(2.dp)).background(rankColor(rank)))
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(pupil.fullName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                    Text(pupil.fullName, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -959,7 +986,7 @@ private fun PupilRow(
                         activeAbsence?.let { absence ->
                             Row(
                                 modifier = Modifier
-                                    .background(Color.White.copy(alpha = 0.12f), CircleShape)
+                                    .background(colors.overlayMedium, CircleShape)
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -967,25 +994,26 @@ private fun PupilRow(
                                 Icon(
                                     Icons.Default.EventBusy,
                                     contentDescription = null,
-                                    tint = Color.White.copy(alpha = 0.78f),
+                                    tint = colors.textSecondary,
                                     modifier = Modifier.size(11.dp),
                                 )
                                 Text(
                                     absence.pillLabel,
-                                    color = Color.White.copy(alpha = 0.82f),
+                                    color = colors.textSecondary,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
                         }
                         activeIncident?.let { active ->
+                            val badgeAccent = if (active.isCooldown) colors.cyan else colors.orange
                             Text(
                                 if (active.isCooldown) "❄️ Im Cool-Down" else "⏱️ Im Time-Out",
-                                color = if (active.isCooldown) Cyan else Orange,
+                                color = badgeAccent,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier
-                                    .background((if (active.isCooldown) Cyan else Orange).copy(alpha = 0.2f), CircleShape)
+                                    .background(badgeAccent.copy(alpha = 0.16f), CircleShape)
                                     .padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
@@ -1035,12 +1063,13 @@ private fun BulkActionBar(
     onIssueBulk: (BulkCardKind) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(SmileSurfaceCard)
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp))
+            .background(colors.surfaceCard)
+            .border(1.dp, colors.hairlineStrong, RoundedCornerShape(16.dp))
             .padding(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -1051,7 +1080,7 @@ private fun BulkActionBar(
         ) {
             Text(
                 if (selectedCount >= 50) "$selectedCount / $MAX_BULK_SELECTION ausgewählt" else "$selectedCount ausgewählt",
-                color = Color.White,
+                color = colors.textPrimary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f),
@@ -1059,7 +1088,7 @@ private fun BulkActionBar(
             if (selectedCount > 0) {
                 Text(
                     "Auswahl leeren",
-                    color = Color.White.copy(alpha = 0.65f),
+                    color = colors.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.clickable(onClick = onClearSelection),
@@ -1067,7 +1096,7 @@ private fun BulkActionBar(
             }
             Text(
                 "Abbrechen",
-                color = Color(0xFF60A5FA),
+                color = colors.blue,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.clickable(onClick = onCancel),
@@ -1085,16 +1114,16 @@ private fun BulkActionBar(
                     } else {
                         "$skippedAbsentCount abwesende übersprungen"
                     },
-                    color = Color.White.copy(alpha = 0.78f),
+                    color = colors.textSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .background(Color.White.copy(alpha = 0.10f), CircleShape)
+                        .background(colors.overlayMedium, CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 Text(
                     "Abwesende einschließen",
-                    color = Color(0xFF60A5FA),
+                    color = colors.blue,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
@@ -1108,8 +1137,8 @@ private fun BulkActionBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF59E0B).copy(alpha = 0.16f), RoundedCornerShape(10.dp))
-                    .border(1.dp, Color(0xFFF59E0B).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                    .background(colors.amber.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+                    .border(1.dp, colors.amber.copy(alpha = 0.42f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1117,7 +1146,7 @@ private fun BulkActionBar(
                 Icon(
                     Icons.Default.Warning,
                     contentDescription = null,
-                    tint = Color(0xFFFBBF24),
+                    tint = colors.amber,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
@@ -1126,7 +1155,7 @@ private fun BulkActionBar(
                     } else {
                         "$selectedAbsentCount abwesende Schüler*innen eingeschlossen"
                     },
-                    color = Color(0xFFFBBF24),
+                    color = colors.amber,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1142,8 +1171,8 @@ private fun BulkActionBar(
                 modifier = Modifier.weight(1f),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFF00A572),
-                    contentColor = Color(0xFF002113),
+                    containerColor = colors.green,
+                    contentColor = Color.White,
                 ),
             ) {
                 Icon(Icons.Default.ThumbUp, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1156,8 +1185,8 @@ private fun BulkActionBar(
                 modifier = Modifier.weight(1f),
                 shape = CircleShape,
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = Color(0xFFCA8100),
-                    contentColor = Color(0xFF2A1700),
+                    containerColor = colors.yellow,
+                    contentColor = if (colors.isDark) Color(0xFF1F1300) else Color.White,
                 ),
             ) {
                 Icon(Icons.Default.Warning, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -1175,12 +1204,13 @@ private fun BulkUndoBanner(
     onUndo: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.smileColors
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(SmileSurfaceCard)
-            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+            .background(colors.surfaceCard)
+            .border(1.dp, colors.hairlineStrong, RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1188,11 +1218,11 @@ private fun BulkUndoBanner(
         Box(
             modifier = Modifier
                 .size(10.dp)
-                .background(if (batch.cardType == "green") Green else Yellow, CircleShape),
+                .background(if (batch.cardType == "green") colors.green else colors.yellow, CircleShape),
         )
         Text(
             "${batch.count} ${if (batch.cardType == "green") "Grüne" else "Gelbe"} ${if (batch.count == 1) "Karte" else "Karten"} vergeben",
-            color = Color.White,
+            color = colors.textPrimary,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
@@ -1200,13 +1230,13 @@ private fun BulkUndoBanner(
         Box(
             modifier = Modifier
                 .clip(CircleShape)
-                .background(Color(0xFF3B82F6).copy(alpha = 0.25f))
+                .background(colors.blue.copy(alpha = 0.16f))
                 .clickable(enabled = !isUndoing, onClick = onUndo)
                 .padding(horizontal = 12.dp, vertical = 6.dp),
         ) {
             Text(
                 if (isUndoing) "…" else "Rückgängig",
-                color = Color(0xFF60A5FA),
+                color = colors.blue,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
             )
@@ -1216,35 +1246,37 @@ private fun BulkUndoBanner(
 
 @Composable
 private fun CountersBlock(green: Int, yellow: Int, red: Int, timeout: Int, cooldown: Int) {
+    val colors = MaterialTheme.smileColors
     Row(
         modifier = Modifier
-            .background(Color.Black.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .background(colors.surfaceSubtle, RoundedCornerShape(10.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        CounterPill(green, Green, null)
-        CounterPill(yellow, Yellow, null)
-        CounterPill(red, Red, null)
-        CounterPill(timeout, Orange, Icons.Default.Schedule)
-        CounterPill(cooldown, Cyan, Icons.Default.AcUnit)
+        CounterPill(green, colors.green, null)
+        CounterPill(yellow, colors.yellow, null)
+        CounterPill(red, colors.red, null)
+        CounterPill(timeout, colors.orange, Icons.Default.Schedule)
+        CounterPill(cooldown, colors.cyan, Icons.Default.AcUnit)
     }
 }
 
 @Composable
 private fun CounterPill(count: Int, color: Color, icon: androidx.compose.ui.graphics.vector.ImageVector?) {
+    val colors = MaterialTheme.smileColors
     Row(
         modifier = Modifier
-            .background(if (count > 0) color.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.03f), RoundedCornerShape(7.dp))
+            .background(if (count > 0) color.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(7.dp))
             .padding(horizontal = 4.dp, vertical = 3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            Icon(icon, contentDescription = null, modifier = Modifier.size(9.dp), tint = if (count > 0) color else Color.White.copy(alpha = 0.5f))
+            Icon(icon, contentDescription = null, modifier = Modifier.size(9.dp), tint = if (count > 0) color else colors.textMuted)
         } else {
-            Box(modifier = Modifier.size(6.dp).background(if (count > 0) color else Color.Gray.copy(alpha = 0.35f), CircleShape))
+            Box(modifier = Modifier.size(6.dp).background(if (count > 0) color else colors.textDisabled.copy(alpha = 0.5f), CircleShape))
         }
-        Text(count.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (count > 0) color else Color.White.copy(alpha = 0.6f))
+        Text(count.toString(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = if (count > 0) color else colors.textMuted)
     }
 }
 
@@ -1254,12 +1286,13 @@ private fun ActionButtonsBlock(
     timeoutDisabled: Boolean,
     onAction: (PendingPupilAction.ActionKind) -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ActionButton("Grün", Green, Icons.Default.ThumbUp, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.GreenCard) }
-        ActionButton("Gelb", Yellow, Icons.Default.Warning, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.YellowCard) }
-        ActionButton("Rot", Red, Icons.Default.Circle, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.RedCard) }
-        ActionButton("Time-Out", Orange, Icons.Default.Schedule, enabled = !isReadOnly && !timeoutDisabled) { onAction(PendingPupilAction.ActionKind.Timeout) }
-        ActionButton("Cool-Down", Cyan, Icons.Default.AcUnit, enabled = !isReadOnly && !timeoutDisabled) { onAction(PendingPupilAction.ActionKind.Cooldown) }
+        ActionButton("Grün", colors.green, Icons.Default.ThumbUp, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.GreenCard) }
+        ActionButton("Gelb", colors.yellow, Icons.Default.Warning, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.YellowCard) }
+        ActionButton("Rot", colors.red, Icons.Default.Circle, enabled = !isReadOnly) { onAction(PendingPupilAction.ActionKind.RedCard) }
+        ActionButton("Time-Out", colors.orange, Icons.Default.Schedule, enabled = !isReadOnly && !timeoutDisabled) { onAction(PendingPupilAction.ActionKind.Timeout) }
+        ActionButton("Cool-Down", colors.cyan, Icons.Default.AcUnit, enabled = !isReadOnly && !timeoutDisabled) { onAction(PendingPupilAction.ActionKind.Cooldown) }
     }
 }
 
@@ -1271,17 +1304,18 @@ private fun ActionButton(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = Modifier
             .width(52.dp)
-            .background(if (enabled) color.copy(alpha = 0.18f) else color.copy(alpha = 0.06f), RoundedCornerShape(10.dp))
+            .background(if (enabled) color.copy(alpha = if (colors.isDark) 0.18f else 0.12f) else colors.overlaySubtle, RoundedCornerShape(10.dp))
             .clickable(enabled = enabled, onClick = onClick)
             .padding(vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = if (enabled) color else Color.Gray)
-        Text(title, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = if (enabled) color else Color.Gray, maxLines = 1)
+        Icon(icon, contentDescription = null, modifier = Modifier.size(13.dp), tint = if (enabled) color else colors.textDisabled)
+        Text(title, fontSize = 8.sp, fontWeight = FontWeight.Bold, color = if (enabled) color else colors.textDisabled, maxLines = 1)
     }
 }
 
@@ -1296,6 +1330,7 @@ private fun BehaviorTagGrid(
     onSelectTag: (String?) -> Unit,
 ) {
     val view = LocalView.current
+    val colors = MaterialTheme.smileColors
     val filtered = remember(targetType, tags) {
         tags
             .filter { it.targetType == targetType && it.isActive }
@@ -1306,7 +1341,7 @@ private fun BehaviorTagGrid(
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             "SCHULWEITE VERHALTENSTAGS",
-            color = Color.White.copy(alpha = 0.65f),
+            color = colors.textSecondary,
             fontSize = 11.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -1322,11 +1357,11 @@ private fun BehaviorTagGrid(
                             .weight(1f)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
-                                if (isSelected) accentColor.copy(alpha = 0.20f) else Color.White.copy(alpha = 0.06f),
+                                if (isSelected) accentColor.copy(alpha = 0.18f) else colors.overlaySubtle,
                             )
                             .border(
                                 width = if (isSelected) 1.5.dp else 1.dp,
-                                color = if (isSelected) accentColor else Color.White.copy(alpha = 0.14f),
+                                color = if (isSelected) accentColor else colors.hairlineStrong,
                                 shape = RoundedCornerShape(10.dp),
                             )
                             .clickable {
@@ -1339,7 +1374,7 @@ private fun BehaviorTagGrid(
                     ) {
                         Text(
                             tag.label,
-                            color = Color.White,
+                            color = colors.textPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -1501,6 +1536,8 @@ private fun ActionConfirmContent(
         }
     }
 
+    val colors = MaterialTheme.smileColors
+    val actionAccent = action.kind.accentColor()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1508,30 +1545,30 @@ private fun ActionConfirmContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(action.kind.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(action.kind.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(action.kind.accent.copy(alpha = 0.2f), CircleShape),
+                    .background(actionAccent.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.Person, contentDescription = null, tint = action.kind.accent)
+                Icon(Icons.Default.Person, contentDescription = null, tint = actionAccent)
             }
             Column {
-                Text(action.pupil.fullName, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(action.kind.subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text(action.pupil.fullName, color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(action.kind.subtitle, color = colors.textSecondary, fontSize = 12.sp)
             }
         }
 
-        errorMessage?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+        errorMessage?.let { Text(it, color = colors.red, fontSize = 12.sp) }
 
         BehaviorTagGrid(
             targetType = action.kind.targetType,
             tags = behaviorTags,
             selectedTagId = selectedTagId,
-            accentColor = action.kind.accent,
+            accentColor = actionAccent,
             onSelectTag = { selectedTagId = it },
         )
 
@@ -1547,7 +1584,7 @@ private fun ActionConfirmContent(
         )
 
         if (isTimeout || isCard) {
-            Text("Stundenzuordnung / Zeitpunkt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text("Stundenzuordnung / Zeitpunkt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 androidx.compose.material3.Switch(
                     checked = isRetroactive,
@@ -1555,14 +1592,14 @@ private fun ActionConfirmContent(
                 )
                 Text(
                     if (isTimeout) "Nachtrag für vergangene Stunde" else "Stunde / Nachtrag zuordnen",
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = colors.textPrimary,
                     fontSize = 13.sp,
                 )
             }
             if (isCard && !lessonStatus.inActiveLesson && isRetroactive) {
                 Text(
                     "Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:",
-                    color = Color(0xFFF59E0B),
+                    color = colors.amber,
                     fontSize = 11.sp,
                 )
             }
@@ -1606,7 +1643,7 @@ private fun ActionConfirmContent(
                 onClick = { submit() },
                 enabled = canSave,
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = action.kind.accent),
+                colors = ButtonDefaults.buttonColors(containerColor = actionAccent, contentColor = Color.White),
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1672,6 +1709,8 @@ private fun BulkCardConfirmContent(
         }
     }
 
+    val colors = MaterialTheme.smileColors
+    val bulkAccent = cardKind.accentColor()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1679,41 +1718,41 @@ private fun BulkCardConfirmContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Text(cardKind.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text(cardKind.title, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .background(cardKind.accent.copy(alpha = 0.2f), CircleShape),
+                    .background(bulkAccent.copy(alpha = 0.18f), CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     if (cardKind == BulkCardKind.GreenCard) Icons.Default.ThumbUp else Icons.Default.Warning,
                     contentDescription = null,
-                    tint = cardKind.accent,
+                    tint = bulkAccent,
                 )
             }
             Column {
-                Text("${selectedPupils.size} Schüler*innen ausgewählt", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                Text(cardKind.subtitle, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text("${selectedPupils.size} Schüler*innen ausgewählt", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Text(cardKind.subtitle, color = colors.textSecondary, fontSize = 12.sp)
             }
         }
 
         Text(
             selectedPupils.joinToString(", ") { it.fullName },
-            color = Color.White.copy(alpha = 0.65f),
+            color = colors.textSecondary,
             fontSize = 12.sp,
             maxLines = 3,
         )
 
-        errorMessage?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+        errorMessage?.let { Text(it, color = colors.red, fontSize = 12.sp) }
 
         BehaviorTagGrid(
             targetType = cardKind.apiType,
             tags = behaviorTags,
             selectedTagId = selectedTagId,
-            accentColor = cardKind.accent,
+            accentColor = bulkAccent,
             onSelectTag = { selectedTagId = it },
         )
 
@@ -1733,13 +1772,13 @@ private fun BulkCardConfirmContent(
                 checked = isRetroactive,
                 onCheckedChange = { isRetroactive = it },
             )
-            Text("Stunde / Nachtrag zuordnen", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+            Text("Stunde / Nachtrag zuordnen", color = colors.textPrimary, fontSize = 13.sp)
         }
         if (isRetroactive) {
             if (!lessonStatus.inActiveLesson) {
                 Text(
                     "Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:",
-                    color = Color(0xFFF59E0B),
+                    color = colors.amber,
                     fontSize = 11.sp,
                 )
             }
@@ -1777,7 +1816,7 @@ private fun BulkCardConfirmContent(
                 onClick = { submit() },
                 enabled = !isSubmitting && selectedPupils.isNotEmpty() && note.trim().isNotEmpty(),
                 modifier = Modifier.weight(1f),
-                colors = ButtonDefaults.buttonColors(containerColor = cardKind.accent),
+                colors = ButtonDefaults.buttonColors(containerColor = bulkAccent, contentColor = Color.White),
             ) {
                 if (isSubmitting) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
@@ -1819,6 +1858,7 @@ private fun PupilHistoryContent(
         behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
     }
 
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1827,7 +1867,7 @@ private fun PupilHistoryContent(
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(pupil.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text(pupil.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
             TextButton(onClick = onDismiss) { Text("Fertig", fontWeight = FontWeight.Bold) }
         }
 
@@ -1835,38 +1875,39 @@ private fun PupilHistoryContent(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+                    .background(colors.sheetCard, RoundedCornerShape(14.dp))
+                    .border(1.dp, colors.hairline, RoundedCornerShape(14.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text("Verhaltensstufe & Maßnahmen", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                Text("Verhaltensstufe & Maßnahmen", fontWeight = FontWeight.Bold, color = colors.textPrimary, fontSize = 14.sp)
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Text(
                         "Stufe ${profile.calculation.currentStage}: ${profile.calculation.stageInfo.title}",
-                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                        color = colors.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold,
                     )
                     Text(
                         profile.pupil.currentRank,
-                        color = Color(0xFF60A5FA), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(Color(0xFF3B82F6).copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                        color = colors.blue, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                        modifier = Modifier.background(colors.blue.copy(alpha = 0.16f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
                     )
                 }
-                Text("Verhaltensnote: ${profile.calculation.behaviorGrade}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text("Verhaltensnote: ${profile.calculation.behaviorGrade}", color = colors.textSecondary, fontSize = 12.sp)
                 val actions = profile.actions.orEmpty()
                 if (actions.isEmpty()) {
-                    Text("Noch keine pädagogischen Maßnahmen dokumentiert.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Text("Noch keine pädagogischen Maßnahmen dokumentiert.", color = colors.textSecondary, fontSize = 12.sp)
                 } else {
                     actions.forEach { a ->
                         Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Stufe ${a.stageLevel}: ${a.stageTitle}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text(a.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                                Text("Stufe ${a.stageLevel}: ${a.stageTitle}", color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(a.teacherShort ?: "", color = colors.textMuted, fontSize = 10.sp)
                             }
                             if (!a.notes.isNullOrEmpty()) {
-                                Text(a.notes, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                Text(a.notes, color = colors.textSecondary, fontSize = 12.sp)
                             }
                             (a.actionDate ?: a.createdAt)?.let {
-                                Text(formatIso(it), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                                Text(formatIso(it), color = colors.textMuted, fontSize = 10.sp)
                             }
                         }
                     }
@@ -1876,42 +1917,44 @@ private fun PupilHistoryContent(
 
         // Cards
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Karten (${cards.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            Text("Karten (${cards.size})", fontWeight = FontWeight.Bold, color = colors.textPrimary, fontSize = 14.sp)
             if (cards.isEmpty()) {
-                Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text("Noch keine Karten vergeben.", color = colors.textSecondary, fontSize = 12.sp)
             } else {
                 cards.forEach { card ->
                     val isEditing = editingCardId == card.id
                     val cardTags = allBehaviorTags.filter { it.isActive && it.targetType == card.cardType }
+                    val cColor = cardColor(card.cardType)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .background(colors.sheetCard, RoundedCornerShape(12.dp))
+                            .border(1.dp, colors.hairline, RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
+                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cColor, CircleShape))
                             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(cardLabel(card.cardType), color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                    Text(card.teacherShort ?: "", color = colors.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                 }
                                 if (!card.tagLabel.isNullOrBlank()) {
                                     Text(
                                         card.tagLabel,
-                                        color = cardColor(card.cardType),
+                                        color = cColor,
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         modifier = Modifier
-                                            .background(cardColor(card.cardType).copy(alpha = 0.16f), CircleShape)
+                                            .background(cColor.copy(alpha = 0.16f), CircleShape)
                                             .padding(horizontal = 8.dp, vertical = 2.dp),
                                     )
                                 }
                                 if (!card.note.isNullOrEmpty()) {
-                                    Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                    Text(card.note, color = colors.textSecondary, fontSize = 12.sp)
                                 }
-                                Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                                Text(formatIso(card.createdAt), color = colors.textMuted, fontSize = 10.sp)
                             }
                             if (!isReadOnly) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1928,10 +1971,10 @@ private fun PupilHistoryContent(
                                             }
                                         },
                                     ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Notiz bearbeiten", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.Edit, contentDescription = "Notiz bearbeiten", tint = colors.blue, modifier = Modifier.size(18.dp))
                                     }
                                     TextButton(onClick = { cardToRevoke = card }) {
-                                        Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Widerrufen", color = colors.red, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
@@ -1948,12 +1991,12 @@ private fun PupilHistoryContent(
                                             val tagSelected = editTagId == tag.id
                                             Text(
                                                 tag.label,
-                                                color = if (tagSelected) cardColor(card.cardType) else Color.White.copy(alpha = 0.75f),
+                                                color = if (tagSelected) cColor else colors.textSecondary,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium,
                                                 modifier = Modifier
                                                     .background(
-                                                        if (tagSelected) cardColor(card.cardType).copy(alpha = 0.2f) else SmileSurfaceCard,
+                                                        if (tagSelected) cColor.copy(alpha = 0.18f) else colors.overlaySubtle,
                                                         CircleShape,
                                                     )
                                                     .clickable { editTagId = if (tagSelected) null else tag.id }
@@ -1970,7 +2013,7 @@ private fun PupilHistoryContent(
                                     minLines = 2,
                                     maxLines = 4,
                                 )
-                                noteError?.let { Text(it, color = Color(0xFFF87171), fontSize = 11.sp) }
+                                noteError?.let { Text(it, color = colors.red, fontSize = 11.sp) }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.End,
@@ -2015,15 +2058,17 @@ private fun PupilHistoryContent(
 
         // Timeouts
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Lernwerkstatt: Time-Out & Cool-Down (${timeouts.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+            Text("Lernwerkstatt: Time-Out & Cool-Down (${timeouts.size})", fontWeight = FontWeight.Bold, color = colors.textPrimary, fontSize = 14.sp)
             if (timeouts.isEmpty()) {
-                Text("Keine Lernwerkstatt-Einträge.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                Text("Keine Lernwerkstatt-Einträge.", color = colors.textSecondary, fontSize = 12.sp)
             } else {
                 timeouts.forEach { item ->
+                    val itemAccent = if (item.isCooldown) colors.cyan else colors.orange
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .background(colors.sheetCard, RoundedCornerShape(12.dp))
+                            .border(1.dp, colors.hairline, RoundedCornerShape(12.dp))
                             .padding(10.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
@@ -2034,7 +2079,7 @@ private fun PupilHistoryContent(
                         ) {
                             Text(
                                 if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out",
-                                color = if (item.isCooldown) Cyan else Orange,
+                                color = itemAccent,
                                 fontWeight = FontWeight.Bold, fontSize = 14.sp,
                             )
                             Row(
@@ -2045,12 +2090,12 @@ private fun PupilHistoryContent(
                                 val statusLabel = timeoutStatusLabel(item)
                                 Text(
                                     statusLabel,
-                                    color = if (item.isNoShow) Color(0xFFFFB4AB) else statusColor,
+                                    color = if (item.isNoShow) colors.red else statusColor,
                                     fontSize = 10.sp, fontWeight = FontWeight.Bold,
                                     modifier = Modifier
                                         .background(
-                                            if (item.isNoShow) Color(0xFF93000A).copy(alpha = 0.72f)
-                                            else statusColor.copy(alpha = 0.2f),
+                                            if (item.isNoShow) colors.red.copy(alpha = if (colors.isDark) 0.28f else 0.14f)
+                                            else statusColor.copy(alpha = 0.16f),
                                             CircleShape,
                                         )
                                         .padding(horizontal = 8.dp, vertical = 2.dp),
@@ -2062,26 +2107,26 @@ private fun PupilHistoryContent(
                                     Icon(
                                         Icons.Default.Delete,
                                         contentDescription = "Eintrag löschen",
-                                        tint = Color(0xFFF87171),
+                                        tint = colors.red,
                                         modifier = Modifier.size(16.dp),
                                     )
                                 }
                             }
                         }
                         if (!item.tagLabel.isNullOrEmpty()) {
-                            BehaviorTagChip(label = item.tagLabel, color = if (item.isCooldown) Cyan else Orange)
+                            BehaviorTagChip(label = item.tagLabel, color = itemAccent)
                         }
                         if (item.taskAssignment.isNotEmpty() && item.taskAssignment != item.tagLabel) {
-                            Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            Text(item.taskAssignment, color = colors.textSecondary, fontSize = 12.sp)
                         }
                         if (!item.resolutionNote.isNullOrBlank()) {
                             Text(
                                 "Notiz: ${item.resolutionNote}",
-                                color = if (item.isNoShow) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.65f),
+                                color = if (item.isNoShow) colors.red else colors.textSecondary,
                                 fontSize = 11.sp,
                             )
                         }
-                        Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                        Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = colors.textMuted, fontSize = 10.sp)
                     }
                 }
             }
@@ -2091,12 +2136,12 @@ private fun PupilHistoryContent(
     cardToRevoke?.let { card ->
         AlertDialog(
             onDismissRequest = { cardToRevoke = null },
-            containerColor = SmileSurfaceCard,
-            title = { Text("Karte widerrufen?", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = colors.sheetSurface,
+            title = { Text("Karte widerrufen?", color = colors.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "Möchten Sie die ${cardLabel(card.cardType)} für ${pupil.fullName} wirklich widerrufen? Diese Aktion kann nicht rückgängig gemacht werden.",
-                    color = Color.White.copy(alpha = 0.8f),
+                    color = colors.textSecondary,
                     fontSize = 13.sp,
                 )
             },
@@ -2107,7 +2152,7 @@ private fun PupilHistoryContent(
                         cardToRevoke = null
                         onRevokeCard(id)
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = colors.red, contentColor = Color.White),
                 ) {
                     Text("Widerrufen", fontWeight = FontWeight.Bold)
                 }
@@ -2123,8 +2168,9 @@ private fun PupilHistoryContent(
     timeoutToDelete?.let { pendingDelete ->
         AlertDialog(
             onDismissRequest = { timeoutToDelete = null },
-            title = { Text(if (pendingDelete.isCooldown) "Cool-Down löschen?" else "Time-Out löschen?") },
-            text = { Text("Möchten Sie diesen Eintrag wirklich dauerhaft löschen?") },
+            containerColor = colors.sheetSurface,
+            title = { Text(if (pendingDelete.isCooldown) "Cool-Down löschen?" else "Time-Out löschen?", color = colors.textPrimary) },
+            text = { Text("Möchten Sie diesen Eintrag wirklich dauerhaft löschen?", color = colors.textSecondary) },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -2133,7 +2179,7 @@ private fun PupilHistoryContent(
                         onDeleteTimeout(id)
                     },
                 ) {
-                    Text("Löschen", color = Color(0xFFF87171), fontWeight = FontWeight.Bold)
+                    Text("Löschen", color = colors.red, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {

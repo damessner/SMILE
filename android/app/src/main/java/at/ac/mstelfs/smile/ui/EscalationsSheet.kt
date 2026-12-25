@@ -45,6 +45,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -75,9 +76,7 @@ import at.ac.mstelfs.smile.data.EscalationContactChannel
 import at.ac.mstelfs.smile.data.EscalationLimits
 import at.ac.mstelfs.smile.data.EscalationStatus
 import at.ac.mstelfs.smile.data.TimeoutEscalationItem
-import at.ac.mstelfs.smile.ui.theme.SmileBackground
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -85,20 +84,85 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneOffset
 
-// Colors aligned with Stitch approved dark bottom-sheet palette & SMILE theme
-private val SheetSurface = Color(0xFF152031)
-private val SheetCardBg = Color(0xFF1F2A3C)
-private val SheetInputBg = Color(0xFF111C2D)
-private val SheetOutline = Color(0xFF424754)
-private val SheetPrimary = Color(0xFF4D8EFF)
-private val SheetPrimaryText = Color(0xFFADC6FF)
-private val SheetOnPrimary = Color(0xFF00285D)
-private val SheetEmerald = Color(0xFF00A572)
-private val SheetOnEmerald = Color(0xFF00311F)
-private val SheetErrorContainer = Color(0xFF93000A)
-private val SheetOnErrorContainer = Color(0xFFFFDAD6)
-private val SheetMutedText = Color(0xFFC2C6D6)
-private val SheetOnSurface = Color(0xFFD8E3FB)
+private data class EscalationSheetColors(
+    val surface: Color,
+    val cardBg: Color,
+    val inputBg: Color,
+    val outline: Color,
+    val primary: Color,
+    val primaryText: Color,
+    val onPrimary: Color,
+    val emerald: Color,
+    val emeraldText: Color,
+    val onEmerald: Color,
+    val errorContainer: Color,
+    val onErrorContainer: Color,
+    val errorAccent: Color,
+    val mutedText: Color,
+    val onSurface: Color,
+    val idleDotBg: Color,
+)
+
+@Composable
+private fun rememberEscalationColors(): EscalationSheetColors {
+    val c = MaterialTheme.smileColors
+    return if (c.isDark) {
+        EscalationSheetColors(
+            surface = Color(0xFF152031),
+            cardBg = Color(0xFF1F2A3C),
+            inputBg = Color(0xFF111C2D),
+            outline = Color(0xFF424754),
+            primary = Color(0xFF4D8EFF),
+            primaryText = Color(0xFFADC6FF),
+            onPrimary = Color(0xFF00285D),
+            emerald = Color(0xFF00A572),
+            emeraldText = Color(0xFF4EDEA3),
+            onEmerald = Color(0xFF00311F),
+            errorContainer = Color(0xFF93000A),
+            onErrorContainer = Color(0xFFFFDAD6),
+            errorAccent = Color(0xFFFF5451),
+            mutedText = Color(0xFFC2C6D6),
+            onSurface = Color(0xFFD8E3FB),
+            idleDotBg = Color(0xFF2A3548),
+        )
+    } else {
+        EscalationSheetColors(
+            surface = c.sheetSurface,
+            cardBg = c.sheetCard,
+            inputBg = c.surfaceSubtle,
+            outline = c.hairlineStrong,
+            primary = c.blue,
+            primaryText = c.blue,
+            onPrimary = Color.White,
+            emerald = c.green,
+            emeraldText = c.green,
+            onEmerald = Color.White,
+            errorContainer = Color(0xFFFFE4E6),
+            onErrorContainer = Color(0xFF9F1239),
+            errorAccent = c.red,
+            mutedText = c.textSecondary,
+            onSurface = c.textPrimary,
+            idleDotBg = c.surfaceSubtle,
+        )
+    }
+}
+
+private val SheetSurface: Color @Composable get() = rememberEscalationColors().surface
+private val SheetCardBg: Color @Composable get() = rememberEscalationColors().cardBg
+private val SheetInputBg: Color @Composable get() = rememberEscalationColors().inputBg
+private val SheetOutline: Color @Composable get() = rememberEscalationColors().outline
+private val SheetPrimary: Color @Composable get() = rememberEscalationColors().primary
+private val SheetPrimaryText: Color @Composable get() = rememberEscalationColors().primaryText
+private val SheetOnPrimary: Color @Composable get() = rememberEscalationColors().onPrimary
+private val SheetEmerald: Color @Composable get() = rememberEscalationColors().emerald
+private val SheetEmeraldText: Color @Composable get() = rememberEscalationColors().emeraldText
+private val SheetOnEmerald: Color @Composable get() = rememberEscalationColors().onEmerald
+private val SheetErrorContainer: Color @Composable get() = rememberEscalationColors().errorContainer
+private val SheetOnErrorContainer: Color @Composable get() = rememberEscalationColors().onErrorContainer
+private val SheetErrorAccent: Color @Composable get() = rememberEscalationColors().errorAccent
+private val SheetMutedText: Color @Composable get() = rememberEscalationColors().mutedText
+private val SheetOnSurface: Color @Composable get() = rememberEscalationColors().onSurface
+private val SheetIdleDotBg: Color @Composable get() = rememberEscalationColors().idleDotBg
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -164,10 +228,11 @@ fun EscalationsSheetContent(
 
         // Read-only viewAs banner
         if (isReadOnly) {
+            val colors = MaterialTheme.smileColors
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFFB923C).copy(alpha = 0.22f))
+                    .background(colors.orange.copy(alpha = if (colors.isDark) 0.22f else 0.14f))
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -175,12 +240,12 @@ fun EscalationsSheetContent(
                 Icon(
                     Icons.Default.Warning,
                     contentDescription = null,
-                    tint = Color(0xFFFFB95F),
+                    tint = colors.orange,
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
                     text = "Ansicht als ${readOnlyUsername ?: "anderes Konto"} — schreibgeschützt. Änderungen sind deaktiviert.",
-                    color = Color.White,
+                    color = if (colors.isDark) Color.White else colors.orange,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -235,7 +300,7 @@ fun EscalationsSheetContent(
                     .padding(horizontal = 16.dp, vertical = 4.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(SheetErrorContainer.copy(alpha = 0.85f))
-                    .border(1.dp, Color(0xFFFF5451).copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                    .border(1.dp, SheetErrorAccent.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -264,7 +329,7 @@ fun EscalationsSheetContent(
                 ) {
                     Text(
                         text = "Erneut versuchen",
-                        color = Color.White,
+                        color = SheetOnErrorContainer,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                     )
@@ -893,7 +958,7 @@ private fun CompletedEscalationCard(
                 ) {
                     Text(
                         text = "${item.milestoneCount}. Time-Out erledigt",
-                        color = Color(0xFF4EDEA3),
+                        color = SheetEmeraldText,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -949,7 +1014,7 @@ private fun CompletedEscalationCard(
                 OutlinedButton(
                     onClick = onToggleReopen,
                     enabled = !isReadOnly && !isSubmitting,
-                    border = BorderStroke(1.dp, Color(0xFFFF5451).copy(alpha = 0.55f)),
+                    border = BorderStroke(1.dp, SheetErrorAccent.copy(alpha = 0.55f)),
                     colors = ButtonDefaults.outlinedButtonColors(
                         containerColor = SheetErrorContainer.copy(alpha = 0.25f),
                         contentColor = SheetOnErrorContainer,
@@ -1082,7 +1147,7 @@ private fun CompletedEscalationCard(
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedContainerColor = SheetSurface,
                         unfocusedContainerColor = SheetSurface,
-                        focusedBorderColor = Color(0xFFFF5451),
+                        focusedBorderColor = SheetErrorAccent,
                         unfocusedBorderColor = SheetOutline,
                         focusedTextColor = SheetOnSurface,
                         unfocusedTextColor = SheetOnSurface,
@@ -1203,14 +1268,14 @@ private fun StepNode(label: String, state: StepState, modifier: Modifier = Modif
                 modifier = Modifier
                     .size(20.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF2A3548))
+                    .background(SheetIdleDotBg)
                     .border(1.dp, SheetOutline, CircleShape),
             )
         }
         Text(
             text = label,
             color = when (state) {
-                StepState.Done -> Color(0xFF4EDEA3)
+                StepState.Done -> SheetEmeraldText
                 StepState.Active -> SheetPrimaryText
                 StepState.Idle -> SheetMutedText
             },
@@ -1258,7 +1323,7 @@ private fun CompactDot(state: StepState) {
                 when (state) {
                     StepState.Done -> SheetEmerald
                     StepState.Active -> SheetPrimary
-                    StepState.Idle -> Color(0xFF2A3548)
+                    StepState.Idle -> SheetIdleDotBg
                 }
             )
             .then(
@@ -1304,9 +1369,9 @@ private fun ViennaDateTimePickerDialog(
     } else {
         AlertDialog(
             onDismissRequest = onDismiss,
-            containerColor = SmileSurfaceCard,
+            containerColor = SheetSurface,
             title = {
-                Text("Uhrzeit (Wien)", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                Text("Uhrzeit (Wien)", color = SheetOnSurface, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
             },
             text = {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {

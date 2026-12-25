@@ -30,11 +30,13 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -91,8 +93,8 @@ import at.ac.mstelfs.smile.data.LiveSyncClient
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.data.User
-import at.ac.mstelfs.smile.ui.theme.SmileBackground
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
+import at.ac.mstelfs.smile.ui.theme.ThemeMode
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -158,7 +160,14 @@ internal suspend fun runForegroundPollingWithGate(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(api: ApiClient, user: User) {
+fun MainScreen(
+    api: ApiClient,
+    user: User,
+    themeMode: ThemeMode = ThemeMode.SYSTEM,
+    isDarkTheme: Boolean = true,
+    onThemeModeChange: (ThemeMode) -> Unit = {},
+) {
+    val colors = MaterialTheme.smileColors
     val context = LocalContext.current
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -307,23 +316,27 @@ fun MainScreen(api: ApiClient, user: User) {
     }
 
     Scaffold(
-        containerColor = SmileBackground,
+        containerColor = colors.background,
         topBar = {
             CenterAlignedTopAppBar(
                 title = { Text(selectedTab.label) },
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = SmileSurfaceCard,
-                    titleContentColor = Color.White,
+                    containerColor = colors.topBar,
+                    titleContentColor = colors.textPrimary,
                 ),
                 navigationIcon = {
                     if (outboxSnapshot.totalCount > 0 || outboxSnapshot.isFlushing) {
                         val hasFailed = outboxSnapshot.failedCount > 0
                         val pillBg = if (hasFailed) {
-                            Color(0xFF93000A).copy(alpha = 0.45f)
+                            if (colors.isDark) Color(0xFF93000A).copy(alpha = 0.45f) else colors.red.copy(alpha = 0.12f)
                         } else {
-                            Color(0xFFCA8100).copy(alpha = 0.22f)
+                            if (colors.isDark) Color(0xFFCA8100).copy(alpha = 0.22f) else colors.amber.copy(alpha = 0.14f)
                         }
-                        val pillTint = if (hasFailed) Color(0xFFFFB4AB) else Color(0xFFFFB95F)
+                        val pillTint = if (hasFailed) {
+                            if (colors.isDark) Color(0xFFFFB4AB) else colors.red
+                        } else {
+                            if (colors.isDark) Color(0xFFFFB95F) else colors.amber
+                        }
                         val pillText = when {
                             outboxSnapshot.isFlushing -> "Synchronisiere…"
                             hasFailed && outboxSnapshot.pendingCount > 0 ->
@@ -361,17 +374,19 @@ fun MainScreen(api: ApiClient, user: User) {
                                 scope.launch { refreshActiveBadge() }
                             }
                         }) {
-                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = Color.White)
+                            Icon(Icons.Default.Refresh, contentDescription = "Aktualisieren", tint = colors.textPrimary)
                         }
                     }
                 },
                 actions = {
                     if (canShowEscalations) {
+                        val escBg = if (colors.isDark) Color(0xFF93000A) else colors.red.copy(alpha = 0.12f)
+                        val escText = if (colors.isDark) Color(0xFFFFDAD6) else colors.red
                         Row(
                             modifier = Modifier
                                 .padding(end = 6.dp)
                                 .clip(CircleShape)
-                                .background(Color(0xFF93000A), CircleShape)
+                                .background(escBg, CircleShape)
                                 .clickable { showEscalationsSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -381,12 +396,12 @@ fun MainScreen(api: ApiClient, user: User) {
                                 text = "Mahnungen",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color(0xFFFFDAD6),
+                                color = escText,
                             )
                             if (pendingEscalationCount > 0) {
                                 Box(
                                     modifier = Modifier
-                                        .background(Color(0xFFFF5451), CircleShape)
+                                        .background(if (colors.isDark) Color(0xFFFF5451) else colors.red, CircleShape)
                                         .padding(horizontal = 5.dp, vertical = 1.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -394,18 +409,35 @@ fun MainScreen(api: ApiClient, user: User) {
                                         text = pendingEscalationCount.toString(),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF5C0008),
+                                        color = if (colors.isDark) Color(0xFF5C0008) else Color.White,
                                     )
                                 }
                             }
                         }
+                    }
+                    // Compact theme quick-toggle (sun when dark, moon when light)
+                    IconButton(
+                        onClick = { onThemeModeChange(ThemeMode.quickToggle(isDarkTheme)) },
+                        modifier = Modifier
+                            .padding(end = 4.dp)
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(colors.overlaySubtle, CircleShape)
+                            .border(1.dp, colors.hairline, CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = if (isDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                            contentDescription = if (isDarkTheme) "Zum hellen Modus wechseln" else "Zum dunklen Modus wechseln",
+                            tint = if (isDarkTheme) colors.amber else colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                     // Account chip
                     Row(
                         modifier = Modifier
                             .padding(end = 8.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
+                            .background(colors.blue.copy(alpha = if (colors.isDark) 0.25f else 0.12f), CircleShape)
                             .clickable { showAccountSheet = true }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -413,7 +445,7 @@ fun MainScreen(api: ApiClient, user: User) {
                     ) {
                         Box(
                             modifier = Modifier
-                                .background(Color(0xFF3B82F6).copy(alpha = 0.25f), CircleShape)
+                                .background(colors.blue.copy(alpha = if (colors.isDark) 0.25f else 0.16f), CircleShape)
                                 .padding(4.dp),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -421,16 +453,16 @@ fun MainScreen(api: ApiClient, user: User) {
                                 user.shortBadge.take(3),
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF60A5FA),
+                                color = if (colors.isDark) Color(0xFF60A5FA) else colors.blue,
                             )
                         }
-                        Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        Text(user.shortBadge, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
                     }
                 },
             )
         },
         bottomBar = {
-            NavigationBar(containerColor = SmileSurfaceCard) {
+            NavigationBar(containerColor = colors.navBar) {
                 AppTab.entries.forEach { tab ->
                     if (tab == AppTab.Lernwerkstatt) {
                         NavigationBarItem(
@@ -463,15 +495,20 @@ fun MainScreen(api: ApiClient, user: User) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFFFB923C).copy(alpha = 0.30f))
+                        .background(colors.orange.copy(alpha = if (colors.isDark) 0.30f else 0.14f))
                         .padding(horizontal = 14.dp, vertical = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Person, contentDescription = null, tint = Color.White, modifier = Modifier.padding(0.dp))
+                    Icon(
+                        Icons.Default.Person,
+                        contentDescription = null,
+                        tint = if (colors.isDark) Color.White else colors.orange,
+                        modifier = Modifier.padding(0.dp),
+                    )
                     Text(
                         "Ansicht als ${user.actUsername ?: user.username} — schreibgeschützt.",
-                        color = Color.White,
+                        color = if (colors.isDark) Color.White else colors.orange,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -497,7 +534,7 @@ fun MainScreen(api: ApiClient, user: User) {
         ModalBottomSheet(
             onDismissRequest = { showEscalationsSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = Color(0xFF152031),
+            containerColor = colors.sheetSurface,
         ) {
             EscalationsSheetContent(
                 viewModel = escalationsViewModel,
@@ -517,11 +554,13 @@ fun MainScreen(api: ApiClient, user: User) {
         ModalBottomSheet(
             onDismissRequest = { showAccountSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SmileSurfaceCard,
+            containerColor = colors.surfaceCard,
         ) {
             AccountSheetContent(
                 api = api,
                 user = user,
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
                 onDismiss = { showAccountSheet = false },
                 onLogout = {
                     scope.launch {
@@ -539,7 +578,7 @@ fun MainScreen(api: ApiClient, user: User) {
         ModalBottomSheet(
             onDismissRequest = { showWhatsNew = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SmileBackground,
+            containerColor = colors.background,
         ) {
             WhatsNewContent(onDismiss = { showWhatsNew = false })
         }
@@ -549,7 +588,7 @@ fun MainScreen(api: ApiClient, user: User) {
         ModalBottomSheet(
             onDismissRequest = { showOutboxSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = SmileSurfaceCard,
+            containerColor = colors.surfaceCard,
         ) {
             OfflineOutboxSheetContent(
                 snapshot = outboxSnapshot,
@@ -567,9 +606,12 @@ fun MainScreen(api: ApiClient, user: User) {
 private fun AccountSheetContent(
     api: ApiClient,
     user: User,
+    themeMode: ThemeMode,
+    onThemeModeChange: (ThemeMode) -> Unit,
     onDismiss: () -> Unit,
     onLogout: () -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     val context = LocalContext.current
     val view = LocalView.current
     val isDemoMode by api.isDemoMode.collectAsState()
@@ -590,12 +632,55 @@ private fun AccountSheetContent(
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Text("Konto", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        Text("Konto", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.textPrimary)
         AccountRow("Name", user.displayName)
         AccountRow("Kürzel / Login", user.shortBadge)
         AccountRow("Rolle", roleLabel(user.role))
         AccountRow("Server", if (isDemoMode) "Demo-Modus (Offline)" else api.baseURL)
         AccountRow("App-Version", at.ac.mstelfs.smile.BuildConfig.VERSION_NAME)
+
+        Spacer(modifier = Modifier.padding(vertical = 6.dp))
+        Text(
+            "Darstellung",
+            fontSize = 14.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textSecondary,
+            modifier = Modifier.padding(top = 4.dp, bottom = 4.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceSubtle, RoundedCornerShape(12.dp))
+                .border(1.dp, colors.hairline, RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            ThemeMode.entries.forEach { mode ->
+                val selected = themeMode == mode
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (selected) colors.surfaceCard else Color.Transparent, RoundedCornerShape(9.dp))
+                        .then(
+                            if (selected) Modifier.border(1.dp, colors.hairlineStrong, RoundedCornerShape(9.dp))
+                            else Modifier
+                        )
+                        .clickable { onThemeModeChange(mode) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = mode.label,
+                        fontSize = 13.sp,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (selected) colors.blue else colors.textSecondary,
+                    )
+                }
+            }
+        }
+
         Spacer(modifier = Modifier.padding(vertical = 8.dp))
         androidx.compose.material3.TextButton(onClick = { showHistory = true }) {
             Icon(Icons.Default.Refresh, contentDescription = null)
@@ -607,7 +692,7 @@ private fun AccountSheetContent(
             "Hilfe & Support",
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
-            color = Color.White.copy(alpha = 0.7f),
+            color = colors.textSecondary,
             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
         )
         if (docsBaseUrl != null) {
@@ -662,9 +747,10 @@ private fun AccountSheetContent(
 
 @Composable
 private fun AccountRow(label: String, value: String) {
+    val colors = MaterialTheme.smileColors
     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-        Text(label, color = Color.White.copy(alpha = 0.6f), fontSize = 14.sp, modifier = Modifier.weight(1f))
-        Text(value, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        Text(label, color = colors.textSecondary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(value, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -689,25 +775,58 @@ private fun LiveSyncAlertBanner(
     alert: LiveSyncAlert,
     onDismiss: () -> Unit,
 ) {
-    val containerColor = when (alert.kind) {
-        LiveSyncAlertKind.NO_SHOW -> Color(0xFF93000A)
-        LiveSyncAlertKind.RESOLVED -> Color(0xFF065F46)
-        LiveSyncAlertKind.OVERDUE -> Color(0xFF78350F)
+    val colors = MaterialTheme.smileColors
+    val containerColor = if (colors.isDark) {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Color(0xFF93000A)
+            LiveSyncAlertKind.RESOLVED -> Color(0xFF065F46)
+            LiveSyncAlertKind.OVERDUE -> Color(0xFF78350F)
+        }
+    } else {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFE4E6)
+            LiveSyncAlertKind.RESOLVED -> Color(0xFFD1FAE5)
+            LiveSyncAlertKind.OVERDUE -> Color(0xFFFEF3C7)
+        }
     }
-    val borderColor = when (alert.kind) {
-        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB).copy(alpha = 0.35f)
-        LiveSyncAlertKind.RESOLVED -> Color(0xFF6EE7B7).copy(alpha = 0.35f)
-        LiveSyncAlertKind.OVERDUE -> Color(0xFFFCD34D).copy(alpha = 0.35f)
+    val borderColor = if (colors.isDark) {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB).copy(alpha = 0.35f)
+            LiveSyncAlertKind.RESOLVED -> Color(0xFF6EE7B7).copy(alpha = 0.35f)
+            LiveSyncAlertKind.OVERDUE -> Color(0xFFFCD34D).copy(alpha = 0.35f)
+        }
+    } else {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> colors.red.copy(alpha = 0.35f)
+            LiveSyncAlertKind.RESOLVED -> colors.green.copy(alpha = 0.35f)
+            LiveSyncAlertKind.OVERDUE -> colors.amber.copy(alpha = 0.35f)
+        }
     }
-    val textColor = when (alert.kind) {
-        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFDAD6)
-        LiveSyncAlertKind.RESOLVED -> Color(0xFFD1FAE5)
-        LiveSyncAlertKind.OVERDUE -> Color(0xFFFEF3C7)
+    val textColor = if (colors.isDark) {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFDAD6)
+            LiveSyncAlertKind.RESOLVED -> Color(0xFFD1FAE5)
+            LiveSyncAlertKind.OVERDUE -> Color(0xFFFEF3C7)
+        }
+    } else {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Color(0xFF881337)
+            LiveSyncAlertKind.RESOLVED -> Color(0xFF065F46)
+            LiveSyncAlertKind.OVERDUE -> Color(0xFF78350F)
+        }
     }
-    val iconColor = when (alert.kind) {
-        LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB)
-        LiveSyncAlertKind.RESOLVED -> Color(0xFF34D399)
-        LiveSyncAlertKind.OVERDUE -> Color(0xFFFBBF24)
+    val iconColor = if (colors.isDark) {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> Color(0xFFFFB4AB)
+            LiveSyncAlertKind.RESOLVED -> Color(0xFF34D399)
+            LiveSyncAlertKind.OVERDUE -> Color(0xFFFBBF24)
+        }
+    } else {
+        when (alert.kind) {
+            LiveSyncAlertKind.NO_SHOW -> colors.red
+            LiveSyncAlertKind.RESOLVED -> colors.green
+            LiveSyncAlertKind.OVERDUE -> colors.amber
+        }
     }
     val icon = when (alert.kind) {
         LiveSyncAlertKind.NO_SHOW -> Icons.Default.Warning

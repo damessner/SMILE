@@ -18,9 +18,9 @@ struct AppReleaseNote {
 
         var color: Color {
             switch self {
-            case .feature: return .green
-            case .improvement: return .blue
-            case .fix: return .orange
+            case .feature: return SmileColors.green
+            case .improvement: return SmileColors.blue
+            case .fix: return SmileColors.orange
             }
         }
     }
@@ -247,7 +247,7 @@ struct WhatsNewSheet: View {
                 }
                 .padding(20)
             }
-            .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+            .background(SmileColors.background)
             .navigationTitle("Was ist neu?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -287,8 +287,8 @@ struct ReleaseHistoryList: View {
                                     .font(.caption2.weight(.bold))
                                     .padding(.horizontal, 6)
                                     .padding(.vertical, 1)
-                                    .background(Color.green.opacity(0.2), in: Capsule())
-                                    .foregroundStyle(.green)
+                                    .background(SmileColors.green.opacity(0.18), in: Capsule())
+                                    .foregroundStyle(SmileColors.green)
                             }
                             Spacer()
                             Text(release.date)
@@ -304,7 +304,7 @@ struct ReleaseHistoryList: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(Color(red: 0.03, green: 0.04, blue: 0.07))
+        .background(SmileColors.background)
     }
 }
 

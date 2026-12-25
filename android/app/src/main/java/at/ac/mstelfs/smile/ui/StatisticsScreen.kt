@@ -3,6 +3,7 @@
 package at.ac.mstelfs.smile.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +45,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -74,9 +76,7 @@ import at.ac.mstelfs.smile.data.ClassBreakdownItem
 import at.ac.mstelfs.smile.data.PupilCardStat
 import at.ac.mstelfs.smile.data.StatisticsResponse
 import at.ac.mstelfs.smile.data.User
-import at.ac.mstelfs.smile.ui.theme.SmileBackground
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
 import java.time.LocalDate
@@ -174,19 +174,20 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
+    val colors = MaterialTheme.smileColors
+    Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         // Filter bar + search
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SmileSurfaceCard)
+                .background(colors.surfaceCard)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Karten- & Vorfallsstatistik", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                    Text("Rein faktenbasierte Übersicht nach Farben, Zeiten und Klassen", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text("Karten- & Vorfallsstatistik", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                    Text("Rein faktenbasierte Übersicht nach Farben, Zeiten und Klassen", color = colors.textSecondary, fontSize = 11.sp)
                 }
                 var menuExpanded by remember { mutableStateOf(false) }
                 val selectedLabel = if (selectedClassId == "all") "Alle Klassen (Schulweit)"
@@ -194,15 +195,15 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
                 Box {
                     Row(
                         modifier = Modifier
-                            .background(Color(0xFF3B82F6).copy(alpha = 0.22f), CircleShape)
+                            .background(colors.blue.copy(alpha = if (colors.isDark) 0.22f else 0.12f), CircleShape)
                             .clickable { menuExpanded = true }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Icon(Icons.Default.FilterList, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                        Text(selectedLabel, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+                        Icon(Icons.Default.FilterList, contentDescription = null, tint = if (colors.isDark) Color.White else colors.blue, modifier = Modifier.size(14.dp))
+                        Text(selectedLabel, color = if (colors.isDark) Color.White else colors.blue, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.ExpandMore, contentDescription = null, tint = if (colors.isDark) Color.White else colors.blue, modifier = Modifier.size(12.dp))
                     }
                     DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                         DropdownMenuItem(
@@ -239,12 +240,12 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
                     val isSelected = datePreset == preset
                     Text(
                         preset.label,
-                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.65f),
+                        color = if (isSelected) (if (colors.isDark) Color.White else colors.blue) else colors.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                         modifier = Modifier
                             .background(
-                                if (isSelected) Color(0xFF3B82F6).copy(alpha = 0.28f) else SmileSurfaceRow,
+                                if (isSelected) colors.blue.copy(alpha = if (colors.isDark) 0.28f else 0.14f) else colors.surfaceSubtle,
                                 CircleShape,
                             )
                             .clickable { datePreset = preset }
@@ -301,7 +302,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
                     }
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = { datePreset = StatsDatePreset.All }) {
-                        Text("Zurücksetzen", fontSize = 12.sp, color = Color(0xFF60A5FA))
+                        Text("Zurücksetzen", fontSize = 12.sp, color = colors.blue)
                     }
                 }
             }
@@ -321,13 +322,13 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF87171).copy(alpha = 0.12f))
+                    .background(colors.red.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
-                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.Warning, contentDescription = null, tint = colors.red, modifier = Modifier.size(16.dp))
+                Text(error, color = colors.red, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { scope.launch { viewModel.loadStatistics() } }) {
                     Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
@@ -343,7 +344,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator()
-                        Text("Statistik wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp, modifier = Modifier.padding(top = 20.dp))
+                        Text("Statistik wird geladen…", color = colors.textSecondary, fontSize = 13.sp, modifier = Modifier.padding(top = 20.dp))
                     }
                 }
             } else {
@@ -380,6 +381,7 @@ fun StatisticsScreen(viewModel: StatisticsViewModel, refreshTrigger: Int = 0) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun KpiGrid(totals: CardsSummaryTotals) {
+    val colors = MaterialTheme.smileColors
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -387,23 +389,24 @@ private fun KpiGrid(totals: CardsSummaryTotals) {
         maxItemsInEachRow = 2,
     ) {
         listOf(
-            Kpi("Gesamt", totals.total, Color.White, Icons.Default.Numbers),
-            Kpi("Grün", totals.green, Green, Icons.Default.Circle),
-            Kpi("Gelb", totals.yellow, Yellow, Icons.Default.Circle),
-            Kpi("Rot", totals.red, Red, Icons.Default.Circle),
-            Kpi("Time-Out", totals.timeout, Orange, Icons.Default.Schedule),
-            Kpi("Cool-Down", totals.cooldown, Cyan, Icons.Default.AcUnit),
+            Kpi("Gesamt", totals.total, colors.textPrimary, Icons.Default.Numbers),
+            Kpi("Grün", totals.green, colors.green, Icons.Default.Circle),
+            Kpi("Gelb", totals.yellow, colors.yellow, Icons.Default.Circle),
+            Kpi("Rot", totals.red, colors.red, Icons.Default.Circle),
+            Kpi("Time-Out", totals.timeout, colors.orange, Icons.Default.Schedule),
+            Kpi("Cool-Down", totals.cooldown, colors.cyan, Icons.Default.AcUnit),
         ).forEach { kpi ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth(0.48f)
-                    .background(SmileSurfaceRow, RoundedCornerShape(16.dp))
+                    .background(colors.surfaceRow, RoundedCornerShape(16.dp))
+                    .border(1.dp, colors.hairline, RoundedCornerShape(16.dp))
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(kpi.icon, contentDescription = null, tint = kpi.color, modifier = Modifier.size(14.dp))
-                    Text(kpi.title, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(kpi.title, color = colors.textSecondary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Text(kpi.count.toString(), color = kpi.color, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
             }
@@ -415,34 +418,37 @@ private data class Kpi(val title: String, val count: Int, val color: Color, val 
 
 @Composable
 private fun DistributionCard(totals: CardsSummaryTotals) {
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(18.dp))
+            .background(colors.surfaceRow, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("Farbverteilung der Einträge", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-            Text("${totals.total} Einträge", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            Text("Farbverteilung der Einträge", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+            Text("${totals.total} Einträge", color = colors.textSecondary, fontSize = 12.sp)
         }
         ColorDistributionBar(totals.green, totals.yellow, totals.red, totals.timeout, totals.cooldown, height = 22.dp)
         val sum = maxOf(1, totals.total)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LegendDot("Grün", totals.green, totals.green * 100 / sum, Green)
-            LegendDot("Gelb", totals.yellow, totals.yellow * 100 / sum, Yellow)
-            LegendDot("Rot", totals.red, totals.red * 100 / sum, Red)
-            LegendDot("Time-Out", totals.timeout, totals.timeout * 100 / sum, Orange)
-            LegendDot("Cool-Down", totals.cooldown, totals.cooldown * 100 / sum, Cyan)
+            LegendDot("Grün", totals.green, totals.green * 100 / sum, colors.green)
+            LegendDot("Gelb", totals.yellow, totals.yellow * 100 / sum, colors.yellow)
+            LegendDot("Rot", totals.red, totals.red * 100 / sum, colors.red)
+            LegendDot("Time-Out", totals.timeout, totals.timeout * 100 / sum, colors.orange)
+            LegendDot("Cool-Down", totals.cooldown, totals.cooldown * 100 / sum, colors.cyan)
         }
     }
 }
 
 @Composable
 private fun LegendDot(label: String, count: Int, pct: Int, color: Color) {
+    val colors = MaterialTheme.smileColors
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(7.dp).background(color, CircleShape))
-        Text("$label: $count ($pct%)", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+        Text("$label: $count ($pct%)", color = colors.textSecondary, fontSize = 11.sp)
     }
 }
 
@@ -456,34 +462,36 @@ private fun TemporalSection(summary: CardsSummary) {
 
 @Composable
 private fun DayDistributionCard(days: List<at.ac.mstelfs.smile.data.IncidentByDayOfWeek>) {
+    val colors = MaterialTheme.smileColors
     val maxCount = maxOf(1, days.maxOfOrNull { it.count } ?: 1)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(18.dp))
+            .background(colors.surfaceRow, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Vorfälle nach Wochentag", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("Vorfälle nach Wochentag", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         days.forEach { item ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(item.dayName, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp, modifier = Modifier.width(80.dp))
+                Text(item.dayName, color = colors.textSecondary, fontSize = 12.sp, modifier = Modifier.width(80.dp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f)),
+                        .background(colors.overlaySubtle),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(if (maxCount == 0) 0f else item.count.toFloat() / maxCount)
                             .clip(CircleShape)
-                            .background(Orange),
+                            .background(colors.orange),
                     )
                 }
-                Text(item.count.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                Text(item.count.toString(), color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
             }
         }
     }
@@ -491,37 +499,39 @@ private fun DayDistributionCard(days: List<at.ac.mstelfs.smile.data.IncidentByDa
 
 @Composable
 private fun PeriodDistributionCard(periods: List<at.ac.mstelfs.smile.data.IncidentByPeriod>) {
+    val colors = MaterialTheme.smileColors
     val maxCount = maxOf(1, periods.maxOfOrNull { it.count } ?: 1)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(18.dp))
+            .background(colors.surfaceRow, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text("Vorfälle nach Unterrichtsstunde", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("Vorfälle nach Unterrichtsstunde", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         periods.forEach { item ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.width(85.dp)) {
-                    Text(item.label, color = Color.White.copy(alpha = 0.8f), fontSize = 12.sp)
-                    Text(item.time, color = Color.White.copy(alpha = 0.5f), fontSize = 9.sp)
+                    Text(item.label, color = colors.textSecondary, fontSize = 12.sp)
+                    Text(item.time, color = colors.textMuted, fontSize = 9.sp)
                 }
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .height(10.dp)
                         .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.06f)),
+                        .background(colors.overlaySubtle),
                 ) {
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .fillMaxWidth(if (maxCount == 0) 0f else item.count.toFloat() / maxCount)
                             .clip(CircleShape)
-                            .background(Red.copy(alpha = 0.85f)),
+                            .background(colors.red.copy(alpha = 0.85f)),
                     )
                 }
-                Text(item.count.toString(), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                Text(item.count.toString(), color = colors.textPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
             }
         }
     }
@@ -529,31 +539,33 @@ private fun PeriodDistributionCard(periods: List<at.ac.mstelfs.smile.data.Incide
 
 @Composable
 private fun ClassBreakdownSection(classes: List<ClassBreakdownItem>) {
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(18.dp))
+            .background(colors.surfaceRow, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Klassenübersicht", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("Klassenübersicht", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         classes.forEach { cls ->
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White.copy(alpha = 0.03f), RoundedCornerShape(12.dp))
+                    .background(colors.surfaceSubtle, RoundedCornerShape(12.dp))
                     .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Klasse ${cls.className}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text(" (${cls.pupilCount} Schüler*innen)", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp)
+                    Text("Klasse ${cls.className}", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text(" (${cls.pupilCount} Schüler*innen)", color = colors.textSecondary, fontSize = 11.sp)
                     Spacer(Modifier.weight(1f))
-                    StatBadge(cls.green, Green)
-                    StatBadge(cls.yellow, Yellow)
-                    StatBadge(cls.red, Red)
-                    StatBadge(cls.timeout, Orange)
-                    StatBadge(cls.cooldown, Cyan)
+                    StatBadge(cls.green, colors.green)
+                    StatBadge(cls.yellow, colors.yellow)
+                    StatBadge(cls.red, colors.red)
+                    StatBadge(cls.timeout, colors.orange)
+                    StatBadge(cls.cooldown, colors.cyan)
                 }
                 ColorDistributionBar(cls.green, cls.yellow, cls.red, cls.timeout, cls.cooldown, height = 8.dp)
             }
@@ -567,38 +579,46 @@ private fun PupilStatsSection(
     pupilFilter: PupilFilter,
     onFilterChange: (PupilFilter) -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(18.dp))
+            .background(colors.surfaceRow, RoundedCornerShape(18.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(18.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Schülerübersicht (${filteredPupils.size})", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+        Text("Schülerübersicht (${filteredPupils.size})", color = colors.textPrimary, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             PupilFilter.entries.forEach { filter ->
+                val isSelected = pupilFilter == filter
                 Row(
                     modifier = Modifier
-                        .background(if (pupilFilter == filter) Color(0xFF3B82F6) else Color.White.copy(alpha = 0.06f), CircleShape)
+                        .background(if (isSelected) colors.blue else colors.surfaceSubtle, CircleShape)
                         .clickable { onFilterChange(filter) }
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                 ) {
-                    Text(filter.label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        filter.label,
+                        color = if (isSelected) Color.White else colors.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
         filteredPupils.take(100).forEach { pupil ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(pupil.fullName, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Klasse ${pupil.className}", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
+                    Text(pupil.fullName, color = colors.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Klasse ${pupil.className}", color = colors.textMuted, fontSize = 10.sp)
                 }
                 ColorDistributionBar(pupil.green, pupil.yellow, pupil.red, pupil.timeout, pupil.cooldown, height = 8.dp, modifier = Modifier.width(90.dp))
-                StatBadge(pupil.green, Green)
-                StatBadge(pupil.yellow, Yellow)
-                StatBadge(pupil.red, Red)
-                StatBadge(pupil.timeout, Orange)
-                StatBadge(pupil.cooldown, Cyan)
+                StatBadge(pupil.green, colors.green)
+                StatBadge(pupil.yellow, colors.yellow)
+                StatBadge(pupil.red, colors.red)
+                StatBadge(pupil.timeout, colors.orange)
+                StatBadge(pupil.cooldown, colors.cyan)
             }
         }
     }
@@ -606,13 +626,14 @@ private fun PupilStatsSection(
 
 @Composable
 private fun StatBadge(count: Int, color: Color) {
+    val colors = MaterialTheme.smileColors
     Text(
         count.toString(),
-        color = if (count > 0) color else Color.White.copy(alpha = 0.4f),
+        color = if (count > 0) color else colors.textDisabled,
         fontSize = 10.sp,
         fontWeight = FontWeight.Bold,
         modifier = Modifier
-            .background(if (count > 0) color.copy(alpha = 0.2f) else Color.White.copy(alpha = 0.03f), RoundedCornerShape(5.dp))
+            .background(if (count > 0) color.copy(alpha = 0.16f) else colors.overlaySubtle, RoundedCornerShape(5.dp))
             .padding(horizontal = 5.dp, vertical = 2.dp),
     )
 }
@@ -628,23 +649,24 @@ fun ColorDistributionBar(
     height: androidx.compose.ui.unit.Dp,
     modifier: Modifier = Modifier,
 ) {
+    val colors = MaterialTheme.smileColors
     val total = green + yellow + red + timeout + cooldown
     val segments = listOf(
-        Green to green,
-        Yellow to yellow,
-        Red to red,
-        Orange to timeout,
-        Cyan to cooldown,
+        colors.green to green,
+        colors.yellow to yellow,
+        colors.red to red,
+        colors.orange to timeout,
+        colors.cyan to cooldown,
     )
     Row(
         modifier = modifier
             .height(height)
             .clip(CircleShape)
-            .background(if (total == 0) Color.White.copy(alpha = 0.06f) else Color.Transparent),
+            .background(if (total == 0) colors.overlaySubtle else Color.Transparent),
         horizontalArrangement = Arrangement.spacedBy(1.dp),
     ) {
         if (total == 0) {
-            Box(Modifier.weight(1f).fillMaxSize().background(Color.White.copy(alpha = 0.06f)))
+            Box(Modifier.weight(1f).fillMaxSize().background(colors.overlaySubtle))
         } else {
             segments.forEach { (color, count) ->
                 if (count > 0) {

@@ -2,6 +2,7 @@ package at.ac.mstelfs.smile.ui
 
 import android.app.DatePickerDialog
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,6 +38,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -62,9 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.TimeoutIncident
-import at.ac.mstelfs.smile.ui.theme.SmileBackground
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceCard
-import at.ac.mstelfs.smile.ui.theme.SmileSurfaceRow
+import at.ac.mstelfs.smile.ui.theme.smileColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -129,17 +129,18 @@ fun LernwerkstattScreen(
         viewModel.reloadHistory()
     }
 
+    val colors = MaterialTheme.smileColors
     val inTransitItems = activeItems.filter { !it.isArrived }
     val inRoomItems = activeItems.filter { it.isArrived }
     val sortedActiveItems = inTransitItems + inRoomItems
     val items = if (showHistory) historyItems else sortedActiveItems
 
-    Column(modifier = Modifier.fillMaxSize().background(SmileBackground)) {
+    Column(modifier = Modifier.fillMaxSize().background(colors.background)) {
         // Segmented control
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(SmileSurfaceCard)
+                .background(colors.surfaceCard)
                 .padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -159,26 +160,26 @@ fun LernwerkstattScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SmileSurfaceCard)
+                    .background(colors.surfaceCard)
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
                     "Unterwegs: ${inTransitItems.size}",
-                    color = Orange,
+                    color = colors.orange,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .background(Orange.copy(alpha = 0.16f), CircleShape)
+                        .background(colors.orange.copy(alpha = 0.16f), CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
                 Text(
                     "Im Raum: ${inRoomItems.size}",
-                    color = Green,
+                    color = colors.green,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier
-                        .background(Green.copy(alpha = 0.16f), CircleShape)
+                        .background(colors.green.copy(alpha = 0.16f), CircleShape)
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
@@ -186,7 +187,7 @@ fun LernwerkstattScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(SmileSurfaceCard)
+                    .background(colors.surfaceCard)
                     .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -294,7 +295,7 @@ fun LernwerkstattScreen(
                 uiState.historyDateError?.let { dateErr ->
                     Text(
                         text = dateErr,
-                        color = Color(0xFFF87171),
+                        color = colors.red,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
@@ -303,7 +304,7 @@ fun LernwerkstattScreen(
                 if (historyTotal > 0) {
                     Text(
                         text = "${historyItems.size} von $historyTotal Einträgen",
-                        color = Color.White.copy(alpha = 0.7f),
+                        color = colors.textSecondary,
                         fontSize = 12.sp,
                     )
                 }
@@ -314,13 +315,13 @@ fun LernwerkstattScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color(0xFFF87171).copy(alpha = 0.12f))
+                    .background(colors.red.copy(alpha = 0.12f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFFF87171), modifier = Modifier.size(16.dp))
-                Text(error, color = Color(0xFFF87171), fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Icon(Icons.Default.Warning, contentDescription = null, tint = colors.red, modifier = Modifier.size(16.dp))
+                Text(error, color = colors.red, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 TextButton(onClick = { actionError = null; scope.launch { viewModel.loadData() } }) {
                     Text("Erneut", fontWeight = FontWeight.Bold, fontSize = 12.sp)
                 }
@@ -336,7 +337,7 @@ fun LernwerkstattScreen(
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator()
-                        Text("Lernwerkstatt wird geladen…", color = Color.White.copy(alpha = 0.7f), fontSize = 13.sp)
+                        Text("Lernwerkstatt wird geladen…", color = colors.textSecondary, fontSize = 13.sp)
                     }
                 }
             } else if (items.isEmpty()) {
@@ -348,16 +349,16 @@ fun LernwerkstattScreen(
                         Icon(
                             if (showHistory) Icons.Default.Schedule else Icons.Default.CheckCircle,
                             contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.4f),
+                            tint = colors.textDisabled,
                             modifier = Modifier.size(40.dp),
                         )
                         Text(
                             if (showHistory) "Noch keine abgeschlossenen Einträge" else "Lernwerkstatt ist aktuell frei",
-                            color = Color.White, fontWeight = FontWeight.Bold,
+                            color = colors.textPrimary, fontWeight = FontWeight.Bold,
                         )
                         Text(
                             if (showHistory) "Abgeschlossene Time-Outs und Cool-Downs erscheinen hier." else "Momentan befindet sich kein*e Schüler*in im Time-Out oder Cool-Down.",
-                            color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp,
+                            color = colors.textSecondary, fontSize = 12.sp,
                         )
                     }
                 }
@@ -445,16 +446,16 @@ fun LernwerkstattScreen(
     noShowItem?.let { item ->
         AlertDialog(
             onDismissRequest = { noShowItem = null },
-            containerColor = SmileSurfaceCard,
-            title = { Text("Nicht erschienen?", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = colors.surfaceCard,
+            title = { Text("Nicht erschienen?", color = colors.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         "${item.pupilName ?: "Schüler*in #${item.pupilId}"} als nicht erschienen markieren? Die sendende Lehrkraft wird benachrichtigt.",
-                        color = Color.White.copy(alpha = 0.85f),
+                        color = colors.textSecondary,
                         fontSize = 13.sp,
                     )
-                    resolveError?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+                    resolveError?.let { Text(it, color = colors.red, fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -477,7 +478,7 @@ fun LernwerkstattScreen(
                             }
                         }
                     },
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C)),
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C), contentColor = Color.White),
                 ) {
                     Text("Nicht erschienen", fontWeight = FontWeight.Bold)
                 }
@@ -493,13 +494,13 @@ fun LernwerkstattScreen(
         resolvingItem?.let { item ->
         AlertDialog(
             onDismissRequest = { resolvingItem = null },
-            containerColor = SmileSurfaceCard,
-            title = { Text("Zurück in die Klasse", color = Color.White, fontWeight = FontWeight.Bold) },
+            containerColor = colors.surfaceCard,
+            title = { Text("Zurück in die Klasse", color = colors.textPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Name: ${item.pupilName ?: "Schüler*in #${item.pupilId}"}", color = Color.White, fontSize = 13.sp)
-                    Text("Klasse: ${item.className ?: "–"}", color = Color.White, fontSize = 13.sp)
-                    Text("Art: ${if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out"}", color = Color.White, fontSize = 13.sp)
+                    Text("Name: ${item.pupilName ?: "Schüler*in #${item.pupilId}"}", color = colors.textPrimary, fontSize = 13.sp)
+                    Text("Klasse: ${item.className ?: "–"}", color = colors.textPrimary, fontSize = 13.sp)
+                    Text("Art: ${if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out"}", color = colors.textPrimary, fontSize = 13.sp)
                     OutlinedTextField(
                         value = resolutionNote,
                         onValueChange = { resolutionNote = it },
@@ -510,7 +511,7 @@ fun LernwerkstattScreen(
                         minLines = 3,
                         maxLines = 5,
                     )
-                    resolveError?.let { Text(it, color = Color(0xFFF87171), fontSize = 12.sp) }
+                    resolveError?.let { Text(it, color = colors.red, fontSize = 12.sp) }
                 }
             },
             confirmButton = {
@@ -549,13 +550,14 @@ fun LernwerkstattScreen(
 
 @Composable
 private fun SegmentButton(text: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.smileColors
     Button(
         onClick = onClick,
         modifier = modifier,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = if (selected) Color(0xFF3B82F6) else Color.White.copy(alpha = 0.06f),
-            contentColor = Color.White,
+            containerColor = if (selected) colors.blue else colors.surfaceSubtle,
+            contentColor = if (selected) Color.White else colors.textSecondary,
         ),
         contentPadding = PaddingValues(vertical = 10.dp),
     ) {
@@ -571,17 +573,19 @@ private fun IncidentRow(
     onNoShow: () -> Unit,
     onResolve: () -> Unit,
 ) {
+    val colors = MaterialTheme.smileColors
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
+            .background(colors.surfaceRow, RoundedCornerShape(14.dp))
+            .border(1.dp, colors.hairline, RoundedCornerShape(14.dp))
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Row(
                 modifier = Modifier
-                    .background((if (item.isCooldown) Cyan else Orange).copy(alpha = 0.18f), CircleShape)
+                    .background((if (item.isCooldown) colors.cyan else colors.orange).copy(alpha = 0.16f), CircleShape)
                     .padding(horizontal = 8.dp, vertical = 3.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -589,37 +593,37 @@ private fun IncidentRow(
                 Icon(
                     if (item.isCooldown) Icons.Default.AcUnit else Icons.Default.Schedule,
                     contentDescription = null,
-                    tint = if (item.isCooldown) Cyan else Orange,
+                    tint = if (item.isCooldown) colors.cyan else colors.orange,
                     modifier = Modifier.size(13.dp),
                 )
                 Text(
                     if (item.isCooldown) "Cool-Down" else "Time-Out",
-                    color = if (item.isCooldown) Cyan else Orange,
+                    color = if (item.isCooldown) colors.cyan else colors.orange,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                 )
             }
             if (item.status == "active") {
                 Spacer(Modifier.width(6.dp))
-                val stateColor = if (item.isArrived) Green else Orange
+                val stateColor = if (item.isArrived) colors.green else colors.orange
                 Text(
                     if (item.isArrived) "Im Raum" else "Unterwegs",
                     color = stateColor,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(stateColor.copy(alpha = 0.18f), CircleShape)
+                        .background(stateColor.copy(alpha = 0.16f), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             } else if (item.isNoShow) {
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "Nicht erschienen",
-                    color = Color(0xFFF87171),
+                    color = colors.red,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
-                        .background(Color(0xFFBE123C).copy(alpha = 0.22f), CircleShape)
+                        .background(colors.red.copy(alpha = 0.16f), CircleShape)
                         .padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
@@ -627,28 +631,28 @@ private fun IncidentRow(
                 Spacer(Modifier.width(6.dp))
                 Text(
                     "Klasse $clsName",
-                    color = Color(0xFF60A5FA),
+                    color = colors.blue,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    modifier = Modifier.background(Color(0xFF3B82F6).copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                    modifier = Modifier.background(colors.blue.copy(alpha = 0.14f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
                 )
             }
             Spacer(Modifier.weight(1f))
-            Text("von ${item.sentByShort ?: "–"}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+            Text("von ${item.sentByShort ?: "–"}", color = colors.textSecondary, fontSize = 12.sp)
         }
 
-        Text(item.pupilName ?: "Schüler*in #${item.pupilId}", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Text(item.pupilName ?: "Schüler*in #${item.pupilId}", color = colors.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
 
         if (item.taskAssignment.isNotEmpty()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(Color.White.copy(alpha = 0.05f), RoundedCornerShape(10.dp))
+                    .background(colors.surfaceSubtle, RoundedCornerShape(10.dp))
                     .padding(10.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(if (item.isCooldown) "Notiz:" else "Arbeitsauftrag:", color = Color.White.copy(alpha = 0.6f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                Text(item.taskAssignment, color = Color.White.copy(alpha = 0.9f), fontSize = 14.sp)
+                Text(if (item.isCooldown) "Notiz:" else "Arbeitsauftrag:", color = colors.textSecondary, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
+                Text(item.taskAssignment, color = colors.textPrimary, fontSize = 14.sp)
             }
         }
 
@@ -662,7 +666,7 @@ private fun IncidentRow(
                 } else {
                     formatIso(item.sentAt)
                 },
-                color = Color.White.copy(alpha = 0.5f),
+                color = colors.textMuted,
                 fontSize = 10.sp,
             )
             Spacer(Modifier.weight(1f))
@@ -671,7 +675,10 @@ private fun IncidentRow(
                     if (!item.isArrived) {
                         Button(
                             onClick = onCheckIn,
-                            colors = ButtonDefaults.buttonColors(containerColor = Orange, contentColor = Color(0xFF2A1700)),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.orange,
+                                contentColor = if (colors.isDark) Color(0xFF2A1700) else Color.White,
+                            ),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -680,7 +687,7 @@ private fun IncidentRow(
                         }
                         Button(
                             onClick = onNoShow,
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C)),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFBE123C), contentColor = Color.White),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Text("Nicht erschienen", fontSize = 11.sp, fontWeight = FontWeight.Bold)
@@ -688,7 +695,7 @@ private fun IncidentRow(
                     } else {
                         Button(
                             onClick = onResolve,
-                            colors = ButtonDefaults.buttonColors(containerColor = Green),
+                            colors = ButtonDefaults.buttonColors(containerColor = colors.green, contentColor = Color.White),
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(14.dp))
@@ -700,7 +707,7 @@ private fun IncidentRow(
             } else if (!item.resolutionNote.isNullOrEmpty()) {
                 Text(
                     "Rückmeldung: ${item.resolutionNote}",
-                    color = if (item.isNoShow) Color(0xFFF87171) else Green,
+                    color = if (item.isNoShow) colors.red else colors.green,
                     fontSize = 10.sp,
                 )
             }
