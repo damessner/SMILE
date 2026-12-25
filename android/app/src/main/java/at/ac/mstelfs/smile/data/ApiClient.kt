@@ -29,6 +29,7 @@ import okhttp3.WebSocketListener
 import java.net.ConnectException
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.security.KeyStore
 import java.security.cert.CertificateException
@@ -85,6 +86,16 @@ interface SmileApi {
     suspend fun getStatistics(classId: String = "all"): StatisticsResponse
     suspend fun getStatistics(classId: String, startDate: String?, endDate: String?): StatisticsResponse =
         getStatistics(classId)
+    suspend fun getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = null,
+        endDate: String? = null,
+        cardType: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): StatisticsIncidentsResponse = StatisticsIncidentsResponse(limit = limit, offset = offset)
+    suspend fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile =
+        throw UnsupportedOperationException("getPupilBehaviorProfile not implemented")
     suspend fun getWebUntisAbsences(date: String, classId: Int? = null): WebUntisAbsencesResponse =
         WebUntisAbsencesResponse()
 }
@@ -1355,6 +1366,35 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         return request("/statistics/overview?$params")
     }
 
+    override suspend fun getStatisticsIncidents(
+        classId: String,
+        startDate: String?,
+        endDate: String?,
+        cardType: String?,
+        limit: Int,
+        offset: Int,
+    ): StatisticsIncidentsResponse {
+        if (isDemoMode.value) {
+            return demoService.getStatisticsIncidents(
+                classId = classId,
+                startDate = startDate,
+                endDate = endDate,
+                cardType = cardType,
+                limit = limit,
+                offset = offset,
+            )
+        }
+        val params = buildList {
+            add("classId=${URLEncoder.encode(classId, "UTF-8")}")
+            startDate?.takeIf { it.isNotBlank() }?.let { add("startDate=${URLEncoder.encode(it, "UTF-8")}") }
+            endDate?.takeIf { it.isNotBlank() }?.let { add("endDate=${URLEncoder.encode(it, "UTF-8")}") }
+            cardType?.takeIf { it.isNotBlank() }?.let { add("cardType=${URLEncoder.encode(it, "UTF-8")}") }
+            add("limit=$limit")
+            add("offset=$offset")
+        }.joinToString("&")
+        return request("/statistics/incidents?$params")
+    }
+
     // MARK: - School-wide Behaviour ("Alle Klassen")
 
     suspend fun getBehaviorOverview(): BehaviorOverview {
@@ -1362,7 +1402,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         return request("/behavior/overview")
     }
 
-    suspend fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile {
+    override suspend fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile {
         if (isDemoMode.value) return demoService.getPupilBehaviorProfile(pupilId)
         return request("/pupils/$pupilId/behavior-profile")
     }

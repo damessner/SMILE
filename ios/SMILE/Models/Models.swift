@@ -545,6 +545,35 @@ struct StatisticsResponse: Codable {
     let pupilCardStats: [PupilCardStat]?
 }
 
+struct StatisticsIncidentItem: Codable, Identifiable, Equatable {
+    let id: String
+    let source: String
+    let type: String
+    let pupilId: Int
+    let pupilName: String
+    let classId: Int
+    let className: String
+    let teacherShort: String?
+    let tagId: String?
+    let tagLabel: String?
+    let stageTitle: String?
+    let note: String?
+    let timestamp: String
+    let weekday: Int?
+    let period: Int?
+    let status: String?
+
+    var stableKey: String { "\(source):\(id)" }
+}
+
+struct StatisticsIncidentsResponse: Codable, Equatable {
+    let items: [StatisticsIncidentItem]
+    let total: Int
+    let limit: Int
+    let offset: Int
+    let hasMore: Bool
+}
+
 // MARK: - Pupil Behavior Profile
 
 struct BehaviorStageInfo: Codable, Equatable {
