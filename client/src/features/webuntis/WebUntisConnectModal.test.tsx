@@ -486,8 +486,8 @@ describe('WebUntisConnectModal', () => {
     });
     expect(group).toHaveAttribute('aria-labelledby');
 
-    const yesBtn = screen.getByRole('button', { name: 'Ja (Standard)' });
-    const noBtn = screen.getByRole('button', { name: 'Nein' });
+    const yesBtn = screen.getByRole('button', { name: 'Ja' });
+    const noBtn = screen.getByRole('button', { name: 'Nein (Standard)' });
     expect(yesBtn).toHaveAttribute('aria-pressed', 'true');
     expect(noBtn).toHaveAttribute('aria-pressed', 'false');
 
@@ -522,10 +522,13 @@ describe('WebUntisConnectModal', () => {
       />,
     );
 
-    expect(screen.getByRole('button', { name: 'Ja (Standard)' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Ja' })).toHaveAttribute(
       'aria-pressed',
       'false',
     );
-    expect(screen.getByRole('button', { name: 'Nein' })).toHaveAttribute('aria-pressed', 'true');
+    const activeNoBtn = screen.getByRole('button', { name: 'Nein (Standard)' });
+    expect(activeNoBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(activeNoBtn.className).not.toContain('--btn-danger-bg');
+    expect(activeNoBtn.className).toContain('--btn-primary-bg');
   });
 });

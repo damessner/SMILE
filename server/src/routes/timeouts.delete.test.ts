@@ -26,15 +26,17 @@ const {
   isSchoolLeaderMock,
   broadcastMock,
   cancelOutboxMock,
+  hasActiveOrSentOutboxMock,
   enqueueOutboxMock,
 } = vi.hoisted(() => ({
   dbSelectMock: vi.fn<() => any[]>(() => []),
   dbDeleteReturningMock: vi.fn<() => any[]>(() => []),
   dbInsertValuesMock: vi.fn((_row?: unknown) => undefined),
-  findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId })),
+  findPupilMock: vi.fn(async (pupilId: number) => ({ id: pupilId, fullName: 'Max Mustermann' })),
   isSchoolLeaderMock: vi.fn(async () => false),
   broadcastMock: vi.fn(async (_classId: number, _message: unknown) => undefined),
   cancelOutboxMock: vi.fn(async (_key: string) => true),
+  hasActiveOrSentOutboxMock: vi.fn(async (_key: string) => false),
   enqueueOutboxMock: vi.fn(async (_input: unknown) => undefined),
 }));
 
@@ -52,7 +54,15 @@ function makeChain(result: any) {
 }
 
 const dbMock: any = {
-  select: vi.fn(() => makeChain(dbSelectMock())),
+  select: vi.fn((fields?: Record<string, unknown>) => {
+    if (fields && 'webuntisAutoSyncCards' in fields) {
+      return makeChain([{ webuntisAutoSyncCards: false }]);
+    }
+    if (fields && 'shortName' in fields) {
+      return makeChain([{ shortName: 'HUB' }]);
+    }
+    return makeChain(dbSelectMock());
+  }),
   delete: vi.fn(() => makeChain(dbDeleteReturningMock())),
   insert: vi.fn(() => ({
     values: vi.fn((row: unknown) => {
@@ -85,6 +95,7 @@ vi.mock('../ws/live-sync.js', () => ({
 
 vi.mock('../lib/webuntis/outbox.js', () => ({
   cancelPendingWebUntisOutboxByKey: cancelOutboxMock,
+  hasActiveOrSentWebUntisOutboxByKey: hasActiveOrSentOutboxMock,
   enqueueWebUntisOutbox: enqueueOutboxMock,
 }));
 
@@ -140,9 +151,10 @@ beforeEach(() => {
   currentUser = { id: 'u1', username: 'tester', role: 'teacher', teacherId: 42 };
   dbSelectMock.mockReturnValue([incident]);
   dbDeleteReturningMock.mockReturnValue([incident]);
-  findPupilMock.mockResolvedValue({ id: 6120 } as never);
+  findPupilMock.mockResolvedValue({ id: 6120, fullName: 'Max Mustermann' } as never);
   isSchoolLeaderMock.mockResolvedValue(false as never);
   cancelOutboxMock.mockResolvedValue(true);
+  hasActiveOrSentOutboxMock.mockResolvedValue(false);
   enqueueOutboxMock.mockResolvedValue(undefined);
 });
 
@@ -221,11 +233,23 @@ describe('DELETE /api/timeouts/:id — mistaken Time-Out entries', () => {
     expect(enqueueOutboxMock).not.toHaveBeenCalled();
   });
 
-  it('queues a [Korrektur] entry when the original outbox row is done, processing, or absent', async () => {
+  it('skips queuing [Korrektur] when deleting a Time-Out that was never synced (opted-out teacher)', async () => {
     cancelOutboxMock.mockResolvedValueOnce(false);
+    hasActiveOrSentOutboxMock.mockResolvedValueOnce(false);
     const res = await del(INCIDENT_ID);
     expect(res.statusCode).toBe(200);
     expect(cancelOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
+    expect(hasActiveOrSentOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
+    expect(enqueueOutboxMock).not.toHaveBeenCalled();
+  });
+
+  it('queues a [Korrektur] entry with pupil name and teacher short name when the original outbox row is done or processing', async () => {
+    cancelOutboxMock.mockResolvedValueOnce(false);
+    hasActiveOrSentOutboxMock.mockResolvedValueOnce(true);
+    const res = await del(INCIDENT_ID);
+    expect(res.statusCode).toBe(200);
+    expect(cancelOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
+    expect(hasActiveOrSentOutboxMock).toHaveBeenCalledWith(`classreg:upsert:${INCIDENT_ID}`);
     expect(enqueueOutboxMock).toHaveBeenCalledTimes(1);
     expect(enqueueOutboxMock).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -236,7 +260,9 @@ describe('DELETE /api/timeouts/:id — mistaken Time-Out entries', () => {
           pupilId: 6120,
           classId: 430,
           eventKind: 'timeout',
-          text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: [Time-Out] Arbeitsblatt',
+          pupilName: 'Max Mustermann',
+          teacherShort: 'HUB',
+          text: '[Korrektur] Der folgende Eintrag wurde in SMILE zurückgezogen: Max Mustermann: „Time-Out: Arbeitsblatt“ (HUB)',
           sourceId: INCIDENT_ID,
         }),
       }),

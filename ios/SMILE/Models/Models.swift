@@ -14,6 +14,8 @@ struct User: Codable, Identifiable, Equatable {
     var actUsername: String?
     /// True when the server allows the school-wide "Alle Klassen" behaviour view.
     var schoolWideBehaviour: Bool?
+    /// Whether disciplinary cards and Time-Outs are automatically mirrored to WebUntis (opt-in; nil/false = off).
+    var webuntisAutoSyncCards: Bool? = nil
 
     var displayName: String {
         teacher?.fullName ?? username
@@ -76,6 +78,11 @@ struct PasswordResetStatusResponse: Codable {
 struct PasswordResetNoticeResponse: Codable {
     let success: Bool?
     let notice: String?
+}
+
+struct WebUntisAutoSyncResponse: Codable {
+    let success: Bool
+    let webuntisAutoSyncCards: Bool
 }
 
 struct APIErrorPayload: Codable {

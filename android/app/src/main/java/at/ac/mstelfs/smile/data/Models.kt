@@ -17,6 +17,8 @@ data class User(
     val actUsername: String? = null,
     /// True when the server allows the school-wide "Alle Klassen" behaviour view.
     val schoolWideBehaviour: Boolean? = null,
+    /// Whether disciplinary cards and Time-Outs are automatically mirrored to WebUntis (opt-in; null/false = off).
+    val webuntisAutoSyncCards: Boolean? = null,
 ) {
     val displayName: String get() = teacher?.fullName ?: username
     val shortBadge: String get() = teacher?.shortName ?: username.uppercase()
@@ -63,6 +65,12 @@ data class PasswordResetStatusResponse(
 data class PasswordResetNoticeResponse(
     val success: Boolean = false,
     val notice: String? = null,
+)
+
+@Serializable
+data class WebUntisAutoSyncResponse(
+    val success: Boolean = false,
+    val webuntisAutoSyncCards: Boolean,
 )
 
 @Serializable

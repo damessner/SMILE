@@ -218,11 +218,13 @@ export function queueWebUntisClassregCorrections(
 }
 
 /**
- * Reconcile WebUntis after a disciplinary SMILE record (e.g. Time-Out) is deleted.
+ * Reconcile WebUntis after a disciplinary SMILE record (e.g. Time-Out or card) is deleted/revoked.
  *
  * If the original `classreg_upsert` row is still `pending` or `failed`, delete it
- * before it is sent so no spurious entry reaches WebUntis. Otherwise (already
- * `done`, currently `processing`, or absent), enqueue a `[Korrektur]` entry.
+ * before it is sent so no spurious entry reaches WebUntis. Otherwise, when
+ * `onlyIfUpsertExists` is true (the default), enqueue a `[Korrektur]` entry only
+ * if a matching upsert row is already `done` or `processing` — never for opted-out
+ * teachers whose record was never synced.
  *
  * Never rejects: any failure is logged through `reportEnqueueFailure` so local
  * deletion is never blocked.
@@ -232,13 +234,14 @@ export async function reconcileWebUntisClassregDeletion(
   options?: { onlyIfUpsertExists?: boolean },
 ): Promise<void> {
   if (!config.webuntis.autoSyncDisciplinary) return;
+  const onlyIfUpsertExists = options?.onlyIfUpsertExists ?? true;
   try {
     if (payload.sourceId) {
       const upsertKey = `classreg:upsert:${payload.sourceId}`;
       const cancelled = await cancelPendingWebUntisOutboxByKey(upsertKey);
       if (cancelled) return;
       if (
-        options?.onlyIfUpsertExists &&
+        onlyIfUpsertExists &&
         typeof hasActiveOrSentWebUntisOutboxByKey === 'function'
       ) {
         const wasSentOrProcessing = await hasActiveOrSentWebUntisOutboxByKey(upsertKey);

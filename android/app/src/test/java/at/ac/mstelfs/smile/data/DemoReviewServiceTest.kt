@@ -1,5 +1,6 @@
 package at.ac.mstelfs.smile.data
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -229,5 +230,34 @@ class DemoReviewServiceTest {
         val completed = afterAck.handledEscalations.first { it.stableKey == openItem.stableKey }
         assertEquals(EscalationStatus.Completed, completed.resolvedStatus)
         assertEquals("Direkt bestätigt", completed.notes)
+    }
+
+    @Test
+    fun userDecodesWebUntisAutoSyncCardsAndBuildsPutRequest() {
+        val json = Json { ignoreUnknownKeys = true }
+        val userNull = json.decodeFromString<User>(
+            """{"id":"u1","username":"hub","role":"teacher","webuntisAutoSyncCards":null}""",
+        )
+        assertNull(userNull.webuntisAutoSyncCards)
+
+        val userTrue = json.decodeFromString<User>(
+            """{"id":"u1","username":"hub","role":"teacher","webuntisAutoSyncCards":true}""",
+        )
+        assertEquals(true, userTrue.webuntisAutoSyncCards)
+
+        val response = json.decodeFromString<WebUntisAutoSyncResponse>(
+            """{"success":true,"webuntisAutoSyncCards":false}""",
+        )
+        assertTrue(response.success)
+        assertFalse(response.webuntisAutoSyncCards)
+
+        val req = ApiClient.buildHttpRequest(
+            baseUrl = "https://smile.schule.at",
+            path = "/webuntis/auto-sync-cards",
+            method = "PUT",
+            bodyJson = """{"enabled":true}""",
+        )
+        assertEquals("PUT", req.method)
+        assertEquals("https://smile.schule.at/api/webuntis/auto-sync-cards", req.url.toString())
     }
 }

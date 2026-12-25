@@ -665,6 +665,14 @@ describe('POST /api/cards/bulk-revoke', () => {
     expect(getClassAccessMapMock).toHaveBeenCalledTimes(1);
     expect(getClassAccessMock).not.toHaveBeenCalled();
     expect(reconcileWebUntisDeletionMock).toHaveBeenCalledTimes(3);
+    expect(reconcileWebUntisDeletionMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pupilId: 1,
+        pupilName: 'Pupil 1',
+        teacherShort: 'MUE',
+      }),
+      { onlyIfUpsertExists: true },
+    );
     expect(queueTeamsRanksMock).toHaveBeenCalledTimes(1);
     expect(queueTeamsRanksMock.mock.calls[0]![0]).toHaveLength(2);
     expect(queueTeamsRankMock).not.toHaveBeenCalled();

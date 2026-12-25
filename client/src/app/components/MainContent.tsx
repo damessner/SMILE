@@ -68,6 +68,7 @@ export interface MainContentProps {
   onSubmitPupil: BeobachtungsGridProps['onSubmitPupil'];
   onReopenPupil: BeobachtungsGridProps['onReopenPupil'];
   onBatchUpdate: BeobachtungsGridProps['onBatchUpdate'];
+  onWebUntisAutoSyncChanged?: (enabled: boolean) => void;
 }
 
 /** Routes the main area: statistics, Schulalltag, the observation grid, or a state message. */
@@ -108,6 +109,7 @@ export function MainContent({
   onSubmitPupil,
   onReopenPupil,
   onBatchUpdate,
+  onWebUntisAutoSyncChanged,
 }: MainContentProps) {
   const { setTeacherReportModalOpen } = modals;
 
@@ -162,6 +164,7 @@ export function MainContent({
             onSelectClass={onSelectClass}
             currentUser={currentUser}
             pupils={pupils}
+            onWebUntisAutoSyncChanged={onWebUntisAutoSyncChanged}
           />
         </Suspense>
       </ChunkErrorBoundary>

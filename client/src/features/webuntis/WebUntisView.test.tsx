@@ -17,6 +17,7 @@ vi.mock('../../services/api', () => ({
   getClassPupils: vi.fn(),
   getWebUntisOutbox: vi.fn(),
   retryWebUntisOutbox: vi.fn(),
+  setWebUntisAutoSyncCards: vi.fn(),
 }));
 
 const mockClass = {
@@ -1031,5 +1032,54 @@ describe('WebUntisView', () => {
     const permBanner = permTitle.closest('[role="status"]');
     expect(permBanner).toBeInTheDocument();
     expect(permBanner).toHaveAttribute('aria-atomic', 'true');
+  });
+
+  it('shows the auto-sync toggle inside the WebUntis tab connect modal and propagates changes', async () => {
+    vi.mocked(api.setWebUntisAutoSyncCards).mockResolvedValueOnce({
+      success: true,
+      webuntisAutoSyncCards: true,
+    });
+    const onWebUntisAutoSyncChanged = vi.fn();
+
+    render(
+      <ConfirmProvider>
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          currentUser={{
+            id: 'teacher-1',
+            username: 'huber',
+            role: 'teacher',
+            teacherId: 10,
+            webuntisAutoSyncCards: false,
+          }}
+          pupils={[]}
+          onWebUntisAutoSyncChanged={onWebUntisAutoSyncChanged}
+        />
+      </ConfirmProvider>,
+    );
+
+    const openConnectBtn = await screen.findByRole('button', {
+      name: /Eigenes WebUntis-Konto verknüpfen/i,
+    });
+    fireEvent.click(openConnectBtn);
+
+    const group = await screen.findByRole('group', {
+      name: 'Karten automatisch als Klassenbucheintrag',
+    });
+    expect(group).toBeInTheDocument();
+
+    const noBtn = screen.getByRole('button', { name: 'Nein (Standard)' });
+    const yesBtn = screen.getByRole('button', { name: 'Ja' });
+    expect(noBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(noBtn.className).not.toContain('--btn-danger-bg');
+    expect(yesBtn).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(yesBtn);
+
+    await waitFor(() => {
+      expect(api.setWebUntisAutoSyncCards).toHaveBeenCalledWith(true);
+      expect(onWebUntisAutoSyncChanged).toHaveBeenCalledWith(true);
+    });
   });
 });

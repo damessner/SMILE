@@ -296,6 +296,16 @@ struct AccountSheetView: View {
     var onBeforeLogout: () -> Void = {}
 
     @State private var hasSavedCredentials = KeychainBiometricsService.hasSavedCredentials
+    @State private var savingAutoSync = false
+    @State private var autoSyncError: String?
+
+    private var effectiveUser: User {
+        api.currentUser ?? user
+    }
+
+    private var autoSyncEnabled: Bool {
+        effectiveUser.webuntisAutoSyncCards == true
+    }
 
     var body: some View {
         NavigationStack {
@@ -305,6 +315,43 @@ struct AccountSheetView: View {
                     LabeledContent("Kürzel / Login", value: user.shortBadge)
                     LabeledContent("Rolle", value: roleLabel(user.role))
                     LabeledContent("Server", value: api.isDemoMode ? "Demo-Modus (Offline)" : api.baseURL)
+                }
+
+                if effectiveUser.role != "pupil" {
+                    Section("WebUntis") {
+                        Toggle(
+                            isOn: Binding(
+                                get: { autoSyncEnabled },
+                                set: { nextEnabled in
+                                    guard !savingAutoSync, effectiveUser.viewAs != true else { return }
+                                    savingAutoSync = true
+                                    autoSyncError = nil
+                                    Task {
+                                        do {
+                                            _ = try await api.setWebUntisAutoSyncCards(nextEnabled)
+                                        } catch {
+                                            autoSyncError = error.localizedDescription
+                                        }
+                                        savingAutoSync = false
+                                    }
+                                }
+                            )
+                        ) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Karten automatisch ins Klassenbuch")
+                                Text("Grüne, gelbe und rote Karten sowie Time-Outs und Cool-Downs automatisch in WebUntis („Verhalten“) vermerken. Standardmäßig deaktiviert.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .disabled(effectiveUser.viewAs == true || savingAutoSync)
+
+                        if let autoSyncError {
+                            Text(autoSyncError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                    }
                 }
 
                 Section("Über SMILE") {

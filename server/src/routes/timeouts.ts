@@ -43,7 +43,10 @@ import {
   queueWebUntisClassregEvent,
   reconcileWebUntisClassregDeletion,
 } from '../lib/webuntis/sync.js';
-import { loadWebUntisSenderSyncConfig } from '../lib/webuntis/actor-sync.js';
+import {
+  loadWebUntisActorSyncConfig,
+  loadWebUntisSenderSyncConfig,
+} from '../lib/webuntis/actor-sync.js';
 import {
   queueClassEventNotification,
   queueTimeoutEscalationNotification,
@@ -1565,6 +1568,11 @@ return reply.send(rows.rows);
     broadcastToClass(existing.classId, event);
     broadcastToClass(LW_CLASS_ID, event);
 
+    const teacherShort =
+      user.teacherId != null
+        ? (await loadWebUntisActorSyncConfig(user.id, user.teacherId)).teacherShort
+        : null;
+
     await reconcileWebUntisClassregDeletion(
       {
         pupilId: existing.pupilId,
@@ -1574,11 +1582,12 @@ return reply.send(rows.rows);
         occurredAt: existing.sentAt,
         teacherUserId: user.id,
         teacherId: user.teacherId ?? null,
+        teacherShort,
         ...(pupil.fullName ? { pupilName: pupil.fullName } : {}),
         allowServiceAccountFallback: true,
         sourceId: existing.id,
       },
-      existing.kind === 'cooldown' ? { onlyIfUpsertExists: true } : undefined,
+      { onlyIfUpsertExists: true },
     );
 
     const responseBody = { success: true, id };
