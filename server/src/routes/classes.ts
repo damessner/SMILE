@@ -77,50 +77,98 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
   /** GET /api/classes — the classes this user may open. */
   fastify.get('/', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
-    const global = await getGlobalAccess(user);
 
     const parsed = parsePageParams(request.query);
     if (!parsed.ok) return reply.status(400).send({ error: parsed.error });
     const page = parsed.page;
-
-    const realClasses = await db
-      .select()
-      .from(schoolClasses)
-      .where(and(ne(schoolClasses.name, 'LW'), gt(schoolClasses.grade, 0)))
-      .orderBy(schoolClasses.grade, schoolClasses.name, schoolClasses.id);
 
     const { all } = (request.query || {}) as { all?: string };
     if (all === 'true' || all === '1') {
       if (!(await isSchoolLeader(user))) {
         return forbid(reply, 'Die Gesamtklassenliste ist der Schulleitung vorbehalten.');
       }
+      const realClasses = await db
+        .select()
+        .from(schoolClasses)
+        .where(and(ne(schoolClasses.name, 'LW'), gt(schoolClasses.grade, 0)))
+        .orderBy(schoolClasses.grade, schoolClasses.name, schoolClasses.id);
       return reply.send(paginate(realClasses, page));
     }
 
-    // Look up teacher's timetable lesson hours across classes and subjects
-    const teacherHoursMap = new Map<string, number>();
-    if (user.teacherId) {
-      try {
-        const hoursRes = await getPool().query<{
-          class_id: number;
-          subject_code: string;
-          hours: number;
-        }>(
-          `SELECT class_id, UPPER(TRIM(subject_code)) as subject_code, COUNT(*)::int as hours
-             FROM timetable_lessons
-            WHERE teacher_id = $1
-            GROUP BY class_id, UPPER(TRIM(subject_code))`,
-          [user.teacherId],
-        );
-        for (const h of hoursRes.rows) {
-          const norm = normalizeSubject(h.subject_code).code;
-          const key = `${h.class_id}_${norm}`;
-          teacherHoursMap.set(key, (teacherHoursMap.get(key) || 0) + h.hours);
-        }
-      } catch (err) {
-        fastify.log.warn(safeErrorLogFields(err), 'Failed to query timetable lessons for classes');
-      }
-    }
+    // Materialize shared promises (`.then((rows) => rows)`) so awaiting them in both
+    // the route handler and `getGlobalAccess` executes each query at most once in a
+    // single concurrent wave.
+    const realClassesPromise = db
+      .select()
+      .from(schoolClasses)
+      .where(and(ne(schoolClasses.name, 'LW'), gt(schoolClasses.grade, 0)))
+      .orderBy(schoolClasses.grade, schoolClasses.name, schoolClasses.id)
+      .then((rows) => rows);
+
+    const teachingAssignmentsPromise =
+      user.teacherId && user.role !== 'pupil'
+        ? db
+            .select({
+              classId: teachingAssignments.classId,
+              subjectCode: teachingAssignments.subjectCode,
+              subjectName: teachingAssignments.subjectName,
+            })
+            .from(teachingAssignments)
+            .where(eq(teachingAssignments.teacherId, user.teacherId))
+            .then((rows) => rows)
+        : Promise.resolve(
+            [] as Array<
+              Pick<
+                typeof teachingAssignments.$inferSelect,
+                'classId' | 'subjectCode' | 'subjectName'
+              >
+            >,
+          );
+
+    // Look up teacher's timetable lesson hours across classes and subjects.
+    // Isolate errors here so a timetable lookup failure falls back to hours: 0
+    // without rejecting the shared Promise.all wave.
+    const teacherHoursPromise =
+      user.teacherId && user.role !== 'pupil'
+        ? getPool()
+            .query<{
+              class_id: number;
+              subject_code: string;
+              hours: number;
+            }>(
+              `SELECT class_id, UPPER(TRIM(subject_code)) as subject_code, COUNT(*)::int as hours
+                 FROM timetable_lessons
+                WHERE teacher_id = $1
+                GROUP BY class_id, UPPER(TRIM(subject_code))`,
+              [user.teacherId],
+            )
+            .then((hoursRes) => {
+              const map = new Map<string, number>();
+              for (const h of hoursRes.rows) {
+                const norm = normalizeSubject(h.subject_code).code;
+                const key = `${h.class_id}_${norm}`;
+                map.set(key, (map.get(key) || 0) + h.hours);
+              }
+              return map;
+            })
+            .catch((err) => {
+              fastify.log.warn(
+                safeErrorLogFields(err),
+                'Failed to query timetable lessons for classes',
+              );
+              return new Map<string, number>();
+            })
+        : Promise.resolve(new Map<string, number>());
+
+    const [realClasses, myTeachingAssignments, teacherHoursMap, global] = await Promise.all([
+      realClassesPromise,
+      teachingAssignmentsPromise,
+      teacherHoursPromise,
+      getGlobalAccess(user, {
+        schoolClassesPromise: realClassesPromise,
+        teachingAssignmentsPromise,
+      }),
+    ]);
 
     const attachHours = (classId: number, subs: ReturnType<typeof normaliseSubjects>) => {
       return subs.map((s) => ({
@@ -131,17 +179,12 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
 
     // Admin and headmasters see every class.
     if (global.classIds === null) {
-      const mine = user.teacherId
-        ? await db
-            .select()
-            .from(teachingAssignments)
-            .where(eq(teachingAssignments.teacherId, user.teacherId))
-        : [];
-
       return reply.send(
         paginate(realClasses, page).map((c) => {
           const subs = normaliseSubjects(
-            mine.filter((a) => a.classId === c.id).map((a) => a.subjectCode || a.subjectName),
+            myTeachingAssignments
+              .filter((a) => a.classId === c.id)
+              .map((a) => a.subjectCode || a.subjectName),
           );
           return {
             ...c,
@@ -164,8 +207,16 @@ export const classRoutes: FastifyPluginAsync = async (fastify) => {
       page,
     );
 
-    // Resolve permissions for exactly the classes being listed.
-    const accessByClass = await getClassAccessMap(user, classes.map((c) => c.id));
+    // Resolve permissions for exactly the classes being listed, reusing the
+    // preloaded `school_classes` and `teaching_assignments` rows.
+    const accessByClass = await getClassAccessMap(
+      user,
+      classes.map((c) => c.id),
+      {
+        schoolClasses: realClasses,
+        teachingAssignments: myTeachingAssignments,
+      },
+    );
 
     return reply.send(
       classes.map((cls) => {
