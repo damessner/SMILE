@@ -477,7 +477,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               tooltip
               variant="secondary"
               onClick={onClose}
-              className="bg-surface-2 hover:bg-rose-950 text-on-surface-muted hover:text-critical border-hairline-strong print:hidden"
+              className="bg-surface-2 hover:bg-critical/15 text-on-surface-muted hover:text-critical border-hairline-strong print:hidden"
             >
               <X className="w-5 h-5" />
             </IconButton>
@@ -568,10 +568,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                   <div
                     className={`rounded-2xl border p-5 shadow-lg ${
                       selectedStage.type === 'green'
-                        ? 'bg-emerald-950/25 border-emerald-500/35 text-on-surface'
+                        ? 'bg-tint-positive border-emerald-500/35 text-on-surface'
                         : selectedStage.type === 'neutral'
                         ? 'bg-surface-1 border-hairline text-on-surface'
-                        : 'bg-rose-950/25 border-rose-500/35 text-on-surface'
+                        : 'bg-tint-critical border-rose-500/35 text-on-surface'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2 mb-2 pb-2 border-b border-hairline">
@@ -700,10 +700,10 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                       key={act.id}
                       className={`p-4 rounded-2xl border flex flex-col md:flex-row md:items-center justify-between gap-3 ${
                         act.stage_level > 0
-                          ? 'bg-emerald-950/20 border-emerald-500/30'
+                          ? 'bg-tint-positive border-emerald-500/30'
                           : act.stage_level === 0
                           ? 'bg-surface-1 border-hairline'
-                          : 'bg-rose-950/20 border-rose-500/30'
+                          : 'bg-tint-critical border-rose-500/30'
                       }`}
                     >
                       <div className="space-y-1">
@@ -754,7 +754,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         label="Eintrag entfernen"
                         tooltip
                         onClick={() => handleDeleteAction(act)}
-                        className="text-on-surface-muted hover:text-critical hover:bg-rose-950/30 self-end md:self-center"
+                        className="text-on-surface-muted hover:text-critical hover:bg-critical/15 self-end md:self-center"
                       >
                         <Trash2 className="w-4 h-4" />
                       </IconButton>
@@ -928,12 +928,12 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                         key={c.id}
                         className={`p-3.5 rounded-2xl border text-sm flex flex-col justify-between gap-2 ${
                           c.card_type === 'green'
-                            ? 'bg-emerald-950/20 border-emerald-500/30 text-on-surface'
+                            ? 'bg-tint-positive border-emerald-500/30 text-on-surface'
                             : c.card_type === 'yellow'
-                            ? 'bg-amber-950/20 border-amber-500/30 text-on-surface'
+                            ? 'bg-tint-caution border-amber-500/30 text-on-surface'
                             : c.card_type === 'cooldown'
-                            ? 'bg-sky-950/25 border-sky-500/40 text-on-surface'
-                            : 'bg-rose-950/25 border-rose-500/40 text-on-surface'
+                            ? 'bg-tint-info border-sky-500/40 text-on-surface'
+                            : 'bg-tint-critical border-rose-500/40 text-on-surface'
                         }`}
                       >
                         <div>
@@ -1026,7 +1026,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
                     {filteredTimeouts.map((ti) => (
                       <div
                         key={ti.id}
-                        className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-sky-950/20 border-sky-500/30' : 'bg-rose-950/20 border-rose-500/30'}`}
+                        className={`p-4 rounded-2xl border text-sm space-y-2 ${ti.kind === 'cooldown' ? 'bg-tint-info border-sky-500/30' : 'bg-tint-critical border-rose-500/30'}`}
                       >
                         <div className="flex items-center justify-between flex-wrap gap-2">
                           <div className="flex items-center gap-1.5 flex-wrap">
