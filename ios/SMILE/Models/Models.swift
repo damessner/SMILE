@@ -81,6 +81,7 @@ struct PasswordResetNoticeResponse: Codable {
 struct APIErrorPayload: Codable {
     let error: String?
     let code: String?
+    let existingIncidents: [SameDayTimeoutIncident]?
 }
 
 // MARK: - Classes & Timetable
@@ -432,6 +433,66 @@ struct TimeoutHistoryPage: Codable, Equatable {
     let limit: Int
     let offset: Int
     let hasMore: Bool
+}
+
+// MARK: - Lernwerkstatt Walk-In Intake & Same-Day Duplicate Check
+
+struct TimeoutIntakePupil: Codable, Identifiable, Equatable {
+    let id: Int
+    let firstName: String
+    let lastName: String
+    let fullName: String
+    let classId: Int
+    let className: String
+    let grade: Int?
+}
+
+struct TimeoutIntakeTeacher: Codable, Identifiable, Equatable {
+    let id: Int
+    let shortName: String
+    let fullName: String
+}
+
+struct TimeoutIntakeLesson: Codable, Equatable {
+    let classId: Int
+    let className: String
+    let teacherId: Int
+    let teacherShort: String
+    let teacherName: String
+    let subjectCode: String
+    let subjectName: String
+    let period: Int
+    let room: String?
+}
+
+struct TimeoutIntakeContext: Codable, Equatable {
+    let date: String
+    let dayOfWeek: Int
+    let currentPeriod: Int
+    let isSchoolHours: Bool
+    let canSelectSender: Bool
+    let defaultSenderTeacherId: Int?
+    let pupils: [TimeoutIntakePupil]
+    let teachers: [TimeoutIntakeTeacher]
+    let dayLessons: [TimeoutIntakeLesson]
+}
+
+struct SameDayTimeoutIncident: Codable, Identifiable, Equatable {
+    let id: String
+    let kind: String
+    let status: String
+    let sentAt: String
+    let sentByShort: String?
+    let sentByName: String?
+    let tagLabel: String?
+    let taskAssignment: String?
+}
+
+struct PupilDayTimeoutsResponse: Codable, Equatable {
+    let pupilId: Int
+    let date: String
+    let count: Int
+    let incidents: [SameDayTimeoutIncident]
 }
 
 // MARK: - School-Wide Behavior Tags & Bulk Cards

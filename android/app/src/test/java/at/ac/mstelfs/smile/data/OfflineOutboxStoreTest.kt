@@ -337,4 +337,94 @@ class OfflineOutboxStoreTest {
         )
         assertEquals(null, withoutKey.header("Idempotency-Key"))
     }
+
+    @Test
+    fun outboxPayloadSerializesOptionalIntakeFieldsAndPreservesLegacyBackwardsCompatibility() {
+        val file = File(tempFolder.root, "outbox-intake.json")
+        val store1 = OfflineOutboxStore(file)
+        store1.enqueue(
+            kind = OutboxMutationKind.Timeout,
+            label = "Time-Out Walk-In",
+            path = "/timeouts",
+            classId = 3,
+            payload = OutboxPayload.SendToTimeout(
+                pupilId = 42,
+                classId = 3,
+                taskAssignment = "Arbeitsblatt S. 18",
+                tagId = "tag-disrupt",
+                sentByTeacherId = 7,
+                arrived = true,
+                confirmDuplicateDay = true,
+            ),
+        )
+        store1.enqueue(
+            kind = OutboxMutationKind.Cooldown,
+            label = "Cool-Down Walk-In",
+            path = "/timeouts",
+            classId = 3,
+            payload = OutboxPayload.SendToCooldown(
+                pupilId = 43,
+                classId = 3,
+                note = "Kurze Pause",
+                tagId = null,
+                sentByTeacherId = 8,
+                arrived = false,
+            ),
+        )
+
+        val store2 = OfflineOutboxStore(file)
+        val entries = store2.getEntries()
+        assertEquals(2, entries.size)
+        val timeoutPayload = entries[0].payload as OutboxPayload.SendToTimeout
+        assertEquals(7, timeoutPayload.sentByTeacherId)
+        assertEquals(true, timeoutPayload.arrived)
+        assertEquals(true, timeoutPayload.confirmDuplicateDay)
+
+        val cooldownPayload = entries[1].payload as OutboxPayload.SendToCooldown
+        assertEquals(8, cooldownPayload.sentByTeacherId)
+        assertEquals(false, cooldownPayload.arrived)
+
+        // Legacy persisted JSON without the new optional fields must still deserialize cleanly.
+        val legacyFile = File(tempFolder.root, "outbox-legacy.json")
+        legacyFile.writeText(
+            """
+            [
+              {
+                "id": "legacy-1",
+                "kind": "timeout",
+                "label": "Legacy Time-Out",
+                "path": "/timeouts",
+                "createdAt": 1700000000000,
+                "payload": {
+                  "type": "sendToTimeout",
+                  "pupilId": 10,
+                  "classId": 1,
+                  "taskAssignment": "Buch S. 5"
+                }
+              },
+              {
+                "id": "legacy-2",
+                "kind": "cooldown",
+                "label": "Legacy Cool-Down",
+                "path": "/timeouts",
+                "createdAt": 1700000001000,
+                "payload": {
+                  "type": "sendToCooldown",
+                  "pupilId": 11,
+                  "classId": 1
+                }
+              }
+            ]
+            """.trimIndent()
+        )
+        val legacyStore = OfflineOutboxStore(legacyFile)
+        assertEquals(2, legacyStore.getEntries().size)
+        val legacyTimeout = legacyStore.getEntries()[0].payload as OutboxPayload.SendToTimeout
+        assertEquals(null, legacyTimeout.sentByTeacherId)
+        assertEquals(null, legacyTimeout.arrived)
+        assertEquals(null, legacyTimeout.confirmDuplicateDay)
+        val legacyCooldown = legacyStore.getEntries()[1].payload as OutboxPayload.SendToCooldown
+        assertEquals(null, legacyCooldown.sentByTeacherId)
+        assertEquals(null, legacyCooldown.arrived)
+    }
 }

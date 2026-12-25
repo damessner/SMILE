@@ -54,6 +54,7 @@ struct MainTabView: View {
 
             NavigationStack {
                 LernwerkstattView(
+                    user: user,
                     isReadOnly: user.viewAs == true,
                     refreshTick: lernwerkstattRefreshTick,
                     onActiveCountChanged: { count in activeTimeoutCount = count }
@@ -243,7 +244,7 @@ struct MainTabView: View {
                 let res = try await api.getTimeoutEscalations()
                 pendingEscalationCount = res.totalPendingCount
             } catch let apiError as APIError {
-                if case .serverError(let status, _, _) = apiError, status == 403 {
+                if case .serverError(let status, _, _, _) = apiError, status == 403 {
                     escalationsForbidden = true
                     pendingEscalationCount = 0
                 }

@@ -1042,7 +1042,7 @@ struct EscalationsSheet: View {
             }
             hasLoaded = true
         } catch let apiError as APIError {
-            if case .serverError(let status, let msg, _) = apiError, status == 403 {
+            if case .serverError(let status, let msg, _, _) = apiError, status == 403 {
                 errorMessage = msg
                 onForbidden()
             } else {
@@ -1112,7 +1112,7 @@ struct EscalationsSheet: View {
             }
             Haptics.notify(.success)
         } catch let apiError as APIError {
-            if case .serverError(let status, let msg, _) = apiError, status == 403 {
+            if case .serverError(let status, let msg, _, _) = apiError, status == 403 {
                 errorMessage = msg
                 onForbidden()
             } else {
@@ -1154,7 +1154,7 @@ struct EscalationsSheet: View {
             expandedKeys.insert(key)
             Haptics.notify(.success)
         } catch let apiError as APIError {
-            if case .serverError(let status, let msg, _) = apiError, status == 403 {
+            if case .serverError(let status, let msg, _, _) = apiError, status == 403 {
                 errorMessage = msg
                 onForbidden()
             } else {

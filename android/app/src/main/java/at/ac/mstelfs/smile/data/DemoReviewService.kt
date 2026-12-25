@@ -1,6 +1,8 @@
 package at.ac.mstelfs.smile.data
 
 import java.time.Instant
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
 /**
@@ -680,23 +682,102 @@ class DemoReviewService internal constructor(
         cards.removeAll { it.id == cardId }
     }
 
-    fun sendToTimeout(pupilId: Int, classId: Int, kind: String, taskAssignment: String, tagId: String? = null) {
+    fun getTimeoutIntakeContext(): TimeoutIntakeContext {
+        val todayStr = LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val teachers = listOf(
+            TimeoutIntakeTeacher(id = 1, shortName = "MES", fullName = "Demo Lehrperson"),
+            TimeoutIntakeTeacher(id = 2, shortName = "HUB", fullName = "Mag. Huber"),
+            TimeoutIntakeTeacher(id = 3, shortName = "SCH", fullName = "Mag. Schneider"),
+        )
+        val pupils = pupilSeeds.map { seed ->
+            val cls = classes.firstOrNull { it.id == seed.classId }
+            TimeoutIntakePupil(
+                id = seed.id,
+                fullName = seed.fullName,
+                classId = seed.classId,
+                className = cls?.name ?: "3a",
+            )
+        }
+        val lessons = listOf(
+            TimeoutIntakeLesson(classId = 1, period = 3, teacherId = 1, teacherShort = "MES", subjectCode = "D", subjectName = "Deutsch", room = "R204"),
+            TimeoutIntakeLesson(classId = 2, period = 3, teacherId = 2, teacherShort = "HUB", subjectCode = "M", subjectName = "Mathematik", room = "R108"),
+        )
+        return TimeoutIntakeContext(
+            date = todayStr,
+            dayOfWeek = 2,
+            period = 3,
+            periodInfo = PeriodInfo(period = 3, start = "09:50", end = "10:40", label = "3. Stunde"),
+            isSchoolHours = true,
+            canSelectSender = true,
+            pupils = pupils,
+            teachers = teachers,
+            dayLessons = lessons,
+        )
+    }
+
+    fun getPupilDayTimeouts(pupilId: Int, date: String? = null): PupilDayTimeoutsResponse {
+        val dateStr = date?.takeIf { it.isNotBlank() } ?: LocalDate.now().format(DateTimeFormatter.ISO_LOCAL_DATE)
+        val matching = timeouts.filter {
+            it.pupilId == pupilId &&
+                it.kind != "cooldown" &&
+                it.sentAt.startsWith(dateStr)
+        }.map {
+            SameDayTimeoutIncident(
+                id = it.id,
+                pupilId = it.pupilId,
+                classId = it.classId,
+                status = it.status,
+                sentAt = it.sentAt,
+                retroactive = it.retroactive == true,
+                taskAssignment = it.taskAssignment,
+                sentByTeacherId = it.sentByTeacherId ?: 1,
+                sentByTeacherShort = it.sentByShort,
+                sentByTeacherName = it.sentByName,
+            )
+        }
+        return PupilDayTimeoutsResponse(date = dateStr, pupilId = pupilId, incidents = matching)
+    }
+
+    fun sendToTimeout(
+        pupilId: Int,
+        classId: Int,
+        kind: String,
+        taskAssignment: String,
+        tagId: String? = null,
+        sentByTeacherId: Int? = null,
+        arrived: Boolean? = null,
+    ) {
         nextIdCounter += 1
         val seed = pupilSeeds.firstOrNull { it.id == pupilId }
         val cls = classes.firstOrNull { it.id == classId }
         val resolvedTag = tagId?.let { id -> behaviorTags.firstOrNull { it.id == id } }
         val cleanTask = taskAssignment.trim()
         val storedTask = cleanTask.ifEmpty { resolvedTag?.label ?: if (kind == "cooldown") "Cool-Down" else "" }
+        val nowIso = isoString(Instant.now())
+        val effectiveTeacherId = sentByTeacherId ?: 1
+        val teacherShort = when (effectiveTeacherId) {
+            2 -> "HUB"
+            3 -> "SCH"
+            else -> "MES"
+        }
+        val teacherName = when (effectiveTeacherId) {
+            2 -> "Mag. Huber"
+            3 -> "Mag. Schneider"
+            else -> "Demo Lehrperson"
+        }
         timeouts.add(
             0,
             TimeoutIncident(
                 id = "demo-to-$nextIdCounter", pupilId = pupilId, classId = classId,
-                sentByTeacherId = 1, sentAt = isoString(Instant.now()), recordedAt = null,
+                sentByTeacherId = effectiveTeacherId, sentAt = nowIso, recordedAt = null,
                 retroactive = false, taskAssignment = storedTask,
                 tagId = resolvedTag?.id, tagLabel = resolvedTag?.label,
                 kind = kind, status = "active",
+                arrivedAt = if (arrived == true) nowIso else null,
+                checkedInBy = if (arrived == true) 1 else null,
+                checkedInByShort = if (arrived == true) "MES" else null,
                 pupilName = seed?.fullName ?: "Schüler*in", className = cls?.name ?: "3a",
-                sentByShort = "MES", sentByName = "Demo Lehrperson", resolvedAt = null, resolutionNote = null,
+                sentByShort = teacherShort, sentByName = teacherName, resolvedAt = null, resolutionNote = null,
             )
         )
     }

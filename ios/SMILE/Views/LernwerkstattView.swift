@@ -22,6 +22,7 @@ private enum HistoryDatePreset: String, CaseIterable, Identifiable {
 
 struct LernwerkstattView: View {
     @EnvironmentObject var api: APIClient
+    var user: User? = nil
     var isReadOnly: Bool = false
     var refreshTick: Int = 0
     var onActiveCountChanged: (Int) -> Void
@@ -47,6 +48,17 @@ struct LernwerkstattView: View {
     @State private var noShowItem: TimeoutIncident?
     @State private var resolutionNote = ""
     @State private var resolveError: String?
+    @State private var timetable: TimetableResponse?
+    @State private var behaviorTags: [BehaviorTag] = []
+    @State private var showIntakeSheet = false
+
+    private var canOpenIntake: Bool {
+        LernwerkstattIntakeHelpers.canOpenLernwerkstattIntake(
+            user: user ?? api.currentUser,
+            isReadOnly: isReadOnly,
+            timetable: timetable
+        )
+    }
 
     private var historyDateError: String? {
         guard historyDatePreset == .custom else { return nil }
@@ -89,6 +101,19 @@ struct LernwerkstattView: View {
                             .background(Color.green.opacity(0.16), in: Capsule())
 
                         Spacer()
+
+                        if canOpenIntake {
+                            Button {
+                                Haptics.impact(.light)
+                                showIntakeSheet = true
+                            } label: {
+                                Label("Schüler*in eintragen", systemImage: "plus")
+                                    .font(.caption.weight(.bold))
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.orange)
+                            .controlSize(.small)
+                        }
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
@@ -297,8 +322,24 @@ struct LernwerkstattView: View {
             }
             .presentationDetents([.medium])
         }
+        .sheet(isPresented: $showIntakeSheet) {
+            LernwerkstattIntakeSheet(
+                behaviorTags: behaviorTags,
+                onCreated: {
+                    Task { await loadData() }
+                }
+            )
+            .environmentObject(api)
+        }
         .task {
             await loadData()
+            async let ttReq = try? api.getCurrentTimetable()
+            async let tagsReq = try? api.getBehaviorTags()
+            let (loadedTimetable, loadedTags) = await (ttReq, tagsReq)
+            self.timetable = loadedTimetable
+            if let loadedTags {
+                self.behaviorTags = loadedTags
+            }
         }
         .task(id: refreshTick) {
             guard refreshTick > lastHandledRefreshTick else { return }

@@ -101,6 +101,9 @@ sealed class OutboxPayload {
         val tagId: String? = null,
         val retroactiveDate: String? = null,
         val retroactivePeriod: Int? = null,
+        val sentByTeacherId: Int? = null,
+        val arrived: Boolean? = null,
+        val confirmDuplicateDay: Boolean? = null,
     ) : OutboxPayload()
 
     @Serializable
@@ -110,6 +113,8 @@ sealed class OutboxPayload {
         val classId: Int,
         val note: String? = null,
         val tagId: String? = null,
+        val sentByTeacherId: Int? = null,
+        val arrived: Boolean? = null,
     ) : OutboxPayload()
 
     @Serializable

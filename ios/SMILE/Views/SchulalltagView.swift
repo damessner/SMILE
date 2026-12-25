@@ -1611,6 +1611,8 @@ struct ActionConfirmSheet: View {
     @State private var outsideLesson = false
     @State private var isSubmitting = false
     @State private var errorMessage: String?
+    @State private var duplicatePrompt: SameDayIncidentsPrompt?
+    @State private var pendingDuplicateIncidents: [SameDayTimeoutIncident] = []
 
     private var isCard: Bool {
         action.kind == .green || action.kind == .yellow || action.kind == .red
@@ -1734,27 +1736,58 @@ struct ActionConfirmSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Speichern") {
-                        Task { await submit() }
+                        Task { await submit(confirmDuplicateDay: false) }
                     }
                     .fontWeight(.bold)
                     .disabled(isSubmitting || (requiresTagOrNote && !hasReason))
                 }
             }
+            .alert(
+                duplicatePrompt?.title ?? "Time-Out heute bereits vorhanden",
+                isPresented: Binding(
+                    get: { duplicatePrompt != nil },
+                    set: { if !$0 { duplicatePrompt = nil } }
+                ),
+                presenting: duplicatePrompt
+            ) { prompt in
+                Button(prompt.cancelButtonLabel, role: .cancel) {
+                    duplicatePrompt = nil
+                }
+                Button(prompt.confirmButtonLabel) {
+                    duplicatePrompt = nil
+                    Task { await submit(confirmDuplicateDay: true) }
+                }
+            } message: { prompt in
+                Text(prompt.message)
+            }
         }
         .presentationDetents([.medium, .large])
     }
 
-    private func submit() async {
+    private func submit(confirmDuplicateDay: Bool = false) async {
         isSubmitting = true
         errorMessage = nil
         defer { isSubmitting = false }
 
-        do {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
-            let periodVal = isRetroactive ? retroactivePeriod : nil
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd"
+        let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
+        let periodVal = isRetroactive ? retroactivePeriod : nil
 
+        if action.kind == .timeout && !confirmDuplicateDay {
+            if let dayCheck = try? await api.getPupilDayTimeouts(pupilId: action.pupil.id, date: dateKey),
+               !dayCheck.incidents.isEmpty {
+                pendingDuplicateIncidents = dayCheck.incidents
+                duplicatePrompt = LernwerkstattIntakeHelpers.formatSameDayIncidentsPrompt(
+                    pupilName: action.pupil.fullName,
+                    dateStr: dayCheck.date,
+                    incidents: dayCheck.incidents
+                )
+                return
+            }
+        }
+
+        do {
             switch action.kind {
             case .green:
                 try await api.issueCard(pupilId: action.pupil.id, classId: classId, cardType: "green", note: note, tagId: selectedTagId, retroactiveDate: dateKey, retroactivePeriod: periodVal, pupilName: action.pupil.fullName)
@@ -1770,6 +1803,7 @@ struct ActionConfirmSheet: View {
                     tagId: selectedTagId,
                     retroactiveDate: dateKey,
                     retroactivePeriod: periodVal,
+                    confirmDuplicateDay: confirmDuplicateDay ? true : nil,
                     pupilName: action.pupil.fullName
                 )
             case .cooldown:
@@ -1778,6 +1812,22 @@ struct ActionConfirmSheet: View {
             Haptics.notify(.success)
             onSuccess()
             dismiss()
+        } catch let apiError as APIError {
+            if action.kind == .timeout,
+               case .serverError(let status, _, let code, let existingIncidents) = apiError,
+               status == 409,
+               code == "TIMEOUT_SAME_DAY_EXISTS" {
+                let incidentsToShow = existingIncidents.isEmpty ? pendingDuplicateIncidents : existingIncidents
+                pendingDuplicateIncidents = incidentsToShow
+                duplicatePrompt = LernwerkstattIntakeHelpers.formatSameDayIncidentsPrompt(
+                    pupilName: action.pupil.fullName,
+                    dateStr: dateKey,
+                    incidents: incidentsToShow
+                )
+            } else {
+                Haptics.notify(.error)
+                errorMessage = apiError.errorDescription
+            }
         } catch {
             Haptics.notify(.error)
             errorMessage = error.localizedDescription
