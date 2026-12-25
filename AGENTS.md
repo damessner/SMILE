@@ -22,6 +22,7 @@ npm run typecheck
 npm test
 npm run test:demo --workspace=client
 npm run test:scripts
+npm run test:pre-commit
 npm run build
 npm run build:demo --workspace=client
 python3 scripts/deploy.py --dry-run
@@ -66,6 +67,7 @@ native git pre-commit hook (via `prepare` → `scripts/install-hooks.mjs`, setti
 
 - Re-enable hooks after a git config reset: `npm run hooks:install`
 - Run the staged pre-commit guard manually: `npm run check:commit`
+- Run the pre-commit guard unit tests: `npm run test:pre-commit`
 - The hook blocks forbidden paths and secrets (pointing to `docs/SECURITY.md`
   without printing matched secret values) and runs targeted syntax, ShellCheck
   (`.sh`), Ruff (`.py`), design lint, accessibility lint, and typecheck checks
