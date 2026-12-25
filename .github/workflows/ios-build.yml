@@ -97,30 +97,68 @@ jobs:
               raise RuntimeError("No available iPhone simulator found")
 
           iphone_udid, iphone_name, runtime = selected
-          print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]")
+          print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]", flush=True)
 
+          # Pre-boot the selected simulator so xcodebuild attaches to a ready runtime
+          # instead of racing cold boot / simulator cloning on CI.
+          boot = subprocess.run(
+              ["xcrun", "simctl", "boot", iphone_udid],
+              capture_output=True,
+              text=True,
+          )
+          if boot.returncode not in (0, 149):
+              print(boot.stdout, flush=True)
+              print(boot.stderr, flush=True)
           subprocess.run(
-              [
-                  "xcodebuild",
-                  "test",
-                  "-project",
-                  "SMILE.xcodeproj",
-                  "-scheme",
-                  "SMILE",
-                  "-destination",
-                  f"id={iphone_udid}",
-                  "-configuration",
-                  "Debug",
-                  "-derivedDataPath",
-                  "build/DerivedData",
-                  "-only-testing:SMILETests",
-                  "CODE_SIGNING_ALLOWED=NO",
-                  "CODE_SIGNING_REQUIRED=NO",
-                  "CODE_SIGN_IDENTITY=",
-                  "CODE_SIGN_STYLE=Automatic",
-              ],
+              ["xcrun", "simctl", "bootstatus", iphone_udid, "-b"],
               check=True,
           )
+
+          cmd = [
+              "xcodebuild",
+              "test",
+              "-project",
+              "SMILE.xcodeproj",
+              "-scheme",
+              "SMILE",
+              "-destination",
+              f"id={iphone_udid}",
+              "-configuration",
+              "Debug",
+              "-derivedDataPath",
+              "build/DerivedData",
+              "-only-testing:SMILETests",
+              "-parallel-testing-enabled",
+              "NO",
+              "CODE_SIGNING_REQUIRED=NO",
+              "CODE_SIGN_IDENTITY=-",
+              "CODE_SIGN_STYLE=Automatic",
+              "DEVELOPMENT_TEAM=",
+          ]
+          tail_lines = []
+          error_lines = []
+          proc = subprocess.Popen(
+              cmd,
+              stdout=subprocess.PIPE,
+              stderr=subprocess.STDOUT,
+              text=True,
+              errors="replace",
+          )
+          assert proc.stdout is not None
+          for line in proc.stdout:
+              print(line, end="", flush=True)
+              stripped = line.strip()
+              if stripped:
+                  tail_lines.append(stripped)
+                  if len(tail_lines) > 30:
+                      tail_lines.pop(0)
+                  if any(k in stripped for k in ("error:", "failed", "FAILED", "Fatal error", "Timed out")):
+                      error_lines.append(stripped)
+          rc = proc.wait()
+          if rc != 0:
+              summary = " | ".join((error_lines[-8:] if error_lines else tail_lines[-8:]))[:900]
+              print(f"::error title=xcodebuild test failed (exit {rc})::{summary}", flush=True)
+              raise SystemExit(rc)
           PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
