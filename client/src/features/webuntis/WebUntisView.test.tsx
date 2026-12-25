@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { WebUntisView, type WebUntisShellState } from './WebUntisView';
+import { ConfirmProvider } from '../../components/ConfirmDialog';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -137,11 +138,13 @@ describe('WebUntisView', () => {
 
   it('renders connect wizard button and banner when account is not connected', async () => {
     render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        pupils={[]}
-      />,
+      <ConfirmProvider>
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+        />
+      </ConfirmProvider>,
     );
 
     expect(await screen.findByText('Eigenes WebUntis-Konto verknüpfen')).toBeInTheDocument();
@@ -224,7 +227,12 @@ describe('WebUntisView', () => {
 
     // Clicking missing attendance navigates to absences tab
     fireEvent.click(missingAttendanceBadge);
-    expect(await screen.findByText(new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`))).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`),
+      }),
+    ).toBeInTheDocument();
   });
 
   it('switches to absences tab and displays absent pupils', async () => {
@@ -1321,45 +1329,46 @@ describe('WebUntisView', () => {
     it('invokes shell handleAccountDisconnected from WebUntisConnectModal and invalidates inactive sub-tabs', async () => {
       const shell = createShellState();
       vi.mocked(api.disconnectWebUntisAccount).mockResolvedValueOnce({ success: true } as any);
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true);
 
-      try {
-        render(
+      render(
+        <ConfirmProvider>
           <WebUntisView
             currentClass={mockClass}
             classes={[mockClass]}
             pupils={[]}
             webUntis={shell}
-          />,
-        );
+          />
+        </ConfirmProvider>,
+      );
 
-        // Visit absences once so it is cached, then return to timetable
-        fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
-        expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
-        fireEvent.click(screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/i }));
-        vi.clearAllMocks();
+      // Visit absences once so it is cached, then return to timetable
+      fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+      expect(await screen.findByText('Max Mustermann')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('tab', { name: /Stundenplan & Lehrstoff/i }));
+      vi.clearAllMocks();
 
-        // Open account modal and disconnect
-        fireEvent.click(screen.getByRole('button', { name: /WebUntis: OFJ/ }));
-        fireEvent.click(await screen.findByRole('button', { name: /Konto trennen/i }));
+      // Open account modal and disconnect via ConfirmProvider alertdialog
+      fireEvent.click(screen.getByRole('button', { name: /WebUntis: OFJ/ }));
+      fireEvent.click(await screen.findByRole('button', { name: /Konto trennen/i }));
+      const alertDialog = await screen.findByRole('alertdialog', {
+        name: 'WebUntis-Konto trennen?',
+      });
+      fireEvent.click(within(alertDialog).getByRole('button', { name: 'Konto trennen' }));
 
-        await waitFor(() => {
-          expect(shell.handleAccountDisconnected).toHaveBeenCalledTimes(1);
-        });
-        expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
-        expect(api.getWebUntisAccount).not.toHaveBeenCalled();
-        expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
-        expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
-        expect(api.getWebUntisEvents).not.toHaveBeenCalled();
+      await waitFor(() => {
+        expect(shell.handleAccountDisconnected).toHaveBeenCalledTimes(1);
+      });
+      expect(api.getWebUntisTimetable).toHaveBeenCalledTimes(1);
+      expect(api.getWebUntisAccount).not.toHaveBeenCalled();
+      expect(api.getWebUntisOutbox).not.toHaveBeenCalled();
+      expect(api.getWebUntisAbsences).not.toHaveBeenCalled();
+      expect(api.getWebUntisEvents).not.toHaveBeenCalled();
 
-        // Visiting absences afterwards refetches because account change invalidated cached keys
-        fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
-        await waitFor(() => {
-          expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1);
-        });
-      } finally {
-        confirmSpy.mockRestore();
-      }
+      // Visiting absences afterwards refetches because account change invalidated cached keys
+      fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+      await waitFor(() => {
+        expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1);
+      });
     });
   });
 });
