@@ -104,19 +104,50 @@ export function pgConnection(dbUrl: string): PgConnection {
   };
 }
 
+function isUnsupportedChmodError(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | null)?.code;
+  return code === 'ENOTSUP' || code === 'ENOSYS';
+}
+
+async function enforceOwnerOnlyMode(filePath: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  try {
+    await fs.promises.chmod(filePath, 0o600);
+  } catch (err) {
+    if (!isUnsupportedChmodError(err)) {
+      throw err;
+    }
+  }
+}
+
 /** Full custom-format dump of the live database into outPath. Read-only. */
 export async function runPgDump(dbUrl: string, outPath: string): Promise<void> {
   const conn = pgConnection(dbUrl);
-  await runTool('pg_dump', ['-Fc', '--no-owner', '--no-acl', '-d', conn.url, '-f', outPath], {
-    env: conn.env,
-    secrets: conn.secrets,
-  });
-  // The safety dump contains the full pupil database. Do not rely on the process
-  // umask: the backup directory may be readable by group members.
+  // Pre-create the safety dump exclusively with 0600 before pg_dump starts so
+  // pupil data is never exposed with umask-default permissions mid-dump or on failure.
+  const handle = await fs.promises.open(
+    outPath,
+    fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_EXCL,
+    0o600,
+  );
+  let handleClosed = false;
   try {
-    fs.chmodSync(outPath, 0o600);
-  } catch {
-    // A chmod failure must not turn a usable safety dump into a failed restore.
+    await handle.close();
+    handleClosed = true;
+    await enforceOwnerOnlyMode(outPath);
+    await runTool('pg_dump', ['-Fc', '--no-owner', '--no-acl', '-d', conn.url, '-f', outPath], {
+      env: conn.env,
+      secrets: conn.secrets,
+    });
+    // The safety dump contains the full pupil database. Re-enforce 0600 after
+    // pg_dump exits in case the tool altered permissions.
+    await enforceOwnerOnlyMode(outPath);
+  } catch (err) {
+    if (!handleClosed) {
+      await handle.close().catch(() => {});
+    }
+    await fs.promises.unlink(outPath).catch(() => {});
+    throw err;
   }
 }
 
