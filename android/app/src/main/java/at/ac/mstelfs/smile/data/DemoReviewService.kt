@@ -529,11 +529,217 @@ class DemoReviewService internal constructor(
                 )
             }
 
+        val tagCounts = linkedMapOf<String, Int>()
+        scopedCards.forEach { card ->
+            val tid = card.tagId ?: return@forEach
+            if (card.cardType != "cooldown") {
+                tagCounts[tid] = (tagCounts[tid] ?: 0) + 1
+            }
+        }
+        scopedTimeouts.forEach { incident ->
+            val tid = incident.tagId ?: return@forEach
+            tagCounts[tid] = (tagCounts[tid] ?: 0) + 1
+        }
+        val tagById = behaviorTags.associateBy { it.id }
+        val tagBreakdown = tagCounts.entries
+            .mapNotNull { (tid, count) ->
+                val tag = tagById[tid] ?: return@mapNotNull null
+                TagBreakdownItem(
+                    tagId = tag.id,
+                    label = tag.label,
+                    targetType = tag.targetType,
+                    isActive = tag.isActive,
+                    count = count,
+                )
+            }
+            .sortedWith(compareByDescending<TagBreakdownItem> { it.count }.thenBy { it.label })
+
         return StatisticsResponse(
             classes = classes.map { StatClassOption(it.id, it.name, it.grade ?: 7) },
             cardsSummary = summary,
+            tagBreakdown = tagBreakdown,
             classBreakdown = breakdown,
             pupilCardStats = pupilStats,
+        )
+    }
+
+    fun getStatisticsIncidents(
+        classId: String = "all",
+        startDate: String? = null,
+        endDate: String? = null,
+        cardType: String? = null,
+        tagId: String? = null,
+        weekday: Int? = null,
+        period: Int? = null,
+        q: String? = null,
+        limit: Int = 50,
+        offset: Int = 0,
+    ): StatisticsIncidentsResponse {
+        val filterClassId = if (classId == "all") null else classId.toIntOrNull()
+        val classNameById = classes.associate { it.id to it.name }
+        val pupilNameById = pupilSeeds.associate { it.id to it.fullName }
+
+        val dateFilteredCards = cards.filter { isWithinDateRange(it.createdAt, startDate, endDate) }
+        val dateFilteredTimeouts = timeouts.filter { isWithinDateRange(it.sentAt, startDate, endDate) }
+        val syntheticDemoEntries = listOf(
+            StatisticsIncidentItem(
+                id = "demo-syn-red-1",
+                source = "card",
+                type = "red",
+                pupilId = 104,
+                pupilName = pupilNameById[104] ?: "Probe Noah",
+                classId = 1,
+                className = classNameById[1] ?: "3a",
+                teacherShort = "MES",
+                tagId = "demo-tag-r1",
+                tagLabel = "Schwere Unterrichtsstörung",
+                note = "Wiederholte Störung trotz Ermahnung",
+                timestamp = isoString(Instant.now().minus(2, ChronoUnit.HOURS)),
+                weekday = 1,
+                period = 1,
+            ),
+            StatisticsIncidentItem(
+                id = "demo-syn-yellow-4",
+                source = "card",
+                type = "yellow",
+                pupilId = 102,
+                pupilName = pupilNameById[102] ?: "Beispiel Lukas",
+                classId = 1,
+                className = classNameById[1] ?: "3a",
+                teacherShort = "MES",
+                tagId = "demo-tag-y1",
+                tagLabel = "Unterrichtsstörung",
+                note = "Unruhe während der Gruppenarbeit",
+                timestamp = isoString(Instant.now().minus(3, ChronoUnit.HOURS)),
+                weekday = 4,
+                period = 2,
+            ),
+            StatisticsIncidentItem(
+                id = "demo-syn-timeout-5",
+                source = "timeout",
+                type = "timeout",
+                pupilId = 202,
+                pupilName = pupilNameById[202] ?: "Test Jonas",
+                classId = 2,
+                className = classNameById[2] ?: "3b",
+                teacherShort = "MES",
+                tagId = "demo-tag-t3",
+                tagLabel = "Konflikt in der Klasse",
+                status = "resolved",
+                note = "Kurze Klärung im Time-Out Raum",
+                timestamp = isoString(Instant.now().minus(5, ChronoUnit.HOURS)),
+                weekday = 5,
+                period = 3,
+            ),
+            StatisticsIncidentItem(
+                id = "demo-syn-cooldown-2",
+                source = "timeout",
+                type = "cooldown",
+                pupilId = 103,
+                pupilName = pupilNameById[103] ?: "Demo Sophie",
+                classId = 1,
+                className = classNameById[1] ?: "3a",
+                teacherShort = "MES",
+                tagId = "demo-tag-c1",
+                tagLabel = "Kurze Auszeit benötigt",
+                status = "resolved",
+                note = "5 Minuten Cool-Down vereinbart",
+                timestamp = isoString(Instant.now().minus(6, ChronoUnit.HOURS)),
+                weekday = 2,
+                period = 2,
+            ),
+        ).filter { entry ->
+            (filterClassId == null || entry.classId == filterClassId) &&
+                isWithinDateRange(entry.timestamp, startDate, endDate)
+        }
+
+        val combined = mutableListOf<StatisticsIncidentItem>()
+        combined.addAll(syntheticDemoEntries)
+        dateFilteredCards.forEachIndexed { idx, card ->
+            if (filterClassId != null && card.classId != filterClassId) return@forEachIndexed
+            val resolvedWeekday = ((idx % 5) + 1)
+            val resolvedPeriod = ((idx % 3) + 1)
+            combined.add(
+                StatisticsIncidentItem(
+                    id = card.id,
+                    source = "card",
+                    type = card.cardType,
+                    pupilId = card.pupilId,
+                    pupilName = pupilNameById[card.pupilId] ?: "Schüler #${card.pupilId}",
+                    classId = card.classId,
+                    className = classNameById[card.classId] ?: "3a",
+                    teacherShort = card.teacherShort,
+                    tagId = card.tagId,
+                    tagLabel = card.tagLabel,
+                    note = card.note,
+                    timestamp = card.createdAt,
+                    weekday = resolvedWeekday,
+                    period = resolvedPeriod,
+                ),
+            )
+        }
+        dateFilteredTimeouts.forEachIndexed { idx, incident ->
+            if (filterClassId != null && incident.classId != filterClassId) return@forEachIndexed
+            val resolvedType = if (incident.kind == "cooldown") "cooldown" else "timeout"
+            val resolvedWeekday = (((idx + 1) % 5) + 1)
+            val resolvedPeriod = (((idx + 2) % 3) + 1)
+            combined.add(
+                StatisticsIncidentItem(
+                    id = incident.id,
+                    source = "timeout",
+                    type = resolvedType,
+                    pupilId = incident.pupilId,
+                    pupilName = incident.pupilName ?: pupilNameById[incident.pupilId] ?: "Schüler #${incident.pupilId}",
+                    classId = incident.classId,
+                    className = incident.className ?: classNameById[incident.classId] ?: "3a",
+                    teacherShort = incident.sentByShort,
+                    tagId = incident.tagId,
+                    tagLabel = incident.tagLabel,
+                    status = incident.status,
+                    note = incident.taskAssignment,
+                    timestamp = incident.sentAt,
+                    weekday = resolvedWeekday,
+                    period = resolvedPeriod,
+                ),
+            )
+        }
+
+        val hasExplicitCardType = !cardType.isNullOrBlank()
+        val allowedTypes: Set<String> = when {
+            hasExplicitCardType -> cardType!!.split(",").map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+            (weekday != null || period != null) && tagId.isNullOrBlank() -> setOf("yellow", "red", "timeout")
+            else -> setOf("green", "yellow", "red", "timeout", "cooldown")
+        }
+        val cleanTagId = tagId?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanQuery = q?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+
+        val filtered = combined.filter { item ->
+            if (item.type !in allowedTypes) return@filter false
+            if (cleanTagId != null && item.tagId != cleanTagId) return@filter false
+            if (weekday != null && item.weekday != weekday) return@filter false
+            if (period != null && item.period != period) return@filter false
+            if (cleanQuery != null) {
+                val haystack = listOfNotNull(
+                    item.pupilName,
+                    item.className,
+                    item.tagLabel,
+                    item.note,
+                    item.teacherShort,
+                ).joinToString(" ").lowercase()
+                if (cleanQuery !in haystack) return@filter false
+            }
+            true
+        }.sortedByDescending { it.timestamp }
+
+        val safeLimit = limit.coerceIn(1, 200)
+        val safeOffset = offset.coerceAtLeast(0)
+        val page = filtered.drop(safeOffset).take(safeLimit)
+        return StatisticsIncidentsResponse(
+            items = page,
+            total = filtered.size,
+            limit = safeLimit,
+            offset = safeOffset,
+            hasMore = safeOffset + page.size < filtered.size,
         )
     }
 

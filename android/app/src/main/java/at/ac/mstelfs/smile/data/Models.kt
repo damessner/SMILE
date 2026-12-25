@@ -461,11 +461,52 @@ data class StatClassOption(
 )
 
 @Serializable
+data class TagBreakdownItem(
+    val tagId: String,
+    val label: String,
+    val targetType: String,
+    val isActive: Boolean = true,
+    val count: Int,
+)
+
+@Serializable
 data class StatisticsResponse(
     val classes: List<StatClassOption>,
     val cardsSummary: CardsSummary? = null,
+    val tagBreakdown: List<TagBreakdownItem>? = null,
     val classBreakdown: List<ClassBreakdownItem>? = null,
     val pupilCardStats: List<PupilCardStat>? = null,
+)
+
+@Serializable
+data class StatisticsIncidentItem(
+    val id: String,
+    val source: String,
+    val type: String,
+    val pupilId: Int,
+    val pupilName: String,
+    val classId: Int,
+    val className: String,
+    val teacherShort: String? = null,
+    val tagId: String? = null,
+    val tagLabel: String? = null,
+    val stageTitle: String? = null,
+    val status: String? = null,
+    val note: String? = null,
+    val timestamp: String,
+    val weekday: Int? = null,
+    val period: Int? = null,
+) {
+    val compositeKey: String get() = "$source:$id"
+}
+
+@Serializable
+data class StatisticsIncidentsResponse(
+    val items: List<StatisticsIncidentItem>,
+    val total: Int,
+    val limit: Int,
+    val offset: Int,
+    val hasMore: Boolean,
 )
 
 // MARK: - Pupil Behavior Profile

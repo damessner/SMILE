@@ -1,4 +1,33 @@
 import SwiftUI
+import UIKit
+
+private struct StatisticsDrilldownFilter: Identifiable, Equatable {
+    let title: String
+    let contextChipLabel: String?
+    let classIdOverride: String?
+    let classNameOverride: String?
+    let cardType: String?
+    let tagId: String?
+    let tagLabel: String?
+    let weekday: Int?
+    let period: Int?
+
+    var id: String {
+        "\(title)|\(classIdOverride ?? "")|\(cardType ?? "")|\(tagId ?? "")|\(weekday.map(String.init) ?? "")|\(period.map(String.init) ?? "")"
+    }
+}
+
+private struct PupilProfileTarget: Identifiable, Equatable {
+    var id: Int { pupilId }
+    let pupilId: Int
+    let fallbackName: String?
+    let fallbackClassName: String?
+}
+
+private struct ShareFilePayload: Identifiable {
+    let id = UUID()
+    let url: URL
+}
 
 struct SchoolStatisticsView: View {
     @EnvironmentObject var api: APIClient
@@ -15,6 +44,9 @@ struct SchoolStatisticsView: View {
     @State private var selectedPreset: StatsDatePreset = .all
     @State private var customStartDate: Date = Calendar.current.date(byAdding: .day, value: -29, to: Date()) ?? Date()
     @State private var customEndDate: Date = Date()
+
+    @State private var activeDrilldown: StatisticsDrilldownFilter?
+    @State private var selectedPupilTarget: PupilProfileTarget?
 
     enum StatsDatePreset: String, CaseIterable {
         case all = "Gesamt"
@@ -85,6 +117,14 @@ struct SchoolStatisticsView: View {
         }
     }
 
+    private var activeDateLabel: String {
+        if selectedPreset == .custom {
+            let range = effectiveDateRange
+            return "\(range.start ?? "–") – \(range.end ?? "–")"
+        }
+        return selectedPreset.rawValue
+    }
+
     private var statsTaskKey: String {
         let range = effectiveDateRange
         return "\(selectedClassId)|\(range.start ?? "")|\(range.end ?? "")"
@@ -116,17 +156,22 @@ struct SchoolStatisticsView: View {
                     // 2. Colorful Distribution Bar with Details
                     distributionCard(totals: totals)
 
-                    // 3. Temporal Distribution (Wochentage & Stunden)
+                    // 3. Top Behavior Tags
+                    if let tags = stats?.tagBreakdown, !tags.isEmpty {
+                        tagBreakdownSection(tags: tags)
+                    }
+
+                    // 4. Temporal Distribution (Wochentage & Stunden)
                     if let summary = stats?.cardsSummary {
                         temporalDistributionSection(summary: summary)
                     }
 
-                    // 4. Class Overview with Color Strips
+                    // 5. Class Overview with Color Strips
                     if let classes = stats?.classBreakdown, !classes.isEmpty {
                         classBreakdownSection(classes: classes)
                     }
 
-                    // 5. Pupil Table with Individual Color Strips
+                    // 6. Pupil Table with Individual Color Strips
                     pupilStatsSection
                 }
             }
@@ -140,7 +185,28 @@ struct SchoolStatisticsView: View {
             await loadStatistics()
         }
         .task(id: statsTaskKey) {
+            activeDrilldown = nil
             await loadStatistics()
+        }
+        .sheet(item: $activeDrilldown) { filter in
+            let range = effectiveDateRange
+            StatisticsDrilldownSheet(
+                filter: filter,
+                selectedClassId: selectedClassId,
+                selectedClassLabel: selectedClassId == "all" ? nil : selectedClassLabel,
+                startDate: range.start,
+                endDate: range.end,
+                datePresetLabel: activeDateLabel
+            )
+            .environmentObject(api)
+            .presentationDetents([.large])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $selectedPupilTarget) { target in
+            PupilBehaviorProfileSheet(target: target)
+                .environmentObject(api)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
         }
     }
 
@@ -291,36 +357,57 @@ struct SchoolStatisticsView: View {
 
     private func kpiGrid(totals: CardsSummaryTotals) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 135), spacing: 10)], spacing: 10) {
-            kpiCard(title: "Gesamt", count: totals.total, color: .white, icon: "number.circle.fill")
-            kpiCard(title: "Grün", count: totals.green, color: .green, icon: "circle.fill")
-            kpiCard(title: "Gelb", count: totals.yellow, color: .yellow, icon: "circle.fill")
-            kpiCard(title: "Rot", count: totals.red, color: .red, icon: "circle.fill")
-            kpiCard(title: "Time-Out", count: totals.timeout, color: .orange, icon: "clock.fill")
-            kpiCard(title: "Cool-Down", count: totals.cooldown, color: .cyan, icon: "snowflake")
+            kpiCard(title: "Gesamt", cardType: nil, count: totals.total, color: .white, icon: "number.circle.fill")
+            kpiCard(title: "Grün", cardType: "green", count: totals.green, color: .green, icon: "circle.fill")
+            kpiCard(title: "Gelb", cardType: "yellow", count: totals.yellow, color: .yellow, icon: "circle.fill")
+            kpiCard(title: "Rot", cardType: "red", count: totals.red, color: .red, icon: "circle.fill")
+            kpiCard(title: "Time-Out", cardType: "timeout", count: totals.timeout, color: .orange, icon: "clock.fill")
+            kpiCard(title: "Cool-Down", cardType: "cooldown", count: totals.cooldown, color: .cyan, icon: "snowflake")
         }
     }
 
-    private func kpiCard(title: String, count: Int, color: Color, icon: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.caption)
+    private func kpiCard(title: String, cardType: String?, count: Int, color: Color, icon: String) -> some View {
+        Button {
+            Haptics.impact(.light)
+            activeDrilldown = StatisticsDrilldownFilter(
+                title: title,
+                contextChipLabel: title,
+                classIdOverride: nil,
+                classNameOverride: nil,
+                cardType: cardType,
+                tagId: nil,
+                tagLabel: nil,
+                weekday: nil,
+                period: nil
+            )
+        } label: {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.caption)
+                        .foregroundStyle(color)
+                    Text(title)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary.opacity(0.6))
+                }
+                Text("\(count)")
+                    .font(.title2.weight(.heavy))
                     .foregroundStyle(color)
-                Text(title)
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
             }
-            Text("\(count)")
-                .font(.title2.weight(.heavy))
-                .foregroundStyle(color)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 16))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16)
+                    .stroke(color.opacity(0.2), lineWidth: 1)
+            )
+            .contentShape(RoundedRectangle(cornerRadius: 16))
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(14)
-        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 16))
-        .overlay(
-            RoundedRectangle(cornerRadius: 16)
-                .stroke(color.opacity(0.2), lineWidth: 1)
-        )
+        .buttonStyle(.plain)
     }
 
     private func distributionCard(totals: CardsSummaryTotals) -> some View {
@@ -358,6 +445,56 @@ struct SchoolStatisticsView: View {
         .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
     }
 
+    private func tagBreakdownSection(tags: [TagBreakdownItem]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Häufigste Tags")
+                .font(.subheadline.weight(.bold))
+
+            StatisticsTagFlowLayout(spacing: 8) {
+                ForEach(tags.prefix(12)) { tag in
+                    Button {
+                        Haptics.impact(.light)
+                        activeDrilldown = StatisticsDrilldownFilter(
+                            title: tag.label,
+                            contextChipLabel: tag.label,
+                            classIdOverride: nil,
+                            classNameOverride: nil,
+                            cardType: nil,
+                            tagId: tag.tagId,
+                            tagLabel: tag.label,
+                            weekday: nil,
+                            period: nil
+                        )
+                    } label: {
+                        HStack(spacing: 6) {
+                            Circle()
+                                .fill(incidentTypeColor(tag.targetType))
+                                .frame(width: 7, height: 7)
+                            Text("\(tag.label) · \(tag.count)")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.white)
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 10, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color(red: 0.11, green: 0.12, blue: 0.17), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                        )
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.06, green: 0.08, blue: 0.13), in: RoundedRectangle(cornerRadius: 18))
+    }
+
     private func legendDot(label: String, count: Int, pct: Int, color: Color) -> some View {
         HStack(spacing: 4) {
             Circle().fill(color).frame(width: 7, height: 7)
@@ -381,31 +518,54 @@ struct SchoolStatisticsView: View {
 
     private func dayDistributionCard(days: [IncidentByDayOfWeek]) -> some View {
         let maxCount = max(1, days.map(\.count).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             Text("Vorfälle nach Wochentag")
                 .font(.subheadline.weight(.bold))
 
             ForEach(days) { item in
-                HStack(spacing: 10) {
-                    Text(item.dayName)
-                        .font(.caption.weight(.medium))
-                        .frame(width: 80, alignment: .leading)
+                Button {
+                    Haptics.impact(.light)
+                    let fullDay = StatisticsCSVBuilder.weekdayFullMap[item.day] ?? item.dayName
+                    activeDrilldown = StatisticsDrilldownFilter(
+                        title: fullDay,
+                        contextChipLabel: "\(fullDay) (\(item.dayName))",
+                        classIdOverride: nil,
+                        classNameOverride: nil,
+                        cardType: nil,
+                        tagId: nil,
+                        tagLabel: nil,
+                        weekday: item.day,
+                        period: nil
+                    )
+                } label: {
+                    HStack(spacing: 10) {
+                        Text(item.dayName)
+                            .font(.caption.weight(.medium))
+                            .frame(width: 64, alignment: .leading)
 
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.white.opacity(0.06))
-                            Capsule()
-                                .fill(Color.orange)
-                                .frame(width: geo.size.width * CGFloat(item.count) / CGFloat(maxCount))
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color.white.opacity(0.06))
+                                Capsule()
+                                    .fill(Color.orange)
+                                    .frame(width: geo.size.width * CGFloat(item.count) / CGFloat(maxCount))
+                            }
                         }
-                    }
-                    .frame(height: 10)
+                        .frame(height: 10)
 
-                    Text("\(item.count)")
-                        .font(.caption.weight(.bold))
-                        .frame(width: 28, alignment: .trailing)
+                        Text("\(item.count)")
+                            .font(.caption.weight(.bold))
+                            .frame(width: 26, alignment: .trailing)
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary.opacity(0.6))
+                    }
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(16)
@@ -415,36 +575,58 @@ struct SchoolStatisticsView: View {
 
     private func periodDistributionCard(periods: [IncidentByPeriod]) -> some View {
         let maxCount = max(1, periods.map(\.count).max() ?? 1)
-        return VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 8) {
             Text("Vorfälle nach Unterrichtsstunde")
                 .font(.subheadline.weight(.bold))
 
             ForEach(periods) { item in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text(item.label)
-                            .font(.caption.weight(.medium))
-                        Text(item.time)
-                            .font(.system(size: 9))
-                            .foregroundStyle(.secondary)
-                    }
-                    .frame(width: 85, alignment: .leading)
-
-                    GeometryReader { geo in
-                        ZStack(alignment: .leading) {
-                            Capsule()
-                                .fill(Color.white.opacity(0.06))
-                            Capsule()
-                                .fill(Color.red.opacity(0.85))
-                                .frame(width: geo.size.width * CGFloat(item.count) / CGFloat(maxCount))
+                Button {
+                    Haptics.impact(.light)
+                    activeDrilldown = StatisticsDrilldownFilter(
+                        title: item.label,
+                        contextChipLabel: "\(item.label) (\(item.time))",
+                        classIdOverride: nil,
+                        classNameOverride: nil,
+                        cardType: nil,
+                        tagId: nil,
+                        tagLabel: nil,
+                        weekday: nil,
+                        period: item.period
+                    )
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(item.label)
+                                .font(.caption.weight(.medium))
+                            Text(item.time)
+                                .font(.system(size: 9))
+                                .foregroundStyle(.secondary)
                         }
-                    }
-                    .frame(height: 10)
+                        .frame(width: 78, alignment: .leading)
 
-                    Text("\(item.count)")
-                        .font(.caption.weight(.bold))
-                        .frame(width: 28, alignment: .trailing)
+                        GeometryReader { geo in
+                            ZStack(alignment: .leading) {
+                                Capsule()
+                                    .fill(Color.white.opacity(0.06))
+                                Capsule()
+                                    .fill(Color.red.opacity(0.85))
+                                    .frame(width: geo.size.width * CGFloat(item.count) / CGFloat(maxCount))
+                            }
+                        }
+                        .frame(height: 10)
+
+                        Text("\(item.count)")
+                            .font(.caption.weight(.bold))
+                            .frame(width: 26, alignment: .trailing)
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary.opacity(0.6))
+                    }
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.plain)
             }
         }
         .padding(16)
@@ -458,34 +640,54 @@ struct SchoolStatisticsView: View {
                 .font(.subheadline.weight(.bold))
 
             ForEach(classes) { cls in
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("Klasse \(cls.className)")
-                            .font(.subheadline.weight(.bold))
-                        Text("(\(cls.pupilCount) Schüler*innen)")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        HStack(spacing: 8) {
-                            statBadge(count: cls.green, color: .green)
-                            statBadge(count: cls.yellow, color: .yellow)
-                            statBadge(count: cls.red, color: .red)
-                            statBadge(count: cls.timeout, color: .orange)
-                            statBadge(count: cls.cooldown, color: .cyan)
-                        }
-                    }
-
-                    ColorDistributionBar(
-                        green: cls.green,
-                        yellow: cls.yellow,
-                        red: cls.red,
-                        timeout: cls.timeout,
-                        cooldown: cls.cooldown,
-                        height: 8
+                Button {
+                    Haptics.impact(.light)
+                    activeDrilldown = StatisticsDrilldownFilter(
+                        title: "Klasse \(cls.className)",
+                        contextChipLabel: "Klasse \(cls.className)",
+                        classIdOverride: String(cls.classId),
+                        classNameOverride: "Klasse \(cls.className)",
+                        cardType: nil,
+                        tagId: nil,
+                        tagLabel: nil,
+                        weekday: nil,
+                        period: nil
                     )
+                } label: {
+                    VStack(spacing: 8) {
+                        HStack {
+                            Text("Klasse \(cls.className)")
+                                .font(.subheadline.weight(.bold))
+                            Text("(\(cls.pupilCount))")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            HStack(spacing: 6) {
+                                statBadge(count: cls.green, color: .green)
+                                statBadge(count: cls.yellow, color: .yellow)
+                                statBadge(count: cls.red, color: .red)
+                                statBadge(count: cls.timeout, color: .orange)
+                                statBadge(count: cls.cooldown, color: .cyan)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary.opacity(0.6))
+                            }
+                        }
+
+                        ColorDistributionBar(
+                            green: cls.green,
+                            yellow: cls.yellow,
+                            red: cls.red,
+                            timeout: cls.timeout,
+                            cooldown: cls.cooldown,
+                            height: 8
+                        )
+                    }
+                    .padding(12)
+                    .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+                    .contentShape(RoundedRectangle(cornerRadius: 12))
                 }
-                .padding(12)
-                .background(Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 12))
+                .buttonStyle(.plain)
             }
         }
         .padding(16)
@@ -516,41 +718,58 @@ struct SchoolStatisticsView: View {
                                 )
                                 .foregroundStyle(.white)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
 
             ForEach(filteredPupils.prefix(100)) { pupil in
-                HStack(spacing: 10) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(pupil.fullName)
-                            .font(.subheadline.weight(.semibold))
-                        Text("Klasse \(pupil.className)")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    ColorDistributionBar(
-                        green: pupil.green,
-                        yellow: pupil.yellow,
-                        red: pupil.red,
-                        timeout: pupil.timeout,
-                        cooldown: pupil.cooldown,
-                        height: 8
+                Button {
+                    Haptics.impact(.light)
+                    selectedPupilTarget = PupilProfileTarget(
+                        pupilId: pupil.id,
+                        fallbackName: pupil.fullName,
+                        fallbackClassName: pupil.className
                     )
-                    .frame(width: 90)
+                } label: {
+                    HStack(spacing: 8) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(pupil.fullName)
+                                .font(.subheadline.weight(.semibold))
+                                .lineLimit(1)
+                            Text("Klasse \(pupil.className)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
 
-                    HStack(spacing: 6) {
-                        statBadge(count: pupil.green, color: .green)
-                        statBadge(count: pupil.yellow, color: .yellow)
-                        statBadge(count: pupil.red, color: .red)
-                        statBadge(count: pupil.timeout, color: .orange)
-                        statBadge(count: pupil.cooldown, color: .cyan)
+                        Spacer()
+
+                        ColorDistributionBar(
+                            green: pupil.green,
+                            yellow: pupil.yellow,
+                            red: pupil.red,
+                            timeout: pupil.timeout,
+                            cooldown: pupil.cooldown,
+                            height: 8
+                        )
+                        .frame(width: 72)
+
+                        HStack(spacing: 4) {
+                            statBadge(count: pupil.green, color: .green)
+                            statBadge(count: pupil.yellow, color: .yellow)
+                            statBadge(count: pupil.red, color: .red)
+                            statBadge(count: pupil.timeout, color: .orange)
+                            statBadge(count: pupil.cooldown, color: .cyan)
+                        }
+
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary.opacity(0.6))
                     }
+                    .padding(.vertical, 6)
+                    .contentShape(Rectangle())
                 }
-                .padding(.vertical, 6)
+                .buttonStyle(.plain)
                 Divider()
             }
         }
@@ -561,7 +780,7 @@ struct SchoolStatisticsView: View {
     private func statBadge(count: Int, color: Color) -> some View {
         Text("\(count)")
             .font(.caption2.weight(.bold))
-            .frame(minWidth: 22)
+            .frame(minWidth: 20)
             .padding(.vertical, 2)
             .background(count > 0 ? color.opacity(0.2) : Color.white.opacity(0.03), in: RoundedRectangle(cornerRadius: 5))
             .foregroundStyle(count > 0 ? color : .secondary.opacity(0.4))
@@ -582,6 +801,769 @@ struct SchoolStatisticsView: View {
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+}
+
+// MARK: - Drill-down Bottom Sheet
+
+private struct StatisticsDrilldownSheet: View {
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+
+    let filter: StatisticsDrilldownFilter
+    let selectedClassId: String
+    let selectedClassLabel: String?
+    let startDate: String?
+    let endDate: String?
+    let datePresetLabel: String
+
+    @State private var items: [StatisticsIncidentItem] = []
+    @State private var total: Int = 0
+    @State private var hasMore: Bool = false
+    @State private var isLoading: Bool = false
+    @State private var isLoadingMore: Bool = false
+    @State private var errorMessage: String?
+    @State private var searchQuery: String = ""
+
+    @State private var isExporting: Bool = false
+    @State private var exportNotice: String?
+    @State private var exportError: String?
+    @State private var sharePayload: ShareFilePayload?
+
+    @State private var selectedPupilTarget: PupilProfileTarget?
+
+    @State private var loadGeneration: Int = 0
+    @State private var loadTask: Task<Void, Never>?
+    @State private var debounceTask: Task<Void, Never>?
+    @State private var exportGeneration: Int = 0
+    @State private var exportTask: Task<Void, Never>?
+
+    private let sheetSurface = Color(red: 0.11, green: 0.12, blue: 0.17)      // #1B1F2B
+    private let cardSurface = Color(red: 0.15, green: 0.16, blue: 0.21)       // #252A36
+    private let pillSurface = Color(red: 0.09, green: 0.11, blue: 0.15)       // #171B27
+    private let inputSurface = Color(red: 0.04, green: 0.05, blue: 0.10)      // #090E19
+    private let primaryAccent = Color(red: 0.71, green: 0.77, blue: 1.0)      // #B4C5FF
+
+    private var effectiveClassId: String {
+        filter.classIdOverride ?? selectedClassId
+    }
+
+    private var canExport: Bool {
+        !isExporting && !isLoading && total > 0
+    }
+
+    private var contextChips: [String] {
+        var chips: [String] = [datePresetLabel]
+        let classChip = filter.classNameOverride ?? selectedClassLabel
+        if let classChip, !classChip.isEmpty {
+            chips.append(classChip)
+        }
+        if let contextChip = filter.contextChipLabel, !contextChip.isEmpty, contextChip != classChip {
+            chips.append(contextChip)
+        }
+        return chips
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Sheet Header Row
+            HStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    Text("Vorfälle · \(filter.title)")
+                        .font(.headline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Text("\(total)")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.14), in: Capsule())
+                }
+                Spacer(minLength: 8)
+                Button {
+                    Haptics.impact(.light)
+                    startCSVExport()
+                } label: {
+                    HStack(spacing: 5) {
+                        if isExporting {
+                            ProgressView()
+                                .controlSize(.mini)
+                                .tint(primaryAccent)
+                        } else {
+                            Image(systemName: "square.and.arrow.up")
+                                .font(.caption.weight(.semibold))
+                        }
+                        Text("CSV teilen")
+                            .font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(primaryAccent.opacity(canExport ? 1.0 : 0.45))
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(Color.blue.opacity(canExport ? 0.22 : 0.10), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(primaryAccent.opacity(canExport ? 0.30 : 0.12), lineWidth: 1)
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(!canExport)
+
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 32, height: 32)
+                        .background(cardSurface, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Schließen")
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 8)
+
+            // Active Filter Chips
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(contextChips, id: \.self) { chip in
+                        Text(chip)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(pillSurface, in: Capsule())
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+                            )
+                    }
+                }
+                .padding(.horizontal, 16)
+            }
+            .padding(.bottom, 8)
+
+            if let exportNotice {
+                Text(exportNotice)
+                    .font(.caption)
+                    .foregroundStyle(.yellow)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+            }
+
+            if let exportError {
+                Text(exportError)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.red.opacity(0.15), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+            }
+
+            // Search Bar
+            HStack(spacing: 8) {
+                Image(systemName: "magnifyingglass")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                TextField("Schüler*in, Tag oder Notiz suchen…", text: $searchQuery)
+                    .font(.subheadline)
+                    .foregroundStyle(.white)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                if !searchQuery.isEmpty {
+                    Button {
+                        searchQuery = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Suche leeren")
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+            .background(inputSurface, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(
+                RoundedRectangle(cornerRadius: 12)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 1)
+            )
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            // List / States
+            if isLoading && items.isEmpty {
+                Spacer()
+                ProgressView("Vorfälle werden geladen…")
+                    .tint(primaryAccent)
+                Spacer()
+            } else if let errorMessage, items.isEmpty {
+                Spacer()
+                VStack(spacing: 12) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.title2)
+                        .foregroundStyle(.red)
+                    Text(errorMessage)
+                        .font(.subheadline)
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.secondary)
+                    Button("Erneut versuchen") {
+                        startLoad(offset: 0, append: false, query: searchQuery)
+                    }
+                    .buttonStyle(.bordered)
+                }
+                .padding(24)
+                Spacer()
+            } else if items.isEmpty {
+                Spacer()
+                Text(
+                    searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        ? "Keine passenden Vorfälle im gewählten Zeitraum."
+                        : "Keine Vorfälle für „\(searchQuery)“ gefunden."
+                )
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(24)
+                Spacer()
+            } else {
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        if let errorMessage {
+                            HStack {
+                                Text(errorMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.red)
+                                Spacer()
+                                Button("Erneut") {
+                                    startLoad(offset: 0, append: false, query: searchQuery)
+                                }
+                                .font(.caption.weight(.bold))
+                            }
+                            .padding(10)
+                            .background(Color.red.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                        }
+
+                        ForEach(items, id: \.compositeKey) { item in
+                            Button {
+                                Haptics.impact(.light)
+                                selectedPupilTarget = PupilProfileTarget(
+                                    pupilId: item.pupilId,
+                                    fallbackName: item.pupilName,
+                                    fallbackClassName: item.className
+                                )
+                            } label: {
+                                incidentCard(item)
+                            }
+                            .buttonStyle(.plain)
+                        }
+
+                        if hasMore {
+                            Button {
+                                guard !isLoadingMore && !isLoading else { return }
+                                startLoad(offset: items.count, append: true, query: searchQuery)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    if isLoadingMore {
+                                        ProgressView()
+                                            .controlSize(.small)
+                                            .tint(primaryAccent)
+                                    }
+                                    Text("Mehr laden (\(items.count) von \(total))")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundStyle(.white)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 12)
+                                .background(pillSurface, in: Capsule())
+                                .overlay(
+                                    Capsule()
+                                        .stroke(Color.white.opacity(0.18), lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            .disabled(isLoadingMore)
+                            .padding(.top, 4)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 20)
+                }
+            }
+        }
+        .background(sheetSurface.ignoresSafeArea())
+        .onAppear {
+            startLoad(offset: 0, append: false, query: searchQuery)
+        }
+        .onChange(of: searchQuery) { _, newValue in
+            cancelExport()
+            debounceTask?.cancel()
+            loadTask?.cancel()
+            loadGeneration += 1
+            let generation = loadGeneration
+            debounceTask = Task {
+                try? await Task.sleep(nanoseconds: 200_000_000)
+                guard !Task.isCancelled, generation == loadGeneration else { return }
+                await performLoad(offset: 0, append: false, query: newValue, generation: generation)
+            }
+        }
+        .onDisappear {
+            debounceTask?.cancel()
+            loadTask?.cancel()
+            cancelExport()
+        }
+        .sheet(item: $selectedPupilTarget) { target in
+            PupilBehaviorProfileSheet(target: target)
+                .environmentObject(api)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $sharePayload) { payload in
+            ActivityShareSheet(activityItems: [payload.url])
+                .presentationDetents([.medium, .large])
+        }
+    }
+
+    private func incidentCard(_ item: StatisticsIncidentItem) -> some View {
+        let color = incidentTypeColor(item.type)
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Text("\(item.pupilName) · Klasse \(item.className)")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    Spacer()
+                    Text(StatisticsCSVBuilder.incidentTypeLabel(item.type))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(color)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(color.opacity(0.22), in: Capsule())
+                }
+
+                HStack(spacing: 6) {
+                    if let tagLabel = item.tagLabel, !tagLabel.isEmpty {
+                        Text(tagLabel)
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(Color.white.opacity(0.10), in: Capsule())
+                    }
+                    Text(StatisticsCSVBuilder.formatRowTimestamp(item.timestamp, weekday: item.weekday, period: item.period))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    if let teacher = item.teacherShort, !teacher.isEmpty {
+                        Text("· \(teacher)")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .lineLimit(1)
+
+                if let note = item.note?.trimmingCharacters(in: .whitespacesAndNewlines), !note.isEmpty {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                }
+            }
+            Image(systemName: "chevron.right")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary.opacity(0.7))
+        }
+        .padding(14)
+        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(
+            RoundedRectangle(cornerRadius: 16)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func startLoad(offset: Int, append: Bool, query: String) {
+        debounceTask?.cancel()
+        loadTask?.cancel()
+        loadGeneration += 1
+        let generation = loadGeneration
+        loadTask = Task {
+            await performLoad(offset: offset, append: append, query: query, generation: generation)
+        }
+    }
+
+    @MainActor
+    private func performLoad(offset: Int, append: Bool, query: String, generation: Int) async {
+        if append {
+            isLoadingMore = true
+        } else {
+            isLoading = true
+        }
+        errorMessage = nil
+
+        do {
+            let trimmedQ = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let res = try await api.getStatisticsIncidents(
+                classId: effectiveClassId,
+                startDate: startDate,
+                endDate: endDate,
+                cardType: filter.cardType,
+                tagId: filter.tagId,
+                weekday: filter.weekday,
+                period: filter.period,
+                q: trimmedQ.isEmpty ? nil : trimmedQ,
+                limit: 50,
+                offset: offset
+            )
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            if append {
+                var seen = Set(items.map(\.compositeKey))
+                let fresh = res.items.filter { seen.insert($0.compositeKey).inserted }
+                items.append(contentsOf: fresh)
+            } else {
+                items = res.items
+            }
+            total = res.total
+            hasMore = res.hasMore
+            isLoading = false
+            isLoadingMore = false
+        } catch {
+            guard !Task.isCancelled, generation == loadGeneration else { return }
+            isLoading = false
+            isLoadingMore = false
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func cancelExport() {
+        exportTask?.cancel()
+        exportGeneration += 1
+        isExporting = false
+        exportNotice = nil
+        exportError = nil
+    }
+
+    private func startCSVExport() {
+        guard canExport else { return }
+        exportTask?.cancel()
+        exportGeneration += 1
+        let generation = exportGeneration
+        let activeQuery = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        isExporting = true
+        exportNotice = nil
+        exportError = nil
+
+        exportTask = Task {
+            await performCSVExport(query: activeQuery, generation: generation)
+        }
+    }
+
+    @MainActor
+    private func performCSVExport(query: String, generation: Int) async {
+        do {
+            var collected: [StatisticsIncidentItem] = []
+            var seen = Set<String>()
+            var offset = 0
+            var more = true
+            var totalReported = total
+
+            while more && collected.count < StatisticsCSVBuilder.maxRows {
+                let res = try await api.getStatisticsIncidents(
+                    classId: effectiveClassId,
+                    startDate: startDate,
+                    endDate: endDate,
+                    cardType: filter.cardType,
+                    tagId: filter.tagId,
+                    weekday: filter.weekday,
+                    period: filter.period,
+                    q: query.isEmpty ? nil : query,
+                    limit: StatisticsCSVBuilder.pageLimit,
+                    offset: offset
+                )
+                guard !Task.isCancelled, generation == exportGeneration else { return }
+                totalReported = res.total
+                if res.items.isEmpty { break }
+                for item in res.items where seen.insert(item.compositeKey).inserted {
+                    collected.append(item)
+                }
+                offset += res.items.count
+                more = res.hasMore
+            }
+
+            guard !Task.isCancelled, generation == exportGeneration else { return }
+
+            let truncated = totalReported > StatisticsCSVBuilder.maxRows
+                || collected.count > StatisticsCSVBuilder.maxRows
+                || (more && collected.count >= StatisticsCSVBuilder.maxRows)
+            let exportRows = Array(collected.prefix(StatisticsCSVBuilder.maxRows))
+
+            guard !exportRows.isEmpty else {
+                isExporting = false
+                exportNotice = "Keine Vorfälle für den Export vorhanden."
+                return
+            }
+
+            let csv = StatisticsCSVBuilder.buildCSV(items: exportRows)
+            let fileName = StatisticsCSVBuilder.buildFilename(
+                classId: effectiveClassId,
+                cardType: filter.cardType,
+                weekday: filter.weekday,
+                period: filter.period,
+                tagId: filter.tagId,
+                startDate: startDate,
+                endDate: endDate
+            )
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
+            try csv.write(to: url, atomically: true, encoding: .utf8)
+
+            guard !Task.isCancelled, generation == exportGeneration else { return }
+            if truncated {
+                exportNotice = StatisticsCSVBuilder.truncationNotice(totalReported: totalReported)
+            }
+            isExporting = false
+            sharePayload = ShareFilePayload(url: url)
+        } catch {
+            guard !Task.isCancelled, generation == exportGeneration else { return }
+            isExporting = false
+            exportError = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Pupil Behavior Profile Sheet
+
+private struct PupilBehaviorProfileSheet: View {
+    @EnvironmentObject var api: APIClient
+    @Environment(\.dismiss) private var dismiss
+
+    let target: PupilProfileTarget
+
+    @State private var profile: PupilBehaviorProfile?
+    @State private var isLoading = false
+    @State private var errorMessage: String?
+
+    private let sheetSurface = Color(red: 0.11, green: 0.12, blue: 0.17)
+    private let cardSurface = Color(red: 0.15, green: 0.16, blue: 0.21)
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if isLoading && profile == nil {
+                        ProgressView("Verhaltensprofil wird geladen…")
+                            .frame(maxWidth: .infinity)
+                            .padding(.top, 48)
+                    } else if let errorMessage, profile == nil {
+                        VStack(spacing: 12) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.title2)
+                                .foregroundStyle(.red)
+                            Text(errorMessage)
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.center)
+                            Button("Erneut versuchen") {
+                                Task { await loadProfile() }
+                            }
+                            .buttonStyle(.bordered)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                    } else if let profile {
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text("Stufe \(profile.calculation.currentStage): \(profile.calculation.stageInfo.title)")
+                                    .font(.headline.weight(.bold))
+                                Spacer()
+                                Text(profile.pupil.currentRank)
+                                    .font(.caption.weight(.bold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 4)
+                                    .background(Color.blue.opacity(0.24), in: Capsule())
+                                    .foregroundStyle(.white)
+                            }
+                            Text("Verhaltensnote: \(profile.calculation.behaviorGrade)")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                            if !profile.calculation.stageInfo.description.isEmpty {
+                                Text(profile.calculation.stageInfo.description)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Divider()
+                            HStack(spacing: 8) {
+                                profileStatChip(label: "Grün", count: profile.calculation.stats.greenCount, color: .green)
+                                profileStatChip(label: "Gelb", count: profile.calculation.stats.yellowCount, color: .yellow)
+                                profileStatChip(label: "Rot", count: profile.calculation.stats.redCount, color: .red)
+                                profileStatChip(label: "Time-Out", count: profile.calculation.stats.timeoutCount, color: .orange)
+                            }
+                        }
+                        .padding(14)
+                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16))
+
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("Pädagogische Maßnahmen")
+                                .font(.subheadline.weight(.bold))
+
+                            if let actions = profile.actions, !actions.isEmpty {
+                                ForEach(actions) { action in
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        HStack {
+                                            Text("Stufe \(action.stage_level): \(action.stage_title)")
+                                                .font(.subheadline.weight(.semibold))
+                                            Spacer()
+                                            Text(action.teacher_short ?? "")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if let notes = action.notes, !notes.isEmpty {
+                                            Text(notes)
+                                                .font(.caption)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                        if let dateStr = action.action_date ?? action.created_at {
+                                            Text(EscalationDateHelper.formatViennaDateTime(dateStr))
+                                                .font(.caption2)
+                                                .foregroundStyle(.tertiary)
+                                        }
+                                    }
+                                    .padding(.vertical, 4)
+                                    Divider()
+                                }
+                            } else {
+                                Text("Noch keine pädagogischen Maßnahmen dokumentiert.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(cardSurface, in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+                .padding(16)
+            }
+            .background(sheetSurface.ignoresSafeArea())
+            .navigationTitle(profile?.pupil.fullName ?? target.fallbackName ?? "Verhaltensprofil")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if let cls = profile?.pupil.className ?? target.fallbackClassName {
+                        Text("Klasse \(cls)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                        .fontWeight(.semibold)
+                }
+            }
+        }
+        .task(id: target.pupilId) {
+            await loadProfile()
+        }
+    }
+
+    private func profileStatChip(label: String, count: Int, color: Color) -> some View {
+        VStack(spacing: 2) {
+            Text("\(count)")
+                .font(.headline.weight(.bold))
+                .foregroundStyle(color)
+            Text(label)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+    }
+
+    @MainActor
+    private func loadProfile() async {
+        isLoading = true
+        errorMessage = nil
+        defer { isLoading = false }
+        do {
+            profile = try await api.getPupilBehaviorProfile(pupilId: target.pupilId)
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - UIKit Share Sheet & Flow Layout Helpers
+
+private struct ActivityShareSheet: UIViewControllerRepresentable {
+    let activityItems: [Any]
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: activityItems, applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
+}
+
+private struct StatisticsTagFlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var currentX: CGFloat = 0
+        var currentY: CGFloat = 0
+        var lineHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX + size.width > maxWidth, currentX > 0 {
+                currentX = 0
+                currentY += lineHeight + spacing
+                lineHeight = 0
+            }
+            lineHeight = max(lineHeight, size.height)
+            currentX += size.width + spacing
+        }
+        return CGSize(width: maxWidth.isFinite ? maxWidth : currentX, height: currentY + lineHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var currentX = bounds.minX
+        var currentY = bounds.minY
+        var lineHeight: CGFloat = 0
+
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if currentX + size.width > bounds.maxX, currentX > bounds.minX {
+                currentX = bounds.minX
+                currentY += lineHeight + spacing
+                lineHeight = 0
+            }
+            subview.place(at: CGPoint(x: currentX, y: currentY), proposal: ProposedViewSize(size))
+            lineHeight = max(lineHeight, size.height)
+            currentX += size.width + spacing
+        }
+    }
+}
+
+private func incidentTypeColor(_ type: String) -> Color {
+    switch type {
+    case "green": return .green
+    case "yellow": return .yellow
+    case "red": return .red
+    case "timeout": return .orange
+    case "cooldown": return .cyan
+    case "stage_action": return Color(red: 0.71, green: 0.77, blue: 1.0)
+    default: return .secondary
     }
 }
 
