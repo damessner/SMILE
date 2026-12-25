@@ -3,6 +3,7 @@ import importlib.util
 import io
 import os
 import re
+import stat
 import subprocess
 import sys
 import unittest
@@ -75,6 +76,17 @@ class TestProxmoxConfig(unittest.TestCase):
             check=False,
         )
         self.assertEqual(result.returncode, 0, msg=result.stderr)
+
+    @unittest.skipIf(os.name != 'posix', 'POSIX executable bits are not enforced on non-POSIX platforms')
+    def test_ssh_utils_module_is_not_executable(self):
+        module_path = os.path.join(SCRIPTS_DIR, 'ssh_utils.py')
+        mode = stat.S_IMODE(os.stat(module_path).st_mode)
+        exec_bits = stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH
+        self.assertEqual(
+            mode & exec_bits,
+            0,
+            f'scripts/ssh_utils.py must not be executable (found mode {oct(mode)})',
+        )
 
 
 class TestConnectProxmoxSsh(unittest.TestCase):
