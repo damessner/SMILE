@@ -427,19 +427,69 @@ function isAtLeast24SpacingValue(val) {
   return Boolean(pxMatch && Number(pxMatch[1]) >= 24);
 }
 
+function isSub24MinOverrideValue(val) {
+  return isSub24SpacingValue(val) || /^(?:auto|fit|min|none)$/.test(val);
+}
+
 function isTargetSizeElement(tag, attrs) {
-  if (tag === 'button') return true;
+  if (tag === 'button' || tag === 'InfoPopover') return true;
   const roleAttr = getAttr(attrs, 'role');
   return getStaticStringValue(roleAttr) === 'checkbox';
 }
 
-function findUndersizedTargetPatterns(attrs) {
+function findUndersizedTargetPatterns(tag, attrs) {
+  if (tag === 'InfoPopover') {
+    const tokens = collectAttrTokens(attrs, 'triggerClassName');
+    const sub24WidthTokens = [];
+    const sub24HeightTokens = [];
+    const sub24MinWidthTokens = [];
+    const sub24MinHeightTokens = [];
+
+    for (const token of tokens) {
+      const baseToken = token.includes(':') ? token.slice(token.lastIndexOf(':') + 1) : token;
+      const isResponsiveOrBase = !token.includes(':') || /^(?:sm|md|lg|xl|2xl):/.test(token);
+      if (!isResponsiveOrBase) continue;
+
+      const wMatch = /^(?:w|size)-(.+)$/.exec(baseToken);
+      if (wMatch && isSub24SpacingValue(wMatch[1])) {
+        sub24WidthTokens.push(token);
+      }
+      const hMatch = /^(?:h|size)-(.+)$/.exec(baseToken);
+      if (hMatch && isSub24SpacingValue(hMatch[1])) {
+        sub24HeightTokens.push(token);
+      }
+      const minWMatch = /^min-w-(.+)$/.exec(baseToken);
+      if (minWMatch && isSub24MinOverrideValue(minWMatch[1])) {
+        sub24MinWidthTokens.push(token);
+      }
+      const minHMatch = /^min-h-(.+)$/.exec(baseToken);
+      if (minHMatch && isSub24MinOverrideValue(minHMatch[1])) {
+        sub24MinHeightTokens.push(token);
+      }
+    }
+
+    const issues = [];
+    if (sub24WidthTokens.length > 0) {
+      issues.push(`sub-24px width override (${sub24WidthTokens.join(', ')}) in triggerClassName`);
+    }
+    if (sub24HeightTokens.length > 0) {
+      issues.push(`sub-24px height override (${sub24HeightTokens.join(', ')}) in triggerClassName`);
+    }
+    if (sub24MinWidthTokens.length > 0) {
+      issues.push(`sub-24px min-width override (${sub24MinWidthTokens.join(', ')}) in triggerClassName`);
+    }
+    if (sub24MinHeightTokens.length > 0) {
+      issues.push(`sub-24px min-height override (${sub24MinHeightTokens.join(', ')}) in triggerClassName`);
+    }
+    return issues;
+  }
+
   const tokens = collectClassNameTokens(attrs);
   const sub24WidthTokens = [];
   const sub24HeightTokens = [];
   let hasMinWidth24 = false;
   let hasMinHeight24 = false;
-  let hasText2xs = false;
+  const compactTextTokens = [];
   const tightPyTokens = [];
 
   for (const token of tokens) {
@@ -464,8 +514,8 @@ function findUndersizedTargetPatterns(attrs) {
       if (hMatch && isSub24SpacingValue(hMatch[1])) {
         sub24HeightTokens.push(token);
       }
-      if (baseToken === 'text-2xs') {
-        hasText2xs = true;
+      if (baseToken === 'text-2xs' || baseToken === 'text-xs') {
+        compactTextTokens.push(token);
       }
       if (baseToken === 'py-0' || baseToken === 'py-0.5') {
         tightPyTokens.push(token);
@@ -480,8 +530,8 @@ function findUndersizedTargetPatterns(attrs) {
   if (sub24HeightTokens.length > 0 && !hasMinHeight24) {
     issues.push(`sub-24px height (${sub24HeightTokens.join(', ')}) without min-h-6`);
   }
-  if (hasText2xs && tightPyTokens.length > 0 && !hasMinHeight24) {
-    issues.push(`text-2xs paired with ${tightPyTokens.join(', ')} without min-h-6`);
+  if (compactTextTokens.length > 0 && tightPyTokens.length > 0 && !hasMinHeight24) {
+    issues.push(`${compactTextTokens.join(', ')} paired with ${tightPyTokens.join(', ')} without min-h-6`);
   }
   return issues;
 }
@@ -904,7 +954,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       }
 
       if (isTargetSizeElement(tag, attrs)) {
-        const targetIssues = findUndersizedTargetPatterns(attrs);
+        const targetIssues = findUndersizedTargetPatterns(tag, attrs);
         if (targetIssues.length > 0) {
           fileViolations.push(
             `${at}  <${tag}> violates 24x24px target size minimum (${targetIssues.join('; ')}) — use Button, IconButton, or min-h-6/min-w-6 (WCAG 2.5.8)`,
@@ -1092,7 +1142,7 @@ export function lintSourceText(sourceText, rel = 'fixture.tsx') {
       }
 
       if (isTargetSizeElement(tag, attrs)) {
-        const targetIssues = findUndersizedTargetPatterns(attrs);
+        const targetIssues = findUndersizedTargetPatterns(tag, attrs);
         if (targetIssues.length > 0) {
           fileViolations.push(
             `${at}  <${tag}> violates 24x24px target size minimum (${targetIssues.join('; ')}) — use Button, IconButton, or min-h-6/min-w-6 (WCAG 2.5.8)`,
