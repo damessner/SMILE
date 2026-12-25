@@ -18,7 +18,7 @@ const baseProps = {
 };
 
 describe('SchulalltagActionSheets mandatory field semantics', () => {
-  it('exposes required and aria-required="true" on the green/yellow card note textarea', () => {
+  it('exposes required and aria-required="true" on the green/yellow card note textarea when no tag is selected', () => {
     render(
       <SchulalltagActionSheets
         {...baseProps}
@@ -29,7 +29,7 @@ describe('SchulalltagActionSheets mandatory field semantics', () => {
       />,
     );
 
-    const textarea = screen.getByLabelText(/Begründung \/ Freitext-Notiz \(zwingend erforderlich\)/i);
+    const textarea = screen.getByLabelText(/Begründung \/ Notiz \(optional bei Tag\)/i);
     expect(textarea).toBeRequired();
     expect(textarea).toHaveAttribute('aria-required', 'true');
   });

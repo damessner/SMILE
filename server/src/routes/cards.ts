@@ -617,12 +617,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
     const noteResult = normalizeCardNote(note, reply);
     if (!noteResult) return;
     const cleanNote = noteResult.note;
-    if (!cleanNote) {
-      return badRequest(
-        reply,
-        'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
-      );
-    }
 
     let selectedTag: { id: string; label: string } | null = null;
     if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
@@ -631,6 +625,19 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         return badRequest(reply, validation.error);
       }
       selectedTag = { id: validation.tag.id, label: validation.tag.label };
+    }
+
+    if (typedCard === 'red' && !cleanNote) {
+      return badRequest(
+        reply,
+        'Für eine Rote Karte ist eine kurze Freitext-Begründung / Vorfallsbeschreibung zwingend erforderlich.',
+      );
+    }
+    if (!cleanNote && !selectedTag) {
+      return badRequest(
+        reply,
+        'Für jede Karte ist entweder ein Verhaltens-Tag oder eine kurze Freitext-Begründung / Notiz erforderlich.',
+      );
     }
 
     const occurrence = resolveCardOccurrence(retroactive, retroactiveDate, retroactivePeriod, reply);
@@ -788,12 +795,6 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
       const noteResult = normalizeCardNote(note, reply);
       if (!noteResult) return;
       const cleanNote = noteResult.note;
-      if (!cleanNote) {
-        return badRequest(
-          reply,
-          'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
-        );
-      }
 
       let selectedTag: { id: string; label: string } | null = null;
       if (tagId !== undefined && tagId !== null && tagId.trim() !== '') {
@@ -802,6 +803,13 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
           return badRequest(reply, validation.error);
         }
         selectedTag = { id: validation.tag.id, label: validation.tag.label };
+      }
+
+      if (!cleanNote && !selectedTag) {
+        return badRequest(
+          reply,
+          'Für jede Karte ist entweder ein Verhaltens-Tag oder eine kurze Freitext-Begründung / Notiz erforderlich.',
+        );
       }
 
       const occurrence = resolveCardOccurrence(retroactive, retroactiveDate, retroactivePeriod, reply);
@@ -1145,10 +1153,16 @@ export const cardRoutes: FastifyPluginAsync = async (fastify) => {
         }
       }
 
-      if (existing.cardType !== 'cooldown' && !cleanNote) {
+      if (existing.cardType === 'red' && !cleanNote) {
         return badRequest(
           reply,
-          'Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.',
+          'Für eine Rote Karte ist eine kurze Freitext-Begründung / Vorfallsbeschreibung zwingend erforderlich.',
+        );
+      }
+      if (existing.cardType !== 'cooldown' && !cleanNote && !nextTagId) {
+        return badRequest(
+          reply,
+          'Für jede Karte ist entweder ein Verhaltens-Tag oder eine kurze Freitext-Begründung / Notiz erforderlich.',
         );
       }
 

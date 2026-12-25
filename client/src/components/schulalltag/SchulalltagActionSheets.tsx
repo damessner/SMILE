@@ -266,7 +266,23 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
               targetType={activeCardModal.cardType}
               tags={behaviorTags}
               selectedTagId={cardTagId}
-              onSelectTag={setCardTagId}
+              disabled={submittingCard}
+              instantSubmit={activeCardModal.targets.length === 1 && !cardNote.trim()}
+              onSelectTag={(nextTagId) => {
+                if (submittingCard) return;
+                if (nextTagId && activeCardModal.targets.length === 1 && !cardNote.trim()) {
+                  setCardTagId(nextTagId);
+                  onConfirmCard({
+                    note: '',
+                    tagId: nextTagId,
+                    retroactive: cardRetroactive,
+                    retroDate: cardRetroDate,
+                    retroPeriod: cardRetroPeriod,
+                  });
+                  return;
+                }
+                setCardTagId(nextTagId);
+              }}
               canManage={canManageTags}
               onManageTags={onManageTags}
             />
@@ -275,12 +291,16 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
           <FormField
             label={
               activeCardModal.targets.length > 1
-                ? 'Gemeinsame Begründung / Freitext-Notiz (zwingend erforderlich)'
-                : 'Begründung / Freitext-Notiz (zwingend erforderlich)'
+                ? cardTagId
+                  ? 'Gemeinsame Begründung / Notiz (optional mit Tag)'
+                  : 'Gemeinsame Begründung / Notiz (optional bei Tag)'
+                : cardTagId
+                  ? 'Begründung / Notiz (optional mit Tag)'
+                  : 'Begründung / Notiz (optional bei Tag)'
             }
             labelClassName="text-2xs font-bold text-on-surface-muted uppercase block mb-1"
             className="mb-4"
-            required
+            required={!cardTagId}
           >
             <textarea
               rows={3}
@@ -324,7 +344,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                   retroPeriod: cardRetroPeriod,
                 })
               }
-              disabled={submittingCard || !cardNote.trim()}
+              disabled={submittingCard || (!cardNote.trim() && !cardTagId)}
               className="rounded-xl px-4 py-2"
             >
               {submittingCard
@@ -449,6 +469,7 @@ export const SchulalltagActionSheets: React.FC<SchulalltagActionSheetsProps> = (
                 targetType="red"
                 tags={behaviorTags}
                 selectedTagId={redCardTagId}
+                disabled={submittingRedCard}
                 onSelectTag={setRedCardTagId}
                 canManage={canManageTags}
                 onManageTags={onManageTags}

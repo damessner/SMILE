@@ -1294,6 +1294,8 @@ private fun BehaviorTagGrid(
     selectedTagId: String?,
     accentColor: Color,
     onSelectTag: (String?) -> Unit,
+    disabled: Boolean = false,
+    instantSubmit: Boolean = false,
 ) {
     val view = LocalView.current
     val filtered = remember(targetType, tags) {
@@ -1304,12 +1306,29 @@ private fun BehaviorTagGrid(
     if (filtered.isEmpty()) return
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            "SCHULWEITE VERHALTENSTAGS",
-            color = Color.White.copy(alpha = 0.65f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "SCHULWEITE VERHALTENSTAGS",
+                color = Color.White.copy(alpha = 0.65f),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+            )
+            if (instantSubmit) {
+                Text(
+                    "Tippen vergibt sofort",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .background(accentColor.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                )
+            }
+        }
         filtered.chunked(2).forEach { rowTags ->
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1329,7 +1348,7 @@ private fun BehaviorTagGrid(
                                 color = if (isSelected) accentColor else Color.White.copy(alpha = 0.14f),
                                 shape = RoundedCornerShape(10.dp),
                             )
-                            .clickable {
+                            .clickable(enabled = !disabled) {
                                 Haptics.run { view.impact() }
                                 onSelectTag(if (isSelected) null else tag.id)
                             }
@@ -1339,7 +1358,7 @@ private fun BehaviorTagGrid(
                     ) {
                         Text(
                             tag.label,
-                            color = Color.White,
+                            color = Color.White.copy(alpha = if (disabled) 0.5f else 1f),
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 2,
@@ -1357,6 +1376,125 @@ private fun BehaviorTagGrid(
                 }
                 if (rowTags.size == 1) {
                     Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LessonSlotSummarySection(
+    isRetroactive: Boolean,
+    onRetroactiveChange: (Boolean) -> Unit,
+    retroactiveDate: LocalDate,
+    onDateChange: (LocalDate) -> Unit,
+    retroactivePeriod: Int,
+    onPeriodChange: (Int) -> Unit,
+    outsideActiveLesson: Boolean,
+    accentColor: Color,
+    isTimeout: Boolean = false,
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var expanded by remember { mutableStateOf(false) }
+    var periodMenuExpanded by remember { mutableStateOf(false) }
+
+    val today = LocalDate.now()
+    val dateLabel = when (retroactiveDate) {
+        today -> "Heute"
+        today.minusDays(1) -> "Gestern"
+        else -> retroactiveDate.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM."))
+    }
+    val standardSuffix = if (!isRetroactive || outsideActiveLesson) " (Standard)" else ""
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                "Stunde: $dateLabel, ${retroactivePeriod}. Stunde$standardSuffix",
+                color = Color.White.copy(alpha = 0.85f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (expanded) "Fertig" else "Ändern",
+                color = accentColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+
+        if (expanded) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                androidx.compose.material3.Switch(
+                    checked = isRetroactive,
+                    onCheckedChange = onRetroactiveChange,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (isTimeout) "Nachtrag für vergangene Stunde" else "Stunde / Nachtrag zuordnen",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                )
+            }
+            if (!isTimeout && outsideActiveLesson && isRetroactive) {
+                Text(
+                    "Außerhalb einer laufenden Unterrichtsstunde — vorgeschlagene Stunde wird automatisch verwendet.",
+                    color = Color(0xFFF59E0B),
+                    fontSize = 11.sp,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = {
+                    android.app.DatePickerDialog(
+                        context,
+                        { _, y, m, d ->
+                            if (!isRetroactive) onRetroactiveChange(true)
+                            onDateChange(LocalDate.of(y, m + 1, d))
+                        },
+                        retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth,
+                    ).apply {
+                        datePicker.maxDate = System.currentTimeMillis()
+                        datePicker.minDate = System.currentTimeMillis() - 6L * 24 * 60 * 60 * 1000
+                    }.show()
+                }) {
+                    Text(
+                        "Datum: ${retroactiveDate.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}",
+                        fontSize = 12.sp,
+                    )
+                }
+                Box {
+                    OutlinedButton(onClick = { periodMenuExpanded = true }) {
+                        Text("${retroactivePeriod}. Stunde", fontSize = 12.sp)
+                        Icon(Icons.Default.ExpandMore, contentDescription = null)
+                    }
+                    DropdownMenu(expanded = periodMenuExpanded, onDismissRequest = { periodMenuExpanded = false }) {
+                        (1..10).forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text("$p. Stunde") },
+                                onClick = {
+                                    if (!isRetroactive) onRetroactiveChange(true)
+                                    onPeriodChange(p)
+                                    periodMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1439,9 +1577,10 @@ private fun ActionConfirmContent(
     val scope = rememberCoroutineScope()
 
     val isTimeout = action.kind == PendingPupilAction.ActionKind.Timeout
-    val isCard = action.kind == PendingPupilAction.ActionKind.GreenCard ||
-        action.kind == PendingPupilAction.ActionKind.YellowCard ||
-        action.kind == PendingPupilAction.ActionKind.RedCard
+    val isRedCard = action.kind == PendingPupilAction.ActionKind.RedCard
+    val isStandardCard = action.kind == PendingPupilAction.ActionKind.GreenCard ||
+        action.kind == PendingPupilAction.ActionKind.YellowCard
+    val isCard = isStandardCard || isRedCard
     val lessonStatus = remember { currentLessonStatus() }
 
     var selectedTagId by remember { mutableStateOf<String?>(null) }
@@ -1449,22 +1588,25 @@ private fun ActionConfirmContent(
     var isRetroactive by remember { mutableStateOf(isCard && !lessonStatus.inActiveLesson) }
     var retroactiveDate by remember { mutableStateOf(lessonStatus.suggestedDate) }
     var retroactivePeriod by remember { mutableStateOf(lessonStatus.suggestedPeriod) }
-    var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
     val requiresTagOrNote = isTimeout || isCard
-    val hasReason = if (isCard) note.trim().isNotEmpty() else selectedTagId != null || note.trim().isNotEmpty()
+    val hasReason = if (isRedCard) note.trim().isNotEmpty() else selectedTagId != null || note.trim().isNotEmpty()
     val canSave = !isSubmitting && (!requiresTagOrNote || hasReason)
+    val instantTagSubmit = isStandardCard && note.trim().isEmpty()
 
     val noteLabel = when {
         isTimeout && selectedTagId == null -> "Arbeitsauftrag / Notiz (Pflichtfeld ohne Tag)"
         isTimeout -> "Arbeitsauftrag / Notiz (optional)"
-        isCard -> "Begründung / Freitext-Notiz (Pflichtfeld)"
+        isRedCard -> "Begründung / Freitext-Notiz (Pflichtfeld)"
+        isStandardCard && selectedTagId != null -> "Begründung / Notiz (optional mit Tag)"
+        isStandardCard -> "Begründung / Notiz (optional bei Tag)"
         else -> "Notiz / Begründung (optional)"
     }
 
-    fun submit() {
+    fun submit(tagIdOverride: String? = selectedTagId) {
+        if (isSubmitting) return
         isSubmitting = true
         errorMessage = null
         scope.launch {
@@ -1475,21 +1617,21 @@ private fun ActionConfirmContent(
                 val periodVal = if (isRetroactive) retroactivePeriod else null
                 when (action.kind) {
                     PendingPupilAction.ActionKind.GreenCard ->
-                        api.issueCard(action.pupil.id, classId, "green", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
+                        api.issueCard(action.pupil.id, classId, "green", note, tagId = tagIdOverride, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.YellowCard ->
-                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
+                        api.issueCard(action.pupil.id, classId, "yellow", note, tagId = tagIdOverride, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.RedCard ->
-                        api.issueCard(action.pupil.id, classId, "red", note, tagId = selectedTagId, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
+                        api.issueCard(action.pupil.id, classId, "red", note, tagId = tagIdOverride, retroactiveDate = dateKey, retroactivePeriod = periodVal, pupilName = action.pupil.fullName)
                     PendingPupilAction.ActionKind.Timeout -> {
                         api.sendToTimeout(
                             action.pupil.id, classId, note.trim(),
                             retroactiveDate = dateKey, retroactivePeriod = periodVal,
-                            tagId = selectedTagId,
+                            tagId = tagIdOverride,
                             pupilName = action.pupil.fullName,
                         )
                     }
                     PendingPupilAction.ActionKind.Cooldown ->
-                        api.sendToCooldown(action.pupil.id, classId, note, tagId = selectedTagId, pupilName = action.pupil.fullName)
+                        api.sendToCooldown(action.pupil.id, classId, note, tagId = tagIdOverride, pupilName = action.pupil.fullName)
                 }
                 Haptics.run { view.notify(true) }
                 onSuccess()
@@ -1532,7 +1674,15 @@ private fun ActionConfirmContent(
             tags = behaviorTags,
             selectedTagId = selectedTagId,
             accentColor = action.kind.accent,
-            onSelectTag = { selectedTagId = it },
+            disabled = isSubmitting,
+            instantSubmit = instantTagSubmit,
+            onSelectTag = { nextTagId ->
+                if (isSubmitting) return@BehaviorTagGrid
+                selectedTagId = nextTagId
+                if (nextTagId != null && instantTagSubmit) {
+                    submit(nextTagId)
+                }
+            },
         )
 
         OutlinedTextField(
@@ -1547,57 +1697,17 @@ private fun ActionConfirmContent(
         )
 
         if (isTimeout || isCard) {
-            Text("Stundenzuordnung / Zeitpunkt", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                androidx.compose.material3.Switch(
-                    checked = isRetroactive,
-                    onCheckedChange = { isRetroactive = it },
-                )
-                Text(
-                    if (isTimeout) "Nachtrag für vergangene Stunde" else "Stunde / Nachtrag zuordnen",
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 13.sp,
-                )
-            }
-            if (isCard && !lessonStatus.inActiveLesson && isRetroactive) {
-                Text(
-                    "Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:",
-                    color = Color(0xFFF59E0B),
-                    fontSize = 11.sp,
-                )
-            }
-            if (isRetroactive) {
-                OutlinedButton(onClick = {
-                    val cal = java.util.Calendar.getInstance().apply {
-                        set(retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth)
-                    }
-                    android.app.DatePickerDialog(
-                        context,
-                        { _, y, m, d -> retroactiveDate = LocalDate.of(y, m + 1, d) },
-                        retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth,
-                    ).apply {
-                        datePicker.maxDate = System.currentTimeMillis()
-                        datePicker.minDate = System.currentTimeMillis() - 6L * 24 * 60 * 60 * 1000
-                    }.show()
-                }) {
-                    Text("Datum: ${retroactiveDate.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}", fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(6.dp))
-                Box {
-                    OutlinedButton(onClick = { periodMenuExpanded = true }) {
-                        Text("${retroactivePeriod}. Stunde", fontSize = 13.sp)
-                        Icon(Icons.Default.ExpandMore, contentDescription = null)
-                    }
-                    DropdownMenu(expanded = periodMenuExpanded, onDismissRequest = { periodMenuExpanded = false }) {
-                        (1..10).forEach { p ->
-                            DropdownMenuItem(
-                                text = { Text("$p. Stunde") },
-                                onClick = { retroactivePeriod = p; periodMenuExpanded = false },
-                            )
-                        }
-                    }
-                }
-            }
+            LessonSlotSummarySection(
+                isRetroactive = isRetroactive,
+                onRetroactiveChange = { isRetroactive = it },
+                retroactiveDate = retroactiveDate,
+                onDateChange = { retroactiveDate = it },
+                retroactivePeriod = retroactivePeriod,
+                onPeriodChange = { retroactivePeriod = it },
+                outsideActiveLesson = !lessonStatus.inActiveLesson,
+                accentColor = action.kind.accent,
+                isTimeout = isTimeout,
+            )
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1640,7 +1750,6 @@ private fun BulkCardConfirmContent(
     var isRetroactive by remember { mutableStateOf(!lessonStatus.inActiveLesson) }
     var retroactiveDate by remember { mutableStateOf(lessonStatus.suggestedDate) }
     var retroactivePeriod by remember { mutableStateOf(lessonStatus.suggestedPeriod) }
-    var periodMenuExpanded by remember { mutableStateOf(false) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
@@ -1714,13 +1823,22 @@ private fun BulkCardConfirmContent(
             tags = behaviorTags,
             selectedTagId = selectedTagId,
             accentColor = cardKind.accent,
+            disabled = isSubmitting,
             onSelectTag = { selectedTagId = it },
         )
 
         OutlinedTextField(
             value = note,
             onValueChange = { note = it },
-            label = { Text("Begründung / Freitext-Notiz (Pflichtfeld)") },
+            label = {
+                Text(
+                    if (selectedTagId != null) {
+                        "Begründung / Notiz (optional mit Tag)"
+                    } else {
+                        "Begründung / Notiz (optional bei Tag)"
+                    },
+                )
+            },
             placeholder = { Text("Gemeinsame Notiz für alle ausgewählten Schüler*innen…") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
             modifier = Modifier.fillMaxWidth(),
@@ -1728,54 +1846,22 @@ private fun BulkCardConfirmContent(
             maxLines = 5,
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            androidx.compose.material3.Switch(
-                checked = isRetroactive,
-                onCheckedChange = { isRetroactive = it },
-            )
-            Text("Stunde / Nachtrag zuordnen", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
-        }
-        if (isRetroactive) {
-            if (!lessonStatus.inActiveLesson) {
-                Text(
-                    "Außerhalb einer laufenden Unterrichtsstunde — bitte passende Stunde wählen:",
-                    color = Color(0xFFF59E0B),
-                    fontSize = 11.sp,
-                )
-            }
-            OutlinedButton(onClick = {
-                android.app.DatePickerDialog(
-                    context,
-                    { _, y, m, d -> retroactiveDate = LocalDate.of(y, m + 1, d) },
-                    retroactiveDate.year, retroactiveDate.monthValue - 1, retroactiveDate.dayOfMonth,
-                ).apply {
-                    datePicker.maxDate = System.currentTimeMillis()
-                    datePicker.minDate = System.currentTimeMillis() - 6L * 24 * 60 * 60 * 1000
-                }.show()
-            }) {
-                Text("Datum: ${retroactiveDate.format(java.time.format.DateTimeFormatter.ofPattern("dd.MM.yyyy"))}", fontSize = 13.sp)
-            }
-            Box {
-                OutlinedButton(onClick = { periodMenuExpanded = true }) {
-                    Text("${retroactivePeriod}. Stunde", fontSize = 13.sp)
-                    Icon(Icons.Default.ExpandMore, contentDescription = null)
-                }
-                DropdownMenu(expanded = periodMenuExpanded, onDismissRequest = { periodMenuExpanded = false }) {
-                    (1..10).forEach { p ->
-                        DropdownMenuItem(
-                            text = { Text("$p. Stunde") },
-                            onClick = { retroactivePeriod = p; periodMenuExpanded = false },
-                        )
-                    }
-                }
-            }
-        }
+        LessonSlotSummarySection(
+            isRetroactive = isRetroactive,
+            onRetroactiveChange = { isRetroactive = it },
+            retroactiveDate = retroactiveDate,
+            onDateChange = { retroactiveDate = it },
+            retroactivePeriod = retroactivePeriod,
+            onPeriodChange = { retroactivePeriod = it },
+            outsideActiveLesson = !lessonStatus.inActiveLesson,
+            accentColor = cardKind.accent,
+        )
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f)) { Text("Abbrechen") }
             Button(
                 onClick = { submit() },
-                enabled = !isSubmitting && selectedPupils.isNotEmpty() && note.trim().isNotEmpty(),
+                enabled = !isSubmitting && selectedPupils.isNotEmpty() && (selectedTagId != null || note.trim().isNotEmpty()),
                 modifier = Modifier.weight(1f),
                 colors = ButtonDefaults.buttonColors(containerColor = cardKind.accent),
             ) {

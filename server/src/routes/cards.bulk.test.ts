@@ -608,6 +608,44 @@ describe('POST /api/cards/bulk', () => {
     );
   });
 
+  it('accepts bulk green/yellow cards with valid tagId and empty note, forwarding tag label to syncs', async () => {
+    const TAG_GREEN = 'dddddddd-dddd-4ddd-8ddd-dddddddddddd';
+    state.behaviorTags = [
+      {
+        id: TAG_GREEN,
+        targetType: 'green',
+        label: 'Tolle Teamarbeit',
+        isActive: true,
+        sortOrder: 1,
+      },
+    ];
+
+    const res = await postBulk({
+      items: [
+        { pupilId: 1, classId: 3 },
+        { pupilId: 2, classId: 3 },
+      ],
+      cardType: 'green',
+      tagId: TAG_GREEN,
+      note: '',
+    });
+
+    expect(res.statusCode).toBe(201);
+    const body = res.json();
+    expect(body.cards).toHaveLength(2);
+    expect(body.cards[0]).toMatchObject({
+      tagId: TAG_GREEN,
+      tagLabel: 'Tolle Teamarbeit',
+      note: null,
+    });
+    expect(queueNotificationsMock).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ note: 'Tolle Teamarbeit' })]),
+    );
+    expect(queueWebUntisEventsMock).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.objectContaining({ note: 'Tolle Teamarbeit' })]),
+    );
+  });
+
   it('rejects mismatched or archived tagId with 400 and writes zero rows', async () => {
     const TAG_GREEN = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
     state.behaviorTags = [

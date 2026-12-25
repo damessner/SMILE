@@ -679,6 +679,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       : {};
 
     const enqueueStandardCard = () => {
+      const matchedTagLabel = tagId
+        ? behaviorTags.find((t) => t.id === tagId)?.label
+        : undefined;
+      const detailText = note || matchedTagLabel || undefined;
       if (target.targets.length === 1) {
         const only = target.targets[0]!;
         offlineOutbox.enqueue({
@@ -686,7 +690,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           label: `${colour} Karte für ${only.pupilName}`,
           pupilName: only.pupilName,
           className: only.className,
-          detail: note,
+          detail: detailText,
           classId: only.classId,
           path: '/cards',
           payload: {
@@ -708,7 +712,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
           label: `${colour} Karte für ${target.targets.length} Schüler*innen`,
           className:
             affectedClassNames.length > 0 ? affectedClassNames.join(', ') : currentClass.name,
-          detail: note,
+          detail: detailText,
           classId: affectedClassIds[0] ?? currentClass.id,
           affectedClassIds,
           path: '/cards/bulk',
@@ -896,12 +900,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   }: CardConfirmPayload) => {
     if (!activeCardModal) return;
     const note = rawNote.trim();
-    if (!note) {
-      toast.error('Für jede Karte ist eine kurze Freitext-Begründung / Notiz erforderlich.');
+    const tagId = rawTagId || undefined;
+    if (!note && !tagId) {
+      toast.error('Bitte wählen Sie ein Verhaltens-Tag oder geben Sie eine kurze Notiz ein.');
       return;
     }
     const target = activeCardModal;
-    const tagId = rawTagId || undefined;
     const retroactiveSlot =
       retroactive && retroDate && retroPeriod
         ? { date: retroDate, period: retroPeriod }
@@ -1631,17 +1635,19 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
-  // Save quick note as a card record with green or standard note
+  // Save quick note as a green or yellow card record
   const submitInlineNote = async (
     pupilId: number,
     classId: number,
     noteText: string,
+    cardType: 'green' | 'yellow' = 'green',
   ): Promise<boolean> => {
     const pupilName = pupils.find((p) => p.id === pupilId)?.fullName;
+    const colourLabel = cardType === 'yellow' ? 'Gelbe Notiz' : 'Notiz';
     const enqueueInlineNote = () => {
       offlineOutbox.enqueue({
         kind: 'note',
-        label: pupilName ? `Notiz für ${pupilName}` : 'Notiz speichern',
+        label: pupilName ? `${colourLabel} für ${pupilName}` : `${colourLabel} speichern`,
         pupilName,
         className: currentClass?.name,
         detail: noteText,
@@ -1650,7 +1656,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         payload: {
           pupilId,
           classId,
-          cardType: 'green',
+          cardType,
           note: noteText,
         },
       });
@@ -1669,9 +1675,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       teacherId: currentUser.teacherId,
     });
     try {
-      const res = await issueCard(pupilId, classId, 'green', noteText);
+      const res = await issueCard(pupilId, classId, cardType, noteText);
       mutation.recordEntityId(res.card?.id);
-      await refreshAfterBehaviourAction(classId, { domain: 'card', cardType: 'green' });
+      await refreshAfterBehaviourAction(classId, { domain: 'card', cardType });
       const cardId = res?.card?.id;
       toast.success(
         'Notiz gespeichert.',
@@ -1690,7 +1696,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     await revokeCard(cardId);
                     await refreshAfterBehaviourAction(classId, {
                       domain: 'card',
-                      cardType: 'green',
+                      cardType,
                     });
                     toast.success('Notiz zurückgezogen.');
                   } catch (e: any) {
@@ -1716,7 +1722,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
             label: 'Erneut versuchen',
             icon: 'retry',
             onClick: () => {
-              void submitInlineNote(pupilId, classId, noteText);
+              void submitInlineNote(pupilId, classId, noteText, cardType);
             },
           },
         });
@@ -1730,10 +1736,14 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
   };
 
-  const handleSaveInlineNote = async (pupilId: number, rawNoteText: string): Promise<boolean> => {
+  const handleSaveInlineNote = async (
+    pupilId: number,
+    rawNoteText: string,
+    cardType: 'green' | 'yellow' = 'green',
+  ): Promise<boolean> => {
     const noteText = rawNoteText.trim();
     if (!noteText || !currentClass) return false;
-    return submitInlineNote(pupilId, currentClass.id, noteText);
+    return submitInlineNote(pupilId, currentClass.id, noteText, cardType);
   };
   // The tile shows the pupil-level vote rank. This subject is only the fallback
   // for pupils without submitted votes, and the evidence panel below still shows
