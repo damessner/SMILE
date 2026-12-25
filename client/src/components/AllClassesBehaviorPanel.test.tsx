@@ -517,4 +517,141 @@ describe('school-wide behaviour overview', () => {
     expect(screen.queryByText('Arbeitsblatt S. 12 erledigen')).toBeNull();
     expect(document.activeElement).toBe(incidentBtn);
   });
+
+  it('reveals absence reason via InfoPopover on click and keyboard without toggling multi-select, and renders a static badge when reason is empty', async () => {
+    const user = userEvent.setup();
+    const now = new Date();
+    const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
+    vi.mocked(api.getWebUntisAbsences).mockResolvedValueOnce({
+      absences: [
+        {
+          id: 101,
+          studentId: 11,
+          classId: 3,
+          startDate: today,
+          endDate: today,
+          startTime: '0000',
+          endTime: '2359',
+          excused: true,
+          reason: '  Arzttermin  ',
+        },
+        {
+          id: 102,
+          studentId: 22,
+          classId: 4,
+          startDate: today,
+          endDate: today,
+          startTime: '0000',
+          endTime: '2359',
+          excused: false,
+          reason: '   ',
+        },
+      ],
+    });
+
+    render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onBulkAction={vi.fn()}
+      />,
+    );
+
+    const badges = await waitFor(() => {
+      const found = screen.getAllByTestId('pupil-absent-badge');
+      expect(found).toHaveLength(2);
+      return found;
+    });
+
+    const [reasonBadge, emptyReasonBadge] = badges;
+    expect(reasonBadge.tagName).toBe('BUTTON');
+    expect(reasonBadge).not.toHaveAttribute('title');
+    expect(reasonBadge).toHaveAttribute('aria-expanded', 'false');
+
+    expect(emptyReasonBadge.tagName).toBe('SPAN');
+    expect(emptyReasonBadge).not.toHaveAttribute('title');
+
+    await user.click(screen.getByRole('button', { name: /Mehrfachauswahl/i }));
+
+    // Click opens absence details without selecting the row
+    await user.click(reasonBadge);
+    expect(reasonBadge).toHaveAttribute('aria-expanded', 'true');
+    const detailsText = 'WebUntis Abwesenheit · 00:00–23:59 · Entschuldigt · Arzttermin';
+    expect(screen.getByText(detailsText)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Anna Muster auswählen' })).not.toBeChecked();
+
+    // Escape dismisses and returns focus to trigger
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(detailsText)).toBeNull();
+    expect(reasonBadge).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(reasonBadge);
+
+    // Keyboard Enter opens and Escape closes without toggling row selection
+    await user.keyboard('{Enter}');
+    expect(screen.getByText(detailsText)).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: 'Anna Muster auswählen' })).not.toBeChecked();
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByText(detailsText)).toBeNull();
+    expect(document.activeElement).toBe(reasonBadge);
+  });
+
+  it('exposes each class group as a level-2 heading and named region in both interactive and read-only modes', () => {
+    const onSelectClass = vi.fn();
+    const { rerender } = render(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+        onSelectClass={onSelectClass}
+      />,
+    );
+
+    const interactiveHeading3a = screen.getByRole('heading', { level: 2, name: /^Klasse 3a/i });
+    const interactiveHeading4b = screen.getByRole('heading', { level: 2, name: /^Klasse 4b/i });
+    expect(interactiveHeading3a.id).toBeTruthy();
+    expect(interactiveHeading4b.id).toBeTruthy();
+    expect(interactiveHeading3a.id).not.toBe(interactiveHeading4b.id);
+    expect(screen.getByRole('region', { name: /^Klasse 3a/i })).toHaveAttribute(
+      'aria-labelledby',
+      interactiveHeading3a.id,
+    );
+    expect(screen.getByRole('region', { name: /^Klasse 4b/i })).toHaveAttribute(
+      'aria-labelledby',
+      interactiveHeading4b.id,
+    );
+    // Button sits inside <h2> (valid HTML5)
+    expect(interactiveHeading3a.querySelector('button')).toBe(
+      screen.getByRole('button', { name: /^Klasse 3a/i }),
+    );
+
+    // Read-only mode (no onSelectClass)
+    rerender(
+      <AllClassesBehaviorPanel
+        data={overview}
+        loading={false}
+        error={null}
+        onRefresh={vi.fn()}
+        onAction={vi.fn()}
+      />,
+    );
+
+    const readonlyHeading3a = screen.getByRole('heading', { level: 2, name: 'Klasse 3a' });
+    const readonlyHeading4b = screen.getByRole('heading', { level: 2, name: 'Klasse 4b' });
+    expect(screen.getByRole('region', { name: 'Klasse 3a' })).toHaveAttribute(
+      'aria-labelledby',
+      readonlyHeading3a.id,
+    );
+    expect(screen.getByRole('region', { name: 'Klasse 4b' })).toHaveAttribute(
+      'aria-labelledby',
+      readonlyHeading4b.id,
+    );
+    expect(readonlyHeading3a.querySelector('button')).toBeNull();
+  });
 });
