@@ -704,11 +704,9 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       />,
     );
 
-    await waitFor(() => {
-      expect(api.getStatistics).toHaveBeenCalledWith('all');
-    });
+    expect(await screen.findByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
+    expect(api.getStatistics).toHaveBeenCalledWith('all');
     expect(screen.queryByRole('group', { name: 'Klassenauswahl' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Zeitraumauswahl' })).toBeInTheDocument();
     expect(onAvailableClassesChange).toHaveBeenCalledWith(multiClassData.classes);
 
     // Parent updates scope to class 10 -> fetches class 10 stats
