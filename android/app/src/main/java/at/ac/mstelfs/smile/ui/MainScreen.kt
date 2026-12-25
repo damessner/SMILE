@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Email
@@ -38,10 +40,14 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -49,8 +55,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -79,6 +87,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -88,6 +97,7 @@ import at.ac.mstelfs.smile.data.CredentialsStore
 import at.ac.mstelfs.smile.data.LiveSyncAlert
 import at.ac.mstelfs.smile.data.LiveSyncAlertKind
 import at.ac.mstelfs.smile.data.LiveSyncClient
+import at.ac.mstelfs.smile.data.OutboxSnapshot
 import at.ac.mstelfs.smile.data.ReleaseNotesStore
 import at.ac.mstelfs.smile.data.ServerAddress
 import at.ac.mstelfs.smile.data.User
@@ -97,6 +107,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 internal enum class AppTab(val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Schulalltag("Schulalltag", Icons.Default.Groups),
@@ -227,6 +240,12 @@ fun MainScreen(api: ApiClient, user: User) {
                     pendingEscalationCount = 0
                 }
             } catch (_: Exception) { /* keep old badge on transient errors */ }
+        }
+    }
+
+    LaunchedEffect(outboxSnapshot.syncRevision) {
+        if (outboxSnapshot.syncRevision > 0) {
+            refreshActiveBadge()
         }
     }
 
@@ -485,6 +504,15 @@ fun MainScreen(api: ApiClient, user: User) {
                 )
             }
             val isReadOnly = user.viewAs == true
+            val showOutboxBanner = !isDemoMode && !isReadOnly &&
+                (!outboxSnapshot.isOnline || outboxSnapshot.pendingCount > 0 || outboxSnapshot.failedCount > 0)
+            if (showOutboxBanner) {
+                OfflineSyncBanner(
+                    state = outboxSnapshot,
+                    onOpenDetails = { showOutboxSheet = true },
+                    onFlushNow = { scope.launch { api.outbox.flush() } },
+                )
+            }
             when (selectedTab) {
                 AppTab.Schulalltag -> SchulalltagScreen(api, user, schulalltagViewModel, refreshTrigger = refreshTrigger)
                 AppTab.Lernwerkstatt -> LernwerkstattScreen(api, lernwerkstattViewModel, isReadOnly = isReadOnly, refreshTrigger = refreshTrigger)
@@ -559,6 +587,95 @@ fun MainScreen(api: ApiClient, user: User) {
                 onSendAll = { scope.launch { api.outbox.retryAll() } },
                 onClearFailed = { api.outbox.clearFailed() },
             )
+        }
+    }
+}
+
+@Composable
+private fun OfflineSyncBanner(
+    state: OutboxSnapshot,
+    onOpenDetails: () -> Unit,
+    onFlushNow: () -> Unit,
+) {
+    val amber = Color(0xFFF7BE1D)
+    val isErrorOnly = state.isOnline && state.pendingCount == 0 && state.failedCount > 0
+    val accent = if (isErrorOnly) Color(0xFFF87171) else amber
+
+    val pendingWord = if (state.pendingCount == 1) "ausstehende Aktion" else "ausstehende Aktionen"
+    val failedWord = if (state.failedCount == 1) "fehlgeschlagene Aktion" else "fehlgeschlagene Aktionen"
+    val label = when {
+        !state.isOnline && state.pendingCount > 0 -> "Offline · ${state.pendingCount} $pendingWord"
+        !state.isOnline && state.failedCount > 0 -> "Offline · ${state.failedCount} $failedWord"
+        !state.isOnline -> "Offline · Änderungen werden lokal gespeichert"
+        state.isFlushing -> "Wird gesendet… (${state.pendingCount})"
+        state.pendingCount > 0 -> "${state.pendingCount} $pendingWord"
+        else -> "${state.failedCount} $failedWord"
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SmileSurfaceCard)
+            .padding(horizontal = 14.dp, vertical = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(accent.copy(alpha = 0.15f), RoundedCornerShape(12.dp))
+                .border(1.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(12.dp))
+                .clickable(onClick = onOpenDetails)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                imageVector = when {
+                    !state.isOnline -> Icons.Default.CloudOff
+                    isErrorOnly -> Icons.Default.Warning
+                    else -> Icons.Default.Sync
+                },
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (state.pendingCount > 0) {
+                Button(
+                    onClick = onFlushNow,
+                    enabled = !state.isFlushing,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = amber,
+                        contentColor = Color(0xFF3F2E00),
+                    ),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                ) {
+                    if (state.isFlushing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(14.dp),
+                            strokeWidth = 2.dp,
+                            color = Color(0xFF3F2E00),
+                        )
+                    } else {
+                        Text("Jetzt senden", fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            } else {
+                TextButton(
+                    onClick = onOpenDetails,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                ) {
+                    Text("Details", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
     }
 }

@@ -203,6 +203,7 @@ final class OfflineOutboxStoreTests: XCTestCase {
         XCTAssertEqual(store.pendingCount, 0)
         XCTAssertEqual(store.failedCount, 1)
         XCTAssertEqual(store.totalCount, 1)
+        XCTAssertEqual(store.syncRevision, 1)
 
         // Verify failed entry persisted across reload
         let reloaded = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
@@ -262,5 +263,12 @@ final class OfflineOutboxStoreTests: XCTestCase {
             idempotencyKey: nil
         )
         XCTAssertNil(reqWithoutKey.value(forHTTPHeaderField: "Idempotency-Key"))
+    }
+
+    func testRejectsApiPrefixedAuthPath() {
+        let store = OfflineOutboxStore(fileURL: makeTempURL(), enableNetworkMonitoring: false)
+        XCTAssertFalse(store.enqueue(kind: .card, method: "POST", path: "/api/auth/login", bodyData: nil))
+        XCTAssertTrue(store.enqueue(kind: .cooldown, method: "POST", path: "/timeouts", bodyData: nil, label: "Cool-Down (Max)"))
+        XCTAssertEqual(store.pendingCount, 1)
     }
 }

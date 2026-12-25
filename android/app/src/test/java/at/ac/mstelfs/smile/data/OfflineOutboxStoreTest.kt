@@ -269,6 +269,7 @@ class OfflineOutboxStoreTest {
         assertEquals(1, store.getFailedCount())
         assertEquals(0, store.getPendingCount())
         assertEquals(1, store.getTotalCount())
+        assertEquals(1, store.snapshot.value.syncRevision)
 
         val persisted = OfflineOutboxStore(file).getEntries().single()
         assertEquals(failedEntry.id, persisted.id)
@@ -336,5 +337,29 @@ class OfflineOutboxStoreTest {
             idempotencyKey = null,
         )
         assertEquals(null, withoutKey.header("Idempotency-Key"))
+    }
+
+    @Test
+    fun isolatesOutboxStorageAcrossUserScopes() {
+        val baseFile = File(tempFolder.root, "outbox.json")
+        val store = OfflineOutboxStore(baseFile, onlineProvider = { true })
+        store.configureScope("teacherA", "https://school1.example")
+        store.enqueue(
+            kind = OutboxMutationKind.Timeout,
+            label = "Time-Out (Max)",
+            path = "/timeouts",
+            classId = 1,
+            payload = OutboxPayload.SendToTimeout(pupilId = 101, classId = 1, taskAssignment = "Seite 10"),
+        )
+        assertEquals(1, store.getPendingCount())
+
+        // Switching to another user loads a separate empty scope
+        store.configureScope("teacherB", "https://school1.example")
+        assertEquals(0, store.getPendingCount())
+
+        // Switching back restores teacherA's queued entry
+        store.configureScope("teacherA", "https://school1.example")
+        assertEquals(1, store.getPendingCount())
+        assertEquals(OutboxMutationKind.Timeout, store.getEntries()[0].kind)
     }
 }

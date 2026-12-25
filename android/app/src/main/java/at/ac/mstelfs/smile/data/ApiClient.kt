@@ -48,7 +48,7 @@ sealed class ApiException(message: String) : Exception(message) {
     class Unauthorized(message: String) : ApiException(message)
     data object PasswordChangeRequired : ApiException("Bitte ändern Sie zuerst Ihr Start-Passwort.")
     class ServerError(val status: Int, message: String, val code: String?) : ApiException(message)
-    class NetworkError(message: String) : ApiException(message)
+    class NetworkError(message: String, val isOfflineOrTransient: Boolean = true) : ApiException(message)
     class DecodingError(detail: String) : ApiException("Antwort des Servers konnte nicht verarbeitet werden ($detail).")
 }
 
@@ -394,10 +394,11 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         baseURL = normalized
         migratedInsecureServerURL.value = null
         if (changed) {
+            outbox.clear()
+            outbox.configureScope(null, null)
             currentUser.value = null
             isAuthenticated.value = false
             isDemoMode.value = false
-            outbox.clear()
             clearCookies()
         }
     }
@@ -470,9 +471,10 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         val code = errPayload?.code
 
         if (response.code == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD") {
+            outbox.clear()
+            outbox.configureScope(null, null)
             currentUser.value = null
             isAuthenticated.value = false
-            outbox.clear()
             throw ApiException.Unauthorized(message)
         }
 
@@ -486,20 +488,26 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
     private fun mapNetworkError(e: Exception): ApiException.NetworkError {
         return when (e) {
             is SSLException -> ApiException.NetworkError(
-                "TLS-Zertifikat des SMILE-Servers nicht vertrauenswürdig. Bitte Server-Adresse prüfen oder Admin kontaktieren."
+                "TLS-Zertifikat des SMILE-Servers nicht vertrauenswürdig. Bitte Server-Adresse prüfen oder Admin kontaktieren.",
+                isOfflineOrTransient = false,
             )
             is SocketTimeoutException, is UnknownHostException, is ConnectException ->
                 ApiException.NetworkError(
-                    "SMILE-Server nicht erreichbar. Bitte Schul-WLAN und Netzwerkverbindung prüfen."
+                    "SMILE-Server nicht erreichbar. Bitte Schul-WLAN und Netzwerkverbindung prüfen.",
+                    isOfflineOrTransient = true,
                 )
             else -> {
                 val msg = e.message ?: ""
                 if (msg.contains("CLEARTEXT", ignoreCase = true) || e.javaClass.simpleName.contains("CleartextNotPermitted")) {
                     ApiException.NetworkError(
-                        "Unverschlüsselte HTTP-Verbindung von Android blockiert. Bitte https:// verwenden."
+                        "Unverschlüsselte HTTP-Verbindung von Android blockiert. Bitte https:// verwenden.",
+                        isOfflineOrTransient = false,
                     )
                 } else {
-                    ApiException.NetworkError("Netzwerkfehler: ${e.localizedMessage ?: msg}")
+                    ApiException.NetworkError(
+                        "Netzwerkfehler: ${e.localizedMessage ?: msg}",
+                        isOfflineOrTransient = true,
+                    )
                 }
             }
         }
@@ -532,11 +540,65 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         perform(path, method, bodyJson, idempotencyKey)
     }
 
+    private fun canQueueClassroomWrite(path: String): Boolean {
+        val user = currentUser.value ?: return false
+        if (isDemoMode.value || user.viewAs == true) return false
+        return !OfflineOutboxStore.isDisallowedPath(path)
+    }
+
+    private suspend fun executeOrQueueWrite(
+        kind: OutboxMutationKind,
+        label: String,
+        path: String,
+        payload: OutboxPayload,
+        classId: Int? = null,
+        pupilName: String? = null,
+        className: String? = null,
+        detail: String? = null,
+        send: suspend () -> Unit,
+    ): WriteOutcome {
+        val canQueue = canQueueClassroomWrite(path)
+        if (canQueue && !outbox.snapshot.value.isOnline) {
+            outbox.enqueue(
+                kind = kind,
+                label = label,
+                path = path,
+                payload = payload,
+                classId = classId,
+                pupilName = pupilName,
+                className = className,
+                detail = detail,
+            )
+            return WriteOutcome.Queued
+        }
+        return try {
+            send()
+            WriteOutcome.Sent
+        } catch (e: ApiException.NetworkError) {
+            if (canQueue && e.isOfflineOrTransient) {
+                outbox.enqueue(
+                    kind = kind,
+                    label = label,
+                    path = path,
+                    payload = payload,
+                    classId = classId,
+                    pupilName = pupilName,
+                    className = className,
+                    detail = detail,
+                )
+                WriteOutcome.Queued
+            } else {
+                throw e
+            }
+        }
+    }
+
     // MARK: - Auth
 
     suspend fun login(username: String, password: String): User {
         if (DemoReviewService.matchesCredentials(username, password)) {
             demoService.reset()
+            outbox.configureScope(null, null)
             isDemoMode.value = true
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
@@ -553,6 +615,11 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         )
         currentUser.value = res.user
         isAuthenticated.value = true
+        if (res.user.viewAs == true) {
+            outbox.configureScope(null, null)
+        } else {
+            outbox.configureScope(res.user.username, baseURL)
+        }
         return res.user
     }
 
@@ -561,6 +628,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             return
         }
         if (isDemoMode.value) {
+            outbox.configureScope(null, null)
             currentUser.value = demoService.demoUser
             isAuthenticated.value = true
             return
@@ -576,11 +644,18 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             }
             currentUser.value = user
             isAuthenticated.value = true
+            if (user.viewAs == true) {
+                outbox.configureScope(null, null)
+            } else {
+                outbox.configureScope(user.username, baseURL)
+            }
         } catch (error: ApiException) {
             // Only an explicit 401 ends the session. A network or decoding failure
             // (server unreachable, captive portal, …) must NOT sign the teacher out:
             // the session cookie may still be perfectly valid.
             if (error is ApiException.Unauthorized) {
+                outbox.clear()
+                outbox.configureScope(null, null)
                 currentUser.value = null
                 isAuthenticated.value = false
             }
@@ -590,6 +665,8 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
     }
 
     suspend fun logout() {
+        outbox.clear()
+        outbox.configureScope(null, null)
         if (isDemoMode.value) {
             isDemoMode.value = false
             currentUser.value = null
@@ -600,7 +677,6 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             perform("/auth/logout", method = "POST")
         } catch (_: Exception) { /* best effort */ }
         clearCookies()
-        outbox.clear()
         currentUser.value = null
         isAuthenticated.value = false
     }
@@ -711,39 +787,41 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         retroactivePeriod: Int? = null,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
-            return
+            return WriteOutcome.Sent
         }
-        try {
-            sendIssueCardRequest(
-                pupilId, classId, cardType, note, tagId,
-                retroactiveDate, retroactivePeriod,
-            )
-        } catch (e: ApiException.NetworkError) {
-            val cardLabel = when (cardType) {
-                "red" -> "Rote Karte"
-                "yellow" -> "Gelbe Karte"
-                else -> "Grüne Karte"
-            }
-            outbox.enqueue(
-                kind = if (cardType == "red") OutboxMutationKind.RedCard else OutboxMutationKind.Card,
-                label = pupilName?.let { "$cardLabel für $it" } ?: "$cardLabel für Schüler #$pupilId",
-                path = "/cards",
+        val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanTagId = tagId?.trim()?.takeIf { it.isNotEmpty() }
+        val cardLabel = when (cardType) {
+            "red" -> "Rote Karte"
+            "yellow" -> "Gelbe Karte"
+            else -> "Grüne Karte"
+        }
+        val label = pupilName?.takeIf { it.isNotBlank() }?.let { "$cardLabel für $it" }
+            ?: "$cardLabel für Schüler #$pupilId"
+        return executeOrQueueWrite(
+            kind = if (cardType == "red") OutboxMutationKind.RedCard else OutboxMutationKind.Card,
+            label = label,
+            path = "/cards",
+            classId = classId,
+            pupilName = pupilName,
+            className = className,
+            detail = trimmedNote,
+            payload = OutboxPayload.IssueCard(
+                pupilId = pupilId,
                 classId = classId,
-                pupilName = pupilName,
-                className = className,
-                detail = note?.trim()?.takeIf { it.isNotEmpty() },
-                payload = OutboxPayload.IssueCard(
-                    pupilId = pupilId,
-                    classId = classId,
-                    cardType = cardType,
-                    note = note?.trim()?.takeIf { it.isNotEmpty() },
-                    tagId = tagId?.takeIf { it.isNotBlank() },
-                    retroactiveDate = retroactiveDate,
-                    retroactivePeriod = retroactivePeriod,
-                ),
+                cardType = cardType,
+                note = trimmedNote,
+                tagId = cleanTagId,
+                retroactiveDate = retroactiveDate,
+                retroactivePeriod = retroactivePeriod,
+            ),
+        ) {
+            sendIssueCardRequest(
+                pupilId, classId, cardType, trimmedNote, cleanTagId,
+                retroactiveDate, retroactivePeriod,
             )
         }
     }
@@ -792,12 +870,8 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         if (isDemoMode.value) {
             return demoService.issueBulkCards(items, cardType, note, tagId)
         }
-        try {
-            return sendIssueBulkCardsRequest(
-                items, cardType, note, tagId,
-                retroactiveDate, retroactivePeriod,
-            )
-        } catch (e: ApiException.NetworkError) {
+        val canQueue = canQueueClassroomWrite("/cards/bulk")
+        if (canQueue && !outbox.snapshot.value.isOnline) {
             outbox.enqueue(
                 kind = OutboxMutationKind.BulkCard,
                 label = "Sammelvergabe (${items.size} Schüler*innen)",
@@ -815,6 +889,31 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                 ),
             )
             return BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList())
+        }
+        try {
+            return sendIssueBulkCardsRequest(
+                items, cardType, note, tagId,
+                retroactiveDate, retroactivePeriod,
+            )
+        } catch (e: ApiException.NetworkError) {
+            if (canQueue && e.isOfflineOrTransient) {
+                outbox.enqueue(
+                    kind = OutboxMutationKind.Card,
+                    label = "Sammelvergabe (${items.size} Schüler*innen)",
+                    path = "/cards/bulk",
+                    classId = items.firstOrNull()?.classId,
+                    payload = OutboxPayload.IssueBulkCards(
+                        items = items,
+                        cardType = cardType,
+                        note = note?.trim()?.takeIf { it.isNotEmpty() },
+                        tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
+                        retroactiveDate = retroactiveDate,
+                        retroactivePeriod = retroactivePeriod,
+                    ),
+                )
+                return BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList())
+            }
+            throw e
         }
     }
 
@@ -889,28 +988,28 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         includeTagId: Boolean = false,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.updateCardNote(cardId, note, tagId, includeTagId)
-            return
+            return WriteOutcome.Sent
         }
-        try {
+        val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanTagId = tagId?.takeIf { it.isNotBlank() }
+        return executeOrQueueWrite(
+            kind = OutboxMutationKind.CardNoteEdit,
+            label = "Kartennotiz aktualisieren",
+            path = "/cards/$cardId/note",
+            pupilName = pupilName,
+            className = className,
+            detail = trimmedNote,
+            payload = OutboxPayload.UpdateCardNote(
+                cardId = cardId,
+                note = trimmedNote,
+                tagId = cleanTagId,
+                includeTagId = includeTagId,
+            ),
+        ) {
             sendUpdateCardNoteRequest(cardId, note, tagId, includeTagId)
-        } catch (e: ApiException.NetworkError) {
-            outbox.enqueue(
-                kind = OutboxMutationKind.CardNoteEdit,
-                label = "Kartennotiz aktualisieren",
-                path = "/cards/$cardId/note",
-                pupilName = pupilName,
-                className = className,
-                detail = note?.trim()?.takeIf { it.isNotEmpty() },
-                payload = OutboxPayload.UpdateCardNote(
-                    cardId = cardId,
-                    note = note?.trim()?.takeIf { it.isNotEmpty() },
-                    tagId = tagId?.takeIf { it.isNotBlank() },
-                    includeTagId = includeTagId,
-                ),
-            )
         }
     }
 
@@ -937,23 +1036,21 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         pupilName: String? = null,
         className: String? = null,
         detail: String? = null,
-    ) {
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.revokeCard(cardId)
-            return
+            return WriteOutcome.Sent
         }
-        try {
+        return executeOrQueueWrite(
+            kind = OutboxMutationKind.CardRevoke,
+            label = "Karte zurückziehen",
+            path = "/cards/$cardId/revoke",
+            pupilName = pupilName,
+            className = className,
+            detail = detail ?: "Karte widerrufen",
+            payload = OutboxPayload.RevokeCard(cardId = cardId),
+        ) {
             sendRevokeCardRequest(cardId)
-        } catch (e: ApiException.NetworkError) {
-            outbox.enqueue(
-                kind = OutboxMutationKind.CardRevoke,
-                label = "Karte zurückziehen",
-                path = "/cards/$cardId/revoke",
-                pupilName = pupilName,
-                className = className,
-                detail = detail ?: "Karte widerrufen",
-                payload = OutboxPayload.RevokeCard(cardId = cardId),
-            )
         }
     }
 
@@ -1031,34 +1128,35 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         retroactivePeriod: Int? = null,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.sendToTimeout(pupilId, classId, "timeout", taskAssignment, tagId)
-            return
+            return WriteOutcome.Sent
         }
-        try {
+        val trimmedTask = taskAssignment.trim()
+        val cleanTagId = tagId?.trim()?.takeIf { it.isNotEmpty() }
+        val label = pupilName?.takeIf { it.isNotBlank() }?.let { "Time-Out für $it" }
+            ?: "Time-Out für Schüler #$pupilId"
+        return executeOrQueueWrite(
+            kind = OutboxMutationKind.Timeout,
+            label = label,
+            path = "/timeouts",
+            classId = classId,
+            pupilName = pupilName,
+            className = className,
+            detail = trimmedTask.takeIf { it.isNotEmpty() }?.let { "Aufgabe: $it" },
+            payload = OutboxPayload.SendToTimeout(
+                pupilId = pupilId,
+                classId = classId,
+                taskAssignment = trimmedTask,
+                tagId = cleanTagId,
+                retroactiveDate = retroactiveDate,
+                retroactivePeriod = retroactivePeriod,
+            ),
+        ) {
             sendToTimeoutRequest(
                 pupilId, classId, taskAssignment, tagId,
                 retroactiveDate, retroactivePeriod,
-            )
-        } catch (e: ApiException.NetworkError) {
-            val trimmedTask = taskAssignment.trim()
-            outbox.enqueue(
-                kind = OutboxMutationKind.Timeout,
-                label = pupilName?.let { "Time-Out für $it" } ?: "Time-Out für Schüler #$pupilId",
-                path = "/timeouts",
-                classId = classId,
-                pupilName = pupilName,
-                className = className,
-                detail = trimmedTask.takeIf { it.isNotEmpty() }?.let { "Aufgabe: $it" },
-                payload = OutboxPayload.SendToTimeout(
-                    pupilId = pupilId,
-                    classId = classId,
-                    taskAssignment = trimmedTask,
-                    tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
-                    retroactiveDate = retroactiveDate,
-                    retroactivePeriod = retroactivePeriod,
-                ),
             )
         }
     }
@@ -1094,34 +1192,35 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         tagId: String? = null,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.sendToTimeout(
                 pupilId, classId, "cooldown",
                 note?.trim() ?: "",
                 tagId,
             )
-            return
+            return WriteOutcome.Sent
         }
-        try {
-            sendToCooldownRequest(pupilId, classId, note, tagId)
-        } catch (e: ApiException.NetworkError) {
-            val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
-            outbox.enqueue(
-                kind = OutboxMutationKind.Cooldown,
-                label = pupilName?.let { "Cool-Down für $it" } ?: "Cool-Down für Schüler #$pupilId",
-                path = "/timeouts",
+        val trimmedNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanTagId = tagId?.trim()?.takeIf { it.isNotEmpty() }
+        val label = pupilName?.takeIf { it.isNotBlank() }?.let { "Cool-Down für $it" }
+            ?: "Cool-Down für Schüler #$pupilId"
+        return executeOrQueueWrite(
+            kind = OutboxMutationKind.Cooldown,
+            label = label,
+            path = "/timeouts",
+            classId = classId,
+            pupilName = pupilName,
+            className = className,
+            detail = trimmedNote,
+            payload = OutboxPayload.SendToCooldown(
+                pupilId = pupilId,
                 classId = classId,
-                pupilName = pupilName,
-                className = className,
-                detail = trimmedNote,
-                payload = OutboxPayload.SendToCooldown(
-                    pupilId = pupilId,
-                    classId = classId,
-                    note = trimmedNote,
-                    tagId = tagId?.trim()?.takeIf { it.isNotEmpty() },
-                ),
-            )
+                note = trimmedNote,
+                tagId = cleanTagId,
+            ),
+        ) {
+            sendToCooldownRequest(pupilId, classId, trimmedNote, cleanTagId)
         }
     }
 
@@ -1147,24 +1246,22 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         resolutionNote: String?,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): WriteOutcome {
         if (isDemoMode.value) {
             demoService.resolveTimeout(id, resolutionNote?.trim())
-            return
+            return WriteOutcome.Sent
         }
-        try {
-            sendResolveTimeoutRequest(id, resolutionNote)
-        } catch (e: ApiException.NetworkError) {
-            val trimmedNote = resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
-            outbox.enqueue(
-                kind = OutboxMutationKind.TimeoutResolve,
-                label = "Time-Out beenden",
-                path = "/timeouts/$id/resolve",
-                pupilName = pupilName,
-                className = className,
-                detail = trimmedNote,
-                payload = OutboxPayload.ResolveTimeout(id = id, resolutionNote = trimmedNote),
-            )
+        val trimmedNote = resolutionNote?.trim()?.takeIf { it.isNotEmpty() }
+        return executeOrQueueWrite(
+            kind = OutboxMutationKind.TimeoutResolve,
+            label = "Time-Out beenden",
+            path = "/timeouts/$id/resolve",
+            pupilName = pupilName,
+            className = className,
+            detail = trimmedNote,
+            payload = OutboxPayload.ResolveTimeout(id = id, resolutionNote = trimmedNote),
+        ) {
+            sendResolveTimeoutRequest(id, trimmedNote)
         }
     }
 

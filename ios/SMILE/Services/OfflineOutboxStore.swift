@@ -1,4 +1,5 @@
 import Combine
+import CryptoKit
 import Foundation
 import Network
 
@@ -17,6 +18,11 @@ enum OutboxKind: String, Codable, Equatable, Sendable {
     case timeoutDelete = "timeout_delete"
     case timeoutCheckIn = "timeout_check_in"
     case timeoutNoShow = "timeout_no_show"
+}
+
+enum WriteOutcome: Equatable {
+    case sent
+    case queued
 }
 
 enum OutboxEntryStatus: String, Codable, Equatable, Sendable {
@@ -39,6 +45,10 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
     var className: String?
     var detail: String?
     var lastError: String?
+    var pupilId: Int? = nil
+    var cardId: String? = nil
+    var cardType: String? = nil
+    var note: String? = nil
 
     init(
         id: String,
@@ -53,7 +63,11 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
         pupilName: String? = nil,
         className: String? = nil,
         detail: String? = nil,
-        lastError: String? = nil
+        lastError: String? = nil,
+        pupilId: Int? = nil,
+        cardId: String? = nil,
+        cardType: String? = nil,
+        note: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -68,11 +82,16 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
         self.className = className
         self.detail = detail
         self.lastError = lastError
+        self.pupilId = pupilId
+        self.cardId = cardId
+        self.cardType = cardType
+        self.note = note
     }
 
     enum CodingKeys: String, CodingKey {
         case id, kind, method, path, bodyData, createdAt, attempts
         case status, label, pupilName, className, detail, lastError
+        case pupilId, cardId, cardType, note
     }
 
     init(from decoder: Decoder) throws {
@@ -93,6 +112,10 @@ struct OutboxEntry: Codable, Identifiable, Equatable {
         self.className = try container.decodeIfPresent(String.self, forKey: .className)
         self.detail = try container.decodeIfPresent(String.self, forKey: .detail)
         self.lastError = try container.decodeIfPresent(String.self, forKey: .lastError)
+        self.pupilId = try container.decodeIfPresent(Int.self, forKey: .pupilId)
+        self.cardId = try container.decodeIfPresent(String.self, forKey: .cardId)
+        self.cardType = try container.decodeIfPresent(String.self, forKey: .cardType)
+        self.note = try container.decodeIfPresent(String.self, forKey: .note)
     }
 
     static func defaultLabel(for kind: OutboxKind) -> String {
@@ -145,6 +168,7 @@ final class OfflineOutboxStore: ObservableObject {
     @Published private(set) var isOnline = true
     @Published private(set) var lastError: String?
     @Published private(set) var lastFlushedAt: Date?
+    @Published private(set) var syncRevision: Int = 0
 
     var pendingCount: Int {
         entries.filter { $0.status == .pending || $0.status == .sending }.count
@@ -170,8 +194,9 @@ final class OfflineOutboxStore: ObservableObject {
 
     var executor: ((OutboxEntry) async -> OutboxFlushResult)?
 
-    private let fileURL: URL
-    private let monitor: NWPathMonitor?
+    private var fileURL: URL
+    private let baseDirectory: URL?
+    nonisolated(unsafe) private let monitor: NWPathMonitor?
     private let monitorQueue = DispatchQueue(label: "at.ac.mstelfs.smile.outbox.network")
 
     private nonisolated static let disallowedPrefixes = [
@@ -200,7 +225,14 @@ final class OfflineOutboxStore: ObservableObject {
     }
 
     init(fileURL: URL? = nil, enableNetworkMonitoring: Bool = true) {
-        self.fileURL = fileURL ?? Self.defaultFileURL()
+        if let fileURL {
+            self.fileURL = fileURL
+            self.baseDirectory = nil
+        } else {
+            let dir = Self.defaultBaseDirectory()
+            self.baseDirectory = dir
+            self.fileURL = dir.appendingPathComponent("offline_outbox.json")
+        }
         self.entries = Self.loadEntries(from: self.fileURL)
 
         if enableNetworkMonitoring {
@@ -227,6 +259,22 @@ final class OfflineOutboxStore: ObservableObject {
         monitor?.cancel()
     }
 
+    func configureScope(username: String?, serverURL: String?) {
+        guard let baseDirectory else { return }
+        guard let username = username?.trimmingCharacters(in: .whitespacesAndNewlines), !username.isEmpty,
+              let serverURL = serverURL?.trimmingCharacters(in: .whitespacesAndNewlines), !serverURL.isEmpty else {
+            self.fileURL = baseDirectory.appendingPathComponent("offline_outbox.json")
+            self.entries = []
+            self.lastError = nil
+            return
+        }
+        let nextURL = baseDirectory.appendingPathComponent("outbox_\(Self.scopeHash(username: username, serverURL: serverURL)).json")
+        guard nextURL != self.fileURL else { return }
+        self.fileURL = nextURL
+        self.lastError = nil
+        self.entries = Self.loadEntries(from: nextURL)
+    }
+
     @discardableResult
     func enqueue(
         kind: OutboxKind,
@@ -236,7 +284,11 @@ final class OfflineOutboxStore: ObservableObject {
         label: String? = nil,
         pupilName: String? = nil,
         className: String? = nil,
-        detail: String? = nil
+        detail: String? = nil,
+        pupilId: Int? = nil,
+        cardId: String? = nil,
+        cardType: String? = nil,
+        note: String? = nil
     ) -> Bool {
         guard Self.isQueueablePath(path) else {
             return false
@@ -257,7 +309,11 @@ final class OfflineOutboxStore: ObservableObject {
             pupilName: (cleanPupil?.isEmpty == false) ? cleanPupil : nil,
             className: (cleanClass?.isEmpty == false) ? cleanClass : nil,
             detail: (cleanDetail?.isEmpty == false) ? cleanDetail : nil,
-            lastError: nil
+            lastError: nil,
+            pupilId: pupilId,
+            cardId: cardId,
+            cardType: cardType,
+            note: note
         )
         entries.append(entry)
         persist()
@@ -372,6 +428,7 @@ final class OfflineOutboxStore: ObservableObject {
 
         if flushedAny {
             lastFlushedAt = Date()
+            syncRevision += 1
         }
     }
 
@@ -392,11 +449,18 @@ final class OfflineOutboxStore: ObservableObject {
         return (try? decoder.decode([OutboxEntry].self, from: data)) ?? []
     }
 
-    private static func defaultFileURL() -> URL {
+    private static func defaultBaseDirectory() -> URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        return base
-            .appendingPathComponent("SMILE", isDirectory: true)
-            .appendingPathComponent("offline_outbox.json")
+        return base.appendingPathComponent("SMILE", isDirectory: true)
+    }
+
+    private static func scopeHash(username: String, serverURL: String) -> String {
+        let normalizedURL = serverURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            .trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            .lowercased()
+        let raw = "\(username.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())|\(normalizedURL)"
+        let digest = SHA256.hash(data: Data(raw.utf8))
+        return digest.map { String(format: "%02x", $0) }.joined().prefix(24).description
     }
 }

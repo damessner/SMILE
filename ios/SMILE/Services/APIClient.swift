@@ -36,6 +36,21 @@ enum APIError: LocalizedError {
             return "Antwort des Servers konnte nicht verarbeitet werden (\(detail))."
         }
     }
+
+    var isOfflineOrTransient: Bool {
+        guard case .networkError(let err) = self else { return false }
+        if let urlErr = err as? URLError {
+            switch urlErr.code {
+            case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot, .secureConnectionFailed, .clientCertificateRejected:
+                return false
+            case .cannotConnectToHost, .timedOut, .cannotFindHost, .networkConnectionLost, .notConnectedToInternet, .dnsLookupFailed, .dataNotAllowed, .internationalRoamingOff:
+                return true
+            default:
+                return true
+            }
+        }
+        return true
+    }
 }
 
 /// Validates TLS connections against the bundled SMILE Internal Caddy Root CA (`smile-internal-ca.cer`)
@@ -285,11 +300,12 @@ final class APIClient: ObservableObject {
         baseURL = normalized // didSet persists to UserDefaults
         migratedInsecureServerURL = nil
         if changed {
+            outbox.clear()
+            outbox.configureScope(username: nil, serverURL: nil)
             currentUser = nil
             isAuthenticated = false
             isDemoMode = false
             clearCookies()
-            outbox.clear()
         }
     }
 
@@ -407,9 +423,10 @@ final class APIClient: ObservableObject {
         let code = errPayload?.code
 
         if http.statusCode == 401 && path != "/auth/login" && code != "INVALID_CURRENT_PASSWORD" {
+            self.outbox.clear()
+            self.outbox.configureScope(username: nil, serverURL: nil)
             self.currentUser = nil
             self.isAuthenticated = false
-            self.outbox.clear()
             throw APIError.unauthorized(message)
         }
 
@@ -462,11 +479,74 @@ final class APIClient: ObservableObject {
         }
     }
 
+    private func canQueueClassroomWrite(path: String) -> Bool {
+        guard let user = currentUser else { return false }
+        if isDemoMode || user.viewAs == true { return false }
+        return OfflineOutboxStore.isQueueablePath(path)
+    }
+
+    private func performClassroomWrite(
+        kind: OutboxKind,
+        label: String,
+        path: String,
+        method: String,
+        bodyData: Data?,
+        pupilName: String? = nil,
+        className: String? = nil,
+        detail: String? = nil,
+        pupilId: Int? = nil,
+        cardId: String? = nil,
+        cardType: String? = nil,
+        note: String? = nil
+    ) async throws -> WriteOutcome {
+        let canQueue = canQueueClassroomWrite(path: path)
+        if canQueue && !outbox.isOnline {
+            outbox.enqueue(
+                kind: kind,
+                method: method,
+                path: path,
+                bodyData: bodyData,
+                label: label,
+                pupilName: pupilName,
+                className: className,
+                detail: detail,
+                pupilId: pupilId,
+                cardId: cardId,
+                cardType: cardType,
+                note: note
+            )
+            return .queued
+        }
+        do {
+            _ = try await perform(path, method: method, rawBody: bodyData)
+            return .sent
+        } catch let error as APIError {
+            if canQueue && error.isOfflineOrTransient {
+                outbox.enqueue(
+                    kind: kind,
+                    method: method,
+                    path: path,
+                    bodyData: bodyData,
+                    label: label,
+                    pupilName: pupilName,
+                    className: className,
+                    detail: detail,
+                    pupilId: pupilId,
+                    cardId: cardId,
+                    cardType: cardType,
+                    note: note
+                )
+                return .queued
+            }
+            throw error
+        }
+    }
     // MARK: - Auth
 
     func login(username: String, password: String) async throws -> User {
         if DemoReviewService.matchesCredentials(username: username, password: password) {
             demoService.reset()
+            self.outbox.configureScope(username: nil, serverURL: nil)
             self.isDemoMode = true
             self.currentUser = demoService.demoUser
             self.isAuthenticated = true
@@ -480,6 +560,11 @@ final class APIClient: ObservableObject {
         )
         self.currentUser = res.user
         self.isAuthenticated = true
+        if res.user.viewAs == true {
+            self.outbox.configureScope(username: nil, serverURL: nil)
+        } else {
+            self.outbox.configureScope(username: res.user.username, serverURL: self.baseURL)
+        }
         return res.user
     }
 
@@ -488,6 +573,7 @@ final class APIClient: ObservableObject {
             return
         }
         if isDemoMode {
+            self.outbox.configureScope(username: nil, serverURL: nil)
             self.currentUser = demoService.demoUser
             self.isAuthenticated = true
             return
@@ -496,11 +582,18 @@ final class APIClient: ObservableObject {
             let res: MeResponse = try await request("/auth/me")
             self.currentUser = res.user
             self.isAuthenticated = true
+            if res.user.viewAs == true {
+                self.outbox.configureScope(username: nil, serverURL: nil)
+            } else {
+                self.outbox.configureScope(username: res.user.username, serverURL: self.baseURL)
+            }
         } catch let error as APIError {
             // Only an explicit 401 ends the session. A network or decoding failure
             // (server unreachable, captive portal, …) must NOT sign the teacher out:
             // the session cookie may still be perfectly valid.
             if case .unauthorized = error {
+                self.outbox.clear()
+                self.outbox.configureScope(username: nil, serverURL: nil)
                 self.currentUser = nil
                 self.isAuthenticated = false
             }
@@ -510,17 +603,17 @@ final class APIClient: ObservableObject {
     }
 
     func logout() async {
+        self.outbox.clear()
+        self.outbox.configureScope(username: nil, serverURL: nil)
         if isDemoMode {
             self.isDemoMode = false
             self.currentUser = nil
             self.isAuthenticated = false
-            self.outbox.clear()
             return
         }
         struct EmptyResponse: Decodable {}
         _ = try? await request("/auth/logout", method: "POST") as EmptyResponse
         clearCookies()
-        self.outbox.clear()
         self.currentUser = nil
         self.isAuthenticated = false
     }
@@ -630,6 +723,7 @@ final class APIClient: ObservableObject {
         return try await request("/cards/class/\(classId)")
     }
 
+    @discardableResult
     func issueCard(
         pupilId: Int,
         classId: Int,
@@ -640,25 +734,26 @@ final class APIClient: ObservableObject {
         retroactivePeriod: Int? = nil,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> WriteOutcome {
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
         if isDemoMode {
             demoService.issueCard(
                 pupilId: pupilId,
                 classId: classId,
                 cardType: cardType,
-                note: note?.trimmingCharacters(in: .whitespacesAndNewlines),
+                note: nonEmptyNote,
                 tagId: tagId
             )
-            return
+            return .sent
         }
-        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [
             "pupilId": pupilId,
             "classId": classId,
             "cardType": cardType
         ]
-        if let trimmedNote = trimmedNote, !trimmedNote.isEmpty {
-            body["note"] = trimmedNote
+        if let nonEmptyNote {
+            body["note"] = nonEmptyNote
         }
         if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -668,29 +763,28 @@ final class APIClient: ObservableObject {
             body["retroactiveDate"] = rDate
             body["retroactivePeriod"] = rPeriod
         }
-        let bodyData = try JSONSerialization.data(withJSONObject: body)
-        do {
-            _ = try await perform("/cards", method: "POST", rawBody: bodyData)
-        } catch APIError.networkError {
-            let kind: OutboxKind = cardType == "red" ? .redCard : .card
-            let label: String
-            switch cardType {
-            case "green": label = "Grüne Karte"
-            case "yellow": label = "Gelbe Karte"
-            case "red": label = "Rote Karte"
-            default: label = "Karte"
-            }
-            outbox.enqueue(
-                kind: kind,
-                method: "POST",
-                path: "/cards",
-                bodyData: bodyData,
-                label: label,
-                pupilName: pupilName,
-                className: className,
-                detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
-            )
+        let kind: OutboxKind = cardType == "red" ? .redCard : .card
+        let cardTitle: String
+        switch cardType {
+        case "green": cardTitle = "Grüne Karte"
+        case "yellow": cardTitle = "Gelbe Karte"
+        case "red": cardTitle = "Rote Karte"
+        default: cardTitle = "Karte"
         }
+        let bodyData = try JSONSerialization.data(withJSONObject: body)
+        return try await performClassroomWrite(
+            kind: kind,
+            label: cardTitle,
+            path: "/cards",
+            method: "POST",
+            bodyData: bodyData,
+            pupilName: pupilName,
+            className: className,
+            detail: nonEmptyNote,
+            pupilId: pupilId,
+            cardType: cardType,
+            note: nonEmptyNote
+        )
     }
 
     func issueBulkCards(
@@ -718,12 +812,13 @@ final class APIClient: ObservableObject {
             )
         }
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
         var body: [String: Any] = [
             "items": items.map { ["pupilId": $0.pupilId, "classId": $0.classId] },
             "cardType": cardType
         ]
-        if let trimmedNote = trimmedNote, !trimmedNote.isEmpty {
-            body["note"] = trimmedNote
+        if let nonEmptyNote {
+            body["note"] = nonEmptyNote
         }
         if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -734,28 +829,48 @@ final class APIClient: ObservableObject {
             body["retroactivePeriod"] = rPeriod
         }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
-        do {
-            let data = try await perform("/cards/bulk", method: "POST", rawBody: bodyData)
-            return try JSONDecoder().decode(BulkCardsResponse.self, from: data)
-        } catch APIError.networkError {
-            let colorName = cardType == "green" ? "Grüne" : "Gelbe"
+        let colorName = cardType == "green" ? "Grüne" : "Gelbe"
+        let bulkLabel = "\(colorName) Sammel-Karte (\(items.count) SuS)"
+        let canQueue = canQueueClassroomWrite(path: "/cards/bulk")
+        if canQueue && !outbox.isOnline {
             outbox.enqueue(
                 kind: .bulkCard,
                 method: "POST",
                 path: "/cards/bulk",
                 bodyData: bodyData,
-                label: "\(colorName) Sammel-Karte (\(items.count) SuS)",
+                label: bulkLabel,
                 className: className,
-                detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
+                detail: nonEmptyNote,
+                cardType: cardType,
+                note: nonEmptyNote
             )
             return BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: [])
+        }
+        do {
+            let data = try await perform("/cards/bulk", method: "POST", rawBody: bodyData)
+            return try JSONDecoder().decode(BulkCardsResponse.self, from: data)
         } catch let error as APIError {
+            if canQueue && error.isOfflineOrTransient {
+                outbox.enqueue(
+                    kind: .bulkCard,
+                    method: "POST",
+                    path: "/cards/bulk",
+                    bodyData: bodyData,
+                    label: bulkLabel,
+                    className: className,
+                    detail: nonEmptyNote,
+                    cardType: cardType,
+                    note: nonEmptyNote
+                )
+                return BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: [])
+            }
             throw error
         } catch {
             throw APIError.decodingError(error.localizedDescription)
         }
     }
 
+    @discardableResult
     func updateCardNote(
         cardId: String,
         note: String?,
@@ -763,34 +878,33 @@ final class APIClient: ObservableObject {
         updateTag: Bool = false,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> WriteOutcome {
         if isDemoMode {
             demoService.updateCardNote(cardId: cardId, note: note, tagId: tagId, updateTag: updateTag)
-            return
+            return .sent
         }
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyNote = (trimmed?.isEmpty == false) ? trimmed : nil
         var body: [String: Any] = [
-            "note": (trimmed?.isEmpty == false) ? trimmed! : NSNull()
+            "note": nonEmptyNote != nil ? nonEmptyNote! : NSNull()
         ]
         if updateTag {
             body["tagId"] = (tagId?.isEmpty == false) ? tagId! : NSNull()
         }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         let path = "/cards/\(cardId)/note"
-        do {
-            _ = try await perform(path, method: "PUT", rawBody: bodyData)
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .cardNoteEdit,
-                method: "PUT",
-                path: path,
-                bodyData: bodyData,
-                label: "Notiz bearbeiten",
-                pupilName: pupilName,
-                className: className,
-                detail: (trimmed?.isEmpty == false) ? trimmed : nil
-            )
-        }
+        return try await performClassroomWrite(
+            kind: .cardNoteEdit,
+            label: "Notiz bearbeiten",
+            path: path,
+            method: "PUT",
+            bodyData: bodyData,
+            pupilName: pupilName,
+            className: className,
+            detail: nonEmptyNote,
+            cardId: cardId,
+            note: nonEmptyNote
+        )
     }
 
     func revokeBulkCards(
@@ -817,29 +931,28 @@ final class APIClient: ObservableObject {
         }
     }
 
+    @discardableResult
     func revokeCard(
         cardId: String,
+        pupilId: Int? = nil,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> WriteOutcome {
         if isDemoMode {
             demoService.revokeCard(cardId: cardId)
-            return
+            return .sent
         }
-        let path = "/cards/\(cardId)/revoke"
-        do {
-            _ = try await perform(path, method: "POST")
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .cardRevoke,
-                method: "POST",
-                path: path,
-                bodyData: nil,
-                label: "Karte zurückziehen",
-                pupilName: pupilName,
-                className: className
-            )
-        }
+        return try await performClassroomWrite(
+            kind: .cardRevoke,
+            label: "Karte zurückziehen",
+            path: "/cards/\(cardId)/revoke",
+            method: "POST",
+            bodyData: nil,
+            pupilName: pupilName,
+            className: className,
+            pupilId: pupilId,
+            cardId: cardId
+        )
     }
 
     // MARK: - Time-Out & Cool-Down (Lernwerkstatt)
@@ -906,6 +1019,7 @@ final class APIClient: ObservableObject {
         )
     }
 
+    @discardableResult
     func sendToTimeout(
         pupilId: Int,
         classId: Int,
@@ -915,7 +1029,7 @@ final class APIClient: ObservableObject {
         retroactivePeriod: Int? = nil,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> WriteOutcome {
         if isDemoMode {
             demoService.sendToTimeout(
                 pupilId: pupilId,
@@ -924,7 +1038,7 @@ final class APIClient: ObservableObject {
                 taskAssignment: taskAssignment,
                 tagId: tagId
             )
-            return
+            return .sent
         }
         var body: [String: Any] = [
             "pupilId": pupilId,
@@ -944,22 +1058,21 @@ final class APIClient: ObservableObject {
             body["retroactivePeriod"] = period
         }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
-        do {
-            _ = try await perform("/timeouts", method: "POST", rawBody: bodyData)
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .timeout,
-                method: "POST",
-                path: "/timeouts",
-                bodyData: bodyData,
-                label: "Time-Out",
-                pupilName: pupilName,
-                className: className,
-                detail: trimmedTask.isEmpty ? nil : trimmedTask
-            )
-        }
+        return try await performClassroomWrite(
+            kind: .timeout,
+            label: "Time-Out",
+            path: "/timeouts",
+            method: "POST",
+            bodyData: bodyData,
+            pupilName: pupilName,
+            className: className,
+            detail: trimmedTask.isEmpty ? nil : trimmedTask,
+            pupilId: pupilId,
+            note: trimmedTask.isEmpty ? nil : trimmedTask
+        )
     }
 
+    @discardableResult
     func sendToCooldown(
         pupilId: Int,
         classId: Int,
@@ -967,80 +1080,77 @@ final class APIClient: ObservableObject {
         tagId: String? = nil,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> WriteOutcome {
+        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
         if isDemoMode {
             demoService.sendToTimeout(
                 pupilId: pupilId,
                 classId: classId,
                 kind: "cooldown",
-                taskAssignment: note?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "",
+                taskAssignment: nonEmptyNote ?? "",
                 tagId: tagId
             )
-            return
+            return .sent
         }
-        let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [
             "pupilId": pupilId,
             "classId": classId,
             "kind": "cooldown"
         ]
-        if let trimmedNote = trimmedNote, !trimmedNote.isEmpty {
-            body["taskAssignment"] = trimmedNote
+        if let nonEmptyNote {
+            body["taskAssignment"] = nonEmptyNote
         }
         if let tagId = tagId, !tagId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             body["tagId"] = tagId.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
-        do {
-            _ = try await perform("/timeouts", method: "POST", rawBody: bodyData)
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .cooldown,
-                method: "POST",
-                path: "/timeouts",
-                bodyData: bodyData,
-                label: "Cool-Down",
-                pupilName: pupilName,
-                className: className,
-                detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
-            )
-        }
+        return try await performClassroomWrite(
+            kind: .cooldown,
+            label: "Cool-Down",
+            path: "/timeouts",
+            method: "POST",
+            bodyData: bodyData,
+            pupilName: pupilName,
+            className: className,
+            detail: nonEmptyNote,
+            pupilId: pupilId,
+            note: nonEmptyNote
+        )
     }
 
+    @discardableResult
     func resolveTimeout(
         id: String,
         resolutionNote: String?,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> WriteOutcome {
+        let trimmedNote = resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let nonEmptyNote = (trimmedNote?.isEmpty == false) ? trimmedNote : nil
         if isDemoMode {
             demoService.resolveTimeout(
                 id: id,
-                resolutionNote: resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
+                resolutionNote: nonEmptyNote
             )
-            return
+            return .sent
         }
-        let trimmedNote = resolutionNote?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [:]
-        if let trimmedNote = trimmedNote, !trimmedNote.isEmpty {
-            body["resolutionNote"] = trimmedNote
+        if let nonEmptyNote {
+            body["resolutionNote"] = nonEmptyNote
         }
         let bodyData = try JSONSerialization.data(withJSONObject: body)
-        let path = "/timeouts/\(id)/resolve"
-        do {
-            _ = try await perform(path, method: "POST", rawBody: bodyData)
-        } catch APIError.networkError {
-            outbox.enqueue(
-                kind: .timeoutResolve,
-                method: "POST",
-                path: path,
-                bodyData: bodyData,
-                label: "Time-Out beenden",
-                pupilName: pupilName,
-                className: className,
-                detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
-            )
-        }
+        return try await performClassroomWrite(
+            kind: .timeoutResolve,
+            label: "Time-Out beenden",
+            path: "/timeouts/\(id)/resolve",
+            method: "POST",
+            bodyData: bodyData,
+            pupilName: pupilName,
+            className: className,
+            detail: nonEmptyNote,
+            note: nonEmptyNote
+        )
     }
 
     func deleteTimeout(

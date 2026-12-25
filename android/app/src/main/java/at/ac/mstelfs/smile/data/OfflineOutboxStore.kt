@@ -19,6 +19,7 @@ import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.security.MessageDigest
 import java.util.UUID
 
 @Serializable
@@ -44,6 +45,11 @@ enum class OutboxMutationKind {
     @SerialName("timeout_check_in") TimeoutCheckIn,
     @SerialName("timeout_no_show") TimeoutNoShow,
     @SerialName("rating") Rating,
+}
+
+enum class WriteOutcome {
+    Sent,
+    Queued,
 }
 
 @Serializable
@@ -190,6 +196,7 @@ data class OutboxSnapshot(
     val isFlushing: Boolean = false,
     val isOnline: Boolean = true,
     val lastFlushedAt: Long = 0L,
+    val syncRevision: Int = 0,
 )
 
 data class OutboxFlushResult(
@@ -209,10 +216,14 @@ data class OutboxFlushResult(
  * - Drops queued `rating` mutations for classes locked by conference (`423` / `CLASS_CONFERENCE_LOCKED`).
  */
 class OfflineOutboxStore(
-    private val storageFile: File,
+    storageFile: File,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
     private val onlineProvider: () -> Boolean = { true },
+    private val baseDir: File? = storageFile.parentFile,
 ) {
+    @Volatile
+    private var storageFile: File = storageFile
+
     companion object {
         const val DEFAULT_FILE_NAME = "smile_offline_outbox.json"
 
@@ -243,12 +254,21 @@ class OfflineOutboxStore(
         fun create(context: Context): OfflineOutboxStore {
             val connectivityManager =
                 context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val outboxDir = File(context.filesDir, "outbox")
             val store = OfflineOutboxStore(
-                storageFile = File(context.filesDir, DEFAULT_FILE_NAME),
+                storageFile = File(outboxDir, DEFAULT_FILE_NAME),
                 onlineProvider = { checkNetworkConnected(connectivityManager) },
+                baseDir = outboxDir,
             )
             store.registerConnectivityCallback(connectivityManager)
             return store
+        }
+
+        private fun scopeHash(username: String, serverUrl: String): String {
+            val normalizedUrl = serverUrl.trim().trimEnd('/').lowercase()
+            val input = "${username.trim().lowercase()}|$normalizedUrl"
+            val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+            return digest.joinToString("") { "%02x".format(it) }.take(24)
         }
 
         private fun checkNetworkConnected(cm: ConnectivityManager?): Boolean {
@@ -270,6 +290,7 @@ class OfflineOutboxStore(
     private var isFlushing = false
     private var isOnline = onlineProvider()
     private var lastFlushedAt = 0L
+    private var syncRevision = 0
 
     @Volatile
     private var executor: (suspend (OutboxEntry) -> Unit)? = null
@@ -364,6 +385,26 @@ class OfflineOutboxStore(
         return entry
     }
 
+    fun configureScope(username: String?, serverUrl: String?) {
+        val dir = baseDir ?: return
+        if (username.isNullOrBlank() || serverUrl.isNullOrBlank()) {
+            synchronized(lock) {
+                storageFile = File(dir, DEFAULT_FILE_NAME)
+                entries.clear()
+                emitLocked()
+            }
+            return
+        }
+        val nextFile = File(dir, "outbox_${scopeHash(username, serverUrl)}.json")
+        synchronized(lock) {
+            if (storageFile.absolutePath == nextFile.absolutePath) return
+            storageFile = nextFile
+            entries.clear()
+            loadFromDisk()
+            emitLocked()
+        }
+    }
+
     fun remove(id: String): Boolean = synchronized(lock) {
         val removed = entries.removeAll { it.id == id }
         if (removed) {
@@ -386,10 +427,14 @@ class OfflineOutboxStore(
 
     fun clear() {
         synchronized(lock) {
-            if (entries.isEmpty() && !isFlushing) return
+            val hadData = entries.isNotEmpty() || isFlushing || storageFile.exists()
             entries.clear()
-            persistLocked()
-            emitLocked()
+            if (storageFile.exists()) {
+                storageFile.delete()
+            }
+            if (hadData) {
+                emitLocked()
+            }
         }
     }
 
@@ -575,6 +620,7 @@ class OfflineOutboxStore(
                     isFlushing = false
                     if (sentCount > 0) {
                         lastFlushedAt = System.currentTimeMillis()
+                        syncRevision += 1
                     }
                     emitLocked()
                 }
@@ -648,6 +694,7 @@ class OfflineOutboxStore(
             isFlushing = isFlushing,
             isOnline = isOnline,
             lastFlushedAt = lastFlushedAt,
+            syncRevision = syncRevision,
         )
     }
 }

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MainTabView: View {
     @EnvironmentObject var api: APIClient
+    @EnvironmentObject var outbox: OfflineOutboxStore
     @Environment(\.scenePhase) private var scenePhase
     let user: User
 
@@ -90,6 +91,9 @@ struct MainTabView: View {
                     .padding(.vertical, 8)
                     .background(Color.orange.opacity(0.30))
                 }
+                if shouldShowOutboxBanner {
+                    offlineSyncBanner
+                }
                 if let alert = liveSync.currentAlert {
                     LiveSyncAlertBannerView(alert: alert) {
                         liveSync.dismissAlert()
@@ -162,9 +166,105 @@ struct MainTabView: View {
                 liveSync.stop()
             }
         }
+        .onChange(of: outbox.syncRevision) { _, newRevision in
+            if newRevision > 0 {
+                Task { await refreshActiveBadge() }
+            }
+        }
         .onDisappear {
             liveSync.stop()
         }
+    }
+
+    private var shouldShowOutboxBanner: Bool {
+        !api.isDemoMode && user.viewAs != true && (!outbox.isOnline || outbox.pendingCount > 0 || outbox.failedCount > 0)
+    }
+
+    private var outboxBannerText: String {
+        let pending = outbox.pendingCount
+        let failed = outbox.failedCount
+        let pendingWord = pending == 1 ? "ausstehende Aktion" : "ausstehende Aktionen"
+        let failedWord = failed == 1 ? "fehlgeschlagene Aktion" : "fehlgeschlagene Aktionen"
+
+        if !outbox.isOnline {
+            if pending > 0 {
+                return "Offline · \(pending) \(pendingWord)"
+            }
+            if failed > 0 {
+                return "Offline · \(failed) \(failedWord)"
+            }
+            return "Offline · Änderungen werden lokal gespeichert"
+        }
+        if outbox.isFlushing {
+            return "Wird gesendet… (\(pending))"
+        }
+        if pending > 0 {
+            return "\(pending) \(pendingWord)"
+        }
+        return "\(failed) \(failedWord)"
+    }
+
+    private var offlineSyncBanner: some View {
+        let amber = Color(red: 0.97, green: 0.75, blue: 0.11)
+        let isErrorOnly = outbox.isOnline && outbox.pendingCount == 0 && outbox.failedCount > 0
+        let accent = isErrorOnly ? Color.red : amber
+
+        return HStack(spacing: 10) {
+            Button {
+                showOutboxSheet = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: !outbox.isOnline ? "icloud.slash" : (isErrorOnly ? "exclamationmark.triangle.fill" : "arrow.triangle.2.circlepath"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(accent)
+                    Text(outboxBannerText)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(accent)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            if outbox.pendingCount > 0 {
+                Button {
+                    Task { await api.flushOutbox() }
+                } label: {
+                    if outbox.isFlushing {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .tint(.black)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    } else {
+                        Text("Jetzt senden")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(Color(red: 0.25, green: 0.18, blue: 0.0))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                    }
+                }
+                .background(amber, in: Capsule())
+                .disabled(outbox.isFlushing)
+            } else {
+                Button("Details") {
+                    showOutboxSheet = true
+                }
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(accent)
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .background(accent.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(accent.opacity(0.40), lineWidth: 1)
+        )
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
+        .background(Color(red: 0.05, green: 0.07, blue: 0.12))
     }
 
     @ToolbarContentBuilder
