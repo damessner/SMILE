@@ -140,12 +140,24 @@ final class APIClient: ObservableObject {
             return true
         }
 
-        var addr4 = in_addr()
-        if h.withCString({ inet_pton(AF_INET, $0, &addr4) }) == 1 {
-            return withUnsafeBytes(of: &addr4) { bytes in
-                guard bytes.count == 4 else { return false }
-                let a = bytes[0]
-                let b = bytes[1]
+        let ipv4Parts = h.split(separator: ".", omittingEmptySubsequences: false)
+        if ipv4Parts.count == 4 {
+            var octets: [UInt8] = []
+            octets.reserveCapacity(4)
+            var isStrictIPv4 = true
+            for part in ipv4Parts {
+                guard !part.isEmpty,
+                      part.allSatisfy({ $0 >= "0" && $0 <= "9" }),
+                      part.count == 1 || !part.hasPrefix("0"),
+                      let value = UInt8(part) else {
+                    isStrictIPv4 = false
+                    break
+                }
+                octets.append(value)
+            }
+            if isStrictIPv4 {
+                let a = octets[0]
+                let b = octets[1]
                 return a == 10
                     || (a == 172 && b >= 16 && b <= 31)
                     || (a == 192 && b == 168)

@@ -99,7 +99,7 @@ jobs:
           iphone_udid, iphone_name, runtime = selected
           print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]")
 
-          proc = subprocess.Popen(
+          subprocess.run(
               [
                   "xcodebuild",
                   "test",
@@ -119,26 +119,8 @@ jobs:
                   "CODE_SIGN_IDENTITY=",
                   "CODE_SIGN_STYLE=Automatic",
               ],
-              stdout=subprocess.PIPE,
-              stderr=subprocess.STDOUT,
-              text=True,
+              check=True,
           )
-          lines = []
-          assert proc.stdout is not None
-          for line in proc.stdout:
-              print(line, end="", flush=True)
-              stripped = line.strip()
-              if stripped:
-                  lines.append(stripped)
-          rc = proc.wait()
-          if rc != 0:
-              interesting = [
-                  l for l in lines
-                  if any(k in l for k in ("error:", "failed", "XCTAssert", "Failing tests", "Testing failed", "CRASH", "Fatal error", "Assertion"))
-              ]
-              for l in (interesting[-15:] if interesting else lines[-15:]):
-                  print(f"::error::{l}", flush=True)
-              raise SystemExit(rc)
           PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
