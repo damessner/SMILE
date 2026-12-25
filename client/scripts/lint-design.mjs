@@ -28,6 +28,8 @@ const RAW_PALETTE_TEXT_RE =
   /\btext-(?:red|blue|purple|indigo|amber|emerald|sky|rose|orange)-[1-4]00(?:\/\d+)?\b/g;
 const RAW_PALETTE_BG_RE =
   /\b(?:bg-(?:amber|emerald|sky)-500|bg-rose-600)(?!\/)\b/g;
+const RAW_DARK_PALETTE_BG_RE =
+  /\b(?:[a-z0-9-]+:)*bg-(?:emerald|amber|orange|rose|red|sky|blue|purple|indigo)-(?:800|900|950)(?:\/\d+)?\b/g;
 const ALPHA_TEXT_ON_SURFACE_RE =
   /(?<!placeholder:)\b(?:(?!placeholder:)[a-z0-9-]+:)*text-on-surface(?:-[a-z0-9-]+)?\/(\d+)\b/g;
 const ALPHA_PLACEHOLDER_TEXT_RE =
@@ -245,6 +247,11 @@ for (const file of walk(SRC)) {
       for (const m of line.matchAll(RAW_PALETTE_BG_RE)) {
         violations.push(
           `${at}  raw solid palette fill "${m[0]}" — use <Button variant="primary|success|info|danger"> or semantic surface/accent tokens`,
+        );
+      }
+      for (const m of line.matchAll(RAW_DARK_PALETTE_BG_RE)) {
+        violations.push(
+          `${at}  raw dark palette background "${m[0]}" — use semantic bg-tint-*, bg-pyramid-*, bg-critical/15, Chip, or StatusBanner (WCAG 1.4.3 / 1.4.11)`,
         );
       }
       for (const m of line.matchAll(ALPHA_TEXT_ON_SURFACE_RE)) {
@@ -826,6 +833,96 @@ function auditCssTokenContrast() {
             `index.css [${themeName}]  banner ${toneToken} on 10% tint/${surface.slice(8)}: ${rgbToHex(fgRgb)} on ${rgbToHex(bgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 4.50:1)`,
           );
         }
+      }
+    }
+
+    // Verify semantic tinted container surfaces (--color-tint-*) across all text levels
+    const TINT_SPECS = [
+      { bg: '--color-tint-positive', fg: '--color-positive', label: 'tint-positive' },
+      { bg: '--color-tint-caution', fg: '--color-caution', label: 'tint-caution' },
+      { bg: '--color-tint-warning', fg: '--color-warning', label: 'tint-warning' },
+      { bg: '--color-tint-critical', fg: '--color-critical', label: 'tint-critical' },
+      { bg: '--color-tint-info', fg: '--color-info', label: 'tint-info' },
+    ];
+    for (const { bg, fg, label } of TINT_SPECS) {
+      const bgRgb = resolveColor(`var(${bg})`, tokens);
+      const fgTokens = [
+        '--color-on-surface',
+        '--color-on-surface-variant',
+        '--color-on-surface-muted',
+        fg,
+      ];
+      for (const fgToken of fgTokens) {
+        checkedCount++;
+        const fgRgb = resolveColor(`var(${fgToken})`, tokens);
+        if (!fgRgb || !bgRgb) {
+          violations.push(`index.css [${themeName}]  ${label} with ${fgToken}: unable to resolve`);
+          continue;
+        }
+        const ratio = contrastRatio(fgRgb, bgRgb);
+        if (ratio < 4.5) {
+          violations.push(
+            `index.css [${themeName}]  ${label} with ${fgToken}: ${rgbToHex(fgRgb)} on ${rgbToHex(bgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 4.50:1)`,
+          );
+        }
+      }
+    }
+
+    // Verify BehaviorPyramid graduated step tokens (default and :hover)
+    const PYRAMID_SPECS = [
+      ...Array.from({ length: 10 }, (_, i) => ({
+        step: `pos-${i + 1}`,
+        fgTokens: ['--color-positive'],
+      })),
+      ...Array.from({ length: 10 }, (_, i) => {
+        const level = i + 1;
+        const fgTokens =
+          level <= 2
+            ? ['--color-caution', '--color-critical']
+            : level <= 4
+              ? ['--color-warning', '--color-critical']
+              : ['--color-critical'];
+        return { step: `neg-${level}`, fgTokens };
+      }),
+    ];
+    for (const { step, fgTokens } of PYRAMID_SPECS) {
+      for (const suffix of ['', '-hover']) {
+        const bgToken = `--color-pyramid-${step}${suffix}`;
+        const bgRgb = resolveColor(`var(${bgToken})`, tokens);
+        for (const fgToken of fgTokens) {
+          checkedCount++;
+          const fgRgb = resolveColor(`var(${fgToken})`, tokens);
+          if (!fgRgb || !bgRgb) {
+            violations.push(`index.css [${themeName}]  ${bgToken} with ${fgToken}: unable to resolve`);
+            continue;
+          }
+          const ratio = contrastRatio(fgRgb, bgRgb);
+          if (ratio < 4.5) {
+            violations.push(
+              `index.css [${themeName}]  ${bgToken} with ${fgToken}: ${rgbToHex(fgRgb)} on ${rgbToHex(bgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 4.50:1)`,
+            );
+          }
+        }
+      }
+    }
+
+    // Verify danger hover state (hover:bg-critical/15 with text-critical icon) >= 3.0:1 (WCAG 1.4.11)
+    const criticalRgb = resolveColor('var(--color-critical)', tokens);
+    for (const surface of SURFACES) {
+      checkedCount++;
+      const hoverBgRgb = resolveColor(
+        `color-mix(in srgb, var(--color-critical) 15%, var(${surface}))`,
+        tokens,
+      );
+      if (!criticalRgb || !hoverBgRgb) {
+        violations.push(`index.css [${themeName}]  danger hover on ${surface.slice(8)}: unable to resolve`);
+        continue;
+      }
+      const ratio = contrastRatio(criticalRgb, hoverBgRgb);
+      if (ratio < 3.0) {
+        violations.push(
+          `index.css [${themeName}]  danger hover (critical/15 on ${surface.slice(8)}): ${rgbToHex(criticalRgb)} on ${rgbToHex(hoverBgRgb)} = ${ratio.toFixed(2)}:1 (requires >= 3.00:1)`,
+        );
       }
     }
   }
