@@ -1750,9 +1750,7 @@ struct ActionConfirmSheet: View {
         defer { isSubmitting = false }
 
         do {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
+            let dateKey = isRetroactive ? DateFormatting.formatDateKey(retroactiveDate) : nil
             let periodVal = isRetroactive ? retroactivePeriod : nil
 
             switch action.kind {
@@ -1905,9 +1903,7 @@ struct BulkCardConfirmSheet: View {
         defer { isSubmitting = false }
 
         do {
-            let formatter = DateFormatter()
-            formatter.dateFormat = "yyyy-MM-dd"
-            let dateKey = isRetroactive ? formatter.string(from: retroactiveDate) : nil
+            let dateKey = isRetroactive ? DateFormatting.formatDateKey(retroactiveDate) : nil
             let periodVal = isRetroactive ? retroactivePeriod : nil
             let targets = selectedPupils.map { BulkCardTarget(pupilId: $0.id, classId: classId) }
             let response = try await api.issueBulkCards(
@@ -1986,7 +1982,7 @@ struct PupilHistorySheet: View {
                                             .foregroundStyle(.secondary)
                                     }
                                     if let dateStr = action.action_date ?? action.created_at {
-                                        Text(formatISO(dateStr))
+                                        Text(DateFormatting.formatISO(dateStr))
                                             .font(.caption2)
                                             .foregroundStyle(.tertiary)
                                     }
@@ -2052,7 +2048,7 @@ struct PupilHistorySheet: View {
                                                 .font(.caption)
                                                 .foregroundStyle(.secondary)
                                         }
-                                        Text(formatISO(card.created_at))
+                                        Text(DateFormatting.formatISO(card.created_at))
                                             .font(.caption2)
                                             .foregroundStyle(.tertiary)
                                     }
@@ -2196,7 +2192,7 @@ struct PupilHistorySheet: View {
                                                 : Color.secondary
                                         )
                                 }
-                                Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
+                                Text("\(item.sent_by_short ?? "") · \(DateFormatting.formatISO(item.sent_at))")
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                             }
@@ -2280,18 +2276,5 @@ struct PupilHistorySheet: View {
         case "red": return "Rote Karte"
         default: return "Cool-Down"
         }
-    }
-
-    private func formatISO(_ iso: String) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) {
-            let out = DateFormatter()
-            out.locale = Locale(identifier: "de_AT")
-            out.dateStyle = .short
-            out.timeStyle = .short
-            return out.string(from: date)
-        }
-        return String(iso.prefix(16))
     }
 }

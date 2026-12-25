@@ -50,8 +50,8 @@ struct LernwerkstattView: View {
 
     private var historyDateError: String? {
         guard historyDatePreset == .custom else { return nil }
-        let fromIso = formatIsoDate(customFromDate)
-        let toIso = formatIsoDate(customToDate)
+        let fromIso = DateFormatting.formatDateKey(customFromDate)
+        let toIso = DateFormatting.formatDateKey(customToDate)
         return fromIso > toIso ? "Das Startdatum darf nicht nach dem Enddatum liegen." : nil
     }
 
@@ -374,8 +374,8 @@ struct LernwerkstattView: View {
             HStack(spacing: 8) {
                 Text(
                     item.isArrived && item.arrived_at != nil
-                        ? "Angekommen: \(formatTimestamp(item.arrived_at!))"
-                        : formatTimestamp(item.sent_at)
+                        ? "Angekommen: \(DateFormatting.formatISO(item.arrived_at!))"
+                        : DateFormatting.formatISO(item.sent_at)
                 )
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -440,10 +440,10 @@ struct LernwerkstattView: View {
             return (nil, nil)
         case .days7:
             let fromDate = Calendar.current.date(byAdding: .day, value: -7, to: now) ?? now
-            return (formatIsoDate(fromDate), nil)
+            return (DateFormatting.formatDateKey(fromDate), nil)
         case .days30:
             let fromDate = Calendar.current.date(byAdding: .day, value: -30, to: now) ?? now
-            return (formatIsoDate(fromDate), nil)
+            return (DateFormatting.formatDateKey(fromDate), nil)
         case .schoolYear:
             let cal = Calendar.current
             let year = cal.component(.year, from: now)
@@ -451,7 +451,7 @@ struct LernwerkstattView: View {
             let startYear = month >= 9 ? year : year - 1
             return ("\(startYear)-09-01", nil)
         case .custom:
-            return (formatIsoDate(customFromDate), formatIsoDate(customToDate))
+            return (DateFormatting.formatDateKey(customFromDate), DateFormatting.formatDateKey(customToDate))
         }
     }
 
@@ -551,18 +551,10 @@ struct LernwerkstattView: View {
         }
     }
 
-    private func formatIsoDate(_ date: Date) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = Calendar(identifier: .gregorian)
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        formatter.dateFormat = "yyyy-MM-dd"
-        return formatter.string(from: date)
-    }
-
     private func completeCheckIn(_ item: TimeoutIncident) async {
         errorMessage = nil
         do {
-            try await api.checkInTimeout(id: item.id, pupilName: item.pupilName, className: item.className)
+            try await api.checkInTimeout(id: item.id, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             await loadData()
         } catch {
@@ -574,7 +566,7 @@ struct LernwerkstattView: View {
     private func completeNoShow(_ item: TimeoutIncident) async {
         errorMessage = nil
         do {
-            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupilName, className: item.className)
+            try await api.markTimeoutNoShow(id: item.id, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             noShowItem = nil
             await loadData()
@@ -587,7 +579,7 @@ struct LernwerkstattView: View {
     private func completeResolve(_ item: TimeoutIncident) async {
         resolveError = nil
         do {
-            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupilName, className: item.className)
+            try await api.resolveTimeout(id: item.id, resolutionNote: resolutionNote, pupilName: item.pupil_name, className: item.class_name)
             Haptics.notify(.success)
             resolvingItem = nil
             await loadData()
@@ -597,18 +589,5 @@ struct LernwerkstattView: View {
             // the sheet is not visible while the modal is up.
             resolveError = error.localizedDescription
         }
-    }
-
-    private func formatTimestamp(_ iso: String) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: iso) ?? ISO8601DateFormatter().date(from: iso) {
-            let out = DateFormatter()
-            out.locale = Locale(identifier: "de_AT")
-            out.dateStyle = .short
-            out.timeStyle = .short
-            return out.string(from: date)
-        }
-        return String(iso.prefix(16))
     }
 }

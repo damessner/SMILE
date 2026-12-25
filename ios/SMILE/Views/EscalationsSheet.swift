@@ -1,53 +1,5 @@
 import SwiftUI
 
-enum EscalationDateHelper {
-    static let viennaTimeZone: TimeZone = TimeZone(identifier: "Europe/Vienna") ?? .current
-    private static let deATLocale = Locale(identifier: "de_AT")
-
-    static func parseISO(_ raw: String?) -> Date? {
-        guard let raw, !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
-        }
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let parsed = withFrac.date(from: raw) {
-            return parsed
-        }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
-    }
-
-    static func toUTCISO(_ date: Date) -> String {
-        let fmt = ISO8601DateFormatter()
-        fmt.timeZone = TimeZone(secondsFromGMT: 0)
-        fmt.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fmt.string(from: date)
-    }
-
-    static func formatViennaDateTime(_ raw: String?) -> String {
-        guard let date = parseISO(raw) else { return "—" }
-        return formatViennaDateTime(date)
-    }
-
-    static func formatViennaDateTime(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.locale = deATLocale
-        fmt.timeZone = viennaTimeZone
-        fmt.dateFormat = "dd.MM.yyyy, HH:mm"
-        return fmt.string(from: date)
-    }
-
-    static func formatViennaDate(_ raw: String?) -> String {
-        guard let date = parseISO(raw) else { return "—" }
-        let fmt = DateFormatter()
-        fmt.locale = deATLocale
-        fmt.timeZone = viennaTimeZone
-        fmt.dateFormat = "dd.MM.yyyy"
-        return fmt.string(from: date)
-    }
-}
-
 private enum EscalationSheetTab: String, CaseIterable {
     case open
     case inProgress
@@ -410,7 +362,7 @@ struct EscalationsSheet: View {
 
                     Text(
                         item.parentContactedAt != nil
-                            ? "Letzter Elternkontakt: \(EscalationDateHelper.formatViennaDateTime(item.parentContactedAt))"
+                            ? "Letzter Elternkontakt: \(DateFormatting.formatViennaDateTime(item.parentContactedAt))"
                             : "Noch kein Elternkontakt protokolliert"
                     )
                     .font(.caption2)
@@ -529,11 +481,11 @@ struct EscalationsSheet: View {
             labeledLifecycleStepper(for: item)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Bearbeitet von \(item.handledByShort ?? "—") · Abgeschlossen: \(EscalationDateHelper.formatViennaDateTime(item.completedAt ?? item.handledAt))")
+                Text("Bearbeitet von \(item.handledByShort ?? "—") · Abgeschlossen: \(DateFormatting.formatViennaDateTime(item.completedAt ?? item.handledAt))")
                     .font(.caption)
                     .foregroundStyle(mutedText)
                 if let scheduled = item.scheduledFor, !scheduled.isEmpty {
-                    Text("Nachholtermin: \(EscalationDateHelper.formatViennaDateTime(scheduled))")
+                    Text("Nachholtermin: \(DateFormatting.formatViennaDateTime(scheduled))")
                         .font(.caption)
                         .foregroundStyle(mutedText)
                 }
@@ -741,7 +693,7 @@ struct EscalationsSheet: View {
                         .font(.subheadline)
                         .foregroundStyle(mutedText)
                     Spacer()
-                    Text(date != nil ? EscalationDateHelper.formatViennaDateTime(date!) : "Wählen…")
+                    Text(date != nil ? DateFormatting.formatViennaDateTime(date!) : "Wählen…")
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(date != nil ? onSurface : mutedText)
                 }
@@ -812,7 +764,7 @@ struct EscalationsSheet: View {
                         ForEach(history) { row in
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack(spacing: 8) {
-                                    Text(EscalationDateHelper.formatViennaDate(row.sentAt))
+                                    Text(DateFormatting.formatViennaDate(row.sentAt))
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(onSurface)
                                     Text("von \(row.sentByShort ?? "Unbekannt")")
@@ -845,7 +797,7 @@ struct EscalationsSheet: View {
                     displayedComponents: [.date, .hourAndMinute]
                 )
                 .datePickerStyle(.graphical)
-                .environment(\.timeZone, EscalationDateHelper.viennaTimeZone)
+                .environment(\.timeZone, DateFormatting.viennaTimeZone)
                 .environment(\.locale, Locale(identifier: "de_AT"))
                 .padding()
                 Spacer()
@@ -967,7 +919,7 @@ struct EscalationsSheet: View {
     }
 
     private func reopenInfoText(_ item: TimeoutEscalationItem, reopenedAt: String) -> String {
-        var text = "Wieder geöffnet am \(EscalationDateHelper.formatViennaDateTime(reopenedAt))"
+        var text = "Wieder geöffnet am \(DateFormatting.formatViennaDateTime(reopenedAt))"
         if let by = item.reopenedByShort, !by.isEmpty {
             text += " von \(by)"
         }
@@ -987,7 +939,7 @@ struct EscalationsSheet: View {
             contactChannel: item.resolvedContactChannel,
             contactAttempts: item.resolvedAttempts,
             contactAttemptsModified: false,
-            scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
+            scheduledDate: DateFormatting.parseISO(item.scheduledFor),
             notes: item.notes ?? "",
             reopenReason: ""
         )
@@ -1025,7 +977,7 @@ struct EscalationsSheet: View {
                         contactChannel: item.resolvedContactChannel,
                         contactAttempts: item.resolvedAttempts,
                         contactAttemptsModified: false,
-                        scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
+                        scheduledDate: DateFormatting.parseISO(item.scheduledFor),
                         notes: item.notes ?? "",
                         reopenReason: ""
                     )
@@ -1062,7 +1014,7 @@ struct EscalationsSheet: View {
         guard !isReadOnly else { return }
         let key = item.stableKey
         let draft = draftFor(item)
-        let scheduledIso = draft.scheduledDate.map { EscalationDateHelper.toUTCISO($0) }
+        let scheduledIso = draft.scheduledDate.map { DateFormatting.toUTCISO($0) }
         let trimmedNotes = draft.notes
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .prefix(EscalationLimits.maxNotesLength)

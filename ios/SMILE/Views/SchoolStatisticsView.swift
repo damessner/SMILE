@@ -63,10 +63,10 @@ struct SchoolStatisticsView: View {
             // ISO Monday offset: Sunday=1 -> 6, Monday=2 -> 0, ..., Saturday=7 -> 5
             let daysSinceMonday = (weekday + 5) % 7
             let monday = cal.date(byAdding: .day, value: -daysSinceMonday, to: today) ?? today
-            return (formatDateKey(monday), formatDateKey(today))
+            return (DateFormatting.formatDateKey(monday), DateFormatting.formatDateKey(today))
         case .last30Days:
             let start = cal.date(byAdding: .day, value: -29, to: today) ?? today
-            return (formatDateKey(start), formatDateKey(today))
+            return (DateFormatting.formatDateKey(start), DateFormatting.formatDateKey(today))
         case .schoolYear:
             let comps = cal.dateComponents([.year, .month], from: today)
             let year = comps.year ?? 2026
@@ -77,11 +77,11 @@ struct SchoolStatisticsView: View {
             startComps.month = 9
             startComps.day = 1
             let start = cal.date(from: startComps) ?? today
-            return (formatDateKey(start), formatDateKey(today))
+            return (DateFormatting.formatDateKey(start), DateFormatting.formatDateKey(today))
         case .custom:
             let start = min(customStartDate, customEndDate)
             let end = max(customStartDate, customEndDate)
-            return (formatDateKey(start), formatDateKey(end))
+            return (DateFormatting.formatDateKey(start), DateFormatting.formatDateKey(end))
         }
     }
 
@@ -269,14 +269,6 @@ struct SchoolStatisticsView: View {
                 )
             }
         }
-    }
-
-    private func formatDateKey(_ date: Date) -> String {
-        let fmt = DateFormatter()
-        fmt.calendar = Calendar(identifier: .gregorian)
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.dateFormat = "yyyy-MM-dd"
-        return fmt.string(from: date)
     }
 
     private var selectedClassLabel: String {

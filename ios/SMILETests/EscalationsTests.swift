@@ -40,16 +40,16 @@ final class EscalationsTests: XCTestCase {
     func testViennaDateFormattingAndUTCRoundTrip() {
         // Winter (CET = UTC+1): 2026-12-18T13:00:00.000Z == 18.12.2026, 14:00 Vienna
         let winterISO = "2026-12-18T13:00:00.000Z"
-        XCTAssertEqual(EscalationDateHelper.formatViennaDateTime(winterISO), "18.12.2026, 14:00")
-        XCTAssertEqual(EscalationDateHelper.formatViennaDate(winterISO), "18.12.2026")
+        XCTAssertEqual(DateFormatting.formatViennaDateTime(winterISO), "18.12.2026, 14:00")
+        XCTAssertEqual(DateFormatting.formatViennaDate(winterISO), "18.12.2026")
 
-        let parsedWinter = EscalationDateHelper.parseISO(winterISO)
+        let parsedWinter = DateFormatting.parseISO(winterISO)
         XCTAssertNotNil(parsedWinter)
-        XCTAssertEqual(EscalationDateHelper.toUTCISO(parsedWinter!), winterISO)
+        XCTAssertEqual(DateFormatting.toUTCISO(parsedWinter!), winterISO)
 
         // Summer (CEST = UTC+2): 2026-06-18T12:30:00.000Z == 18.06.2026, 14:30 Vienna
         let summerISO = "2026-06-18T12:30:00.000Z"
-        XCTAssertEqual(EscalationDateHelper.formatViennaDateTime(summerISO), "18.06.2026, 14:30")
+        XCTAssertEqual(DateFormatting.formatViennaDateTime(summerISO), "18.06.2026, 14:30")
     }
 
     @MainActor

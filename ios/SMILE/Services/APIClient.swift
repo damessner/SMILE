@@ -140,12 +140,17 @@ final class APIClient: ObservableObject {
             return true
         }
 
-        var addr4 = in_addr()
-        if h.withCString({ inet_pton(AF_INET, $0, &addr4) }) == 1 {
-            return withUnsafeBytes(of: &addr4) { bytes in
-                guard bytes.count == 4 else { return false }
-                let a = bytes[0]
-                let b = bytes[1]
+        let octets = h.split(separator: ".", omittingEmptySubsequences: false)
+        if octets.count == 4,
+           octets.allSatisfy({ part in
+               !part.isEmpty
+                   && (part.count == 1 || !part.hasPrefix("0"))
+                   && part.allSatisfy { $0.isASCII && $0.isNumber }
+           }) {
+            let parsed = octets.compactMap { UInt8($0) }
+            if parsed.count == 4 {
+                let a = parsed[0]
+                let b = parsed[1]
                 return a == 10
                     || (a == 172 && b >= 16 && b <= 31)
                     || (a == 192 && b == 168)
