@@ -46,7 +46,6 @@ const teacher = (teacherId: number): Identity => ({ role: 'teacher', teacherId }
 
 import {
   canActOnTimeout,
-  canSeeLwRoom,
   isLwDutyTeacher,
   timeoutVisibility,
 } from './lw-duty.js';
@@ -84,29 +83,6 @@ expect(hasLwDutySlot).toHaveBeenCalledWith(42, DURING_SCHOOL);
   it('is false for a pupil account, without querying', async () => {
     expect(await isLwDutyTeacher({ role: 'pupil', teacherId: 7 }, DURING_SCHOOL)).toBe(false);
     expect(hasLwDutySlot).not.toHaveBeenCalled();
-  });
-});
-
-describe('canSeeLwRoom', () => {
-  it('admits the duty teacher', async () => {
-    hasLwDutySlot.mockResolvedValue(true);
-    expect(await canSeeLwRoom(teacher(42), DURING_SCHOOL)).toBe(true);
-  });
-
-  it('admits the school leadership', async () => {
-    isSchoolLeader.mockResolvedValue(true);
-    expect(await canSeeLwRoom(teacher(1), DURING_SCHOOL)).toBe(true);
-  });
-
-  it('refuses a teacher who is neither on duty nor a leader', async () => {
-    expect(await canSeeLwRoom(teacher(42), DURING_SCHOOL)).toBe(false);
-  });
-
-  it('refuses a pupil even if a slot lookup would have matched', async () => {
-    hasLwDutySlot.mockResolvedValue(true);
-    // canSeeLwRoom is only reached behind `authenticate` + the pupil guard on the route;
-    // isLwDutyTeacher is the layer that refuses pupils, and it must stay the only entry.
-    expect(await isLwDutyTeacher({ role: 'pupil', teacherId: 7 }, DURING_SCHOOL)).toBe(false);
   });
 });
 

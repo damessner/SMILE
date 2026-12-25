@@ -40,18 +40,6 @@ export async function isLwDutyTeacher(user: Identity, now: Date = new Date()): P
 }
 
 /**
- * May this account hold the Lernwerkstatt WebSocket room (class 999)?
- *
- * Without this, `onSubscribe` refuses room 999 for every teacher *and disconnects the
- * socket*, because no teacher has a `teaching_assignments` row for the LW pseudo-class —
- * which is why the room the time-out routes broadcast to has never reached anyone.
- */
-export async function canSeeLwRoom(user: Identity, now: Date = new Date()): Promise<boolean> {
-  if (await isSchoolLeader(user)) return true;
-  return isLwDutyTeacher(user, now);
-}
-
-/**
  * The single rule for both reading a time-out and closing one.
  *
  * A time-out is visible to the duty teacher (whatever class the pupil came from), to the

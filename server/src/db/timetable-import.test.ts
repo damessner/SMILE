@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { parseTimetableExport, weeklyHours } from './timetable-import.js';
+import { parseTimetableExport } from './timetable-import.js';
 
 /**
  * The timetable import is the only thing standing between a fresh install and the
@@ -96,33 +96,6 @@ describe('timetable export parsing', () => {
   });
 });
 
-describe('weekly hours (the conference weight)', () => {
-  it('counts distinct day/period slots', () => {
-    const { lessons } = parseTimetableExport(FIXTURE);
-    const hours = weeklyHours(lessons);
-    // EIV teaches Deutsch in three D rows plus one SD row; after normalisation that is
-    // four slots of the same subject, not two subjects.
-    expect(hours.get('1B|EIV|D')).toBe(4);
-    expect(hours.get('1B|OFJ|E')).toBe(1);
-  });
-
-  it('merges a legacy and a canonical spelling into one real count', () => {
-    // EIV has three D rows plus one SD row. After normalisation these are the same
-    // subject, so Deutsch for EIV is four periods - not three, and not two subjects.
-    const { lessons } = parseTimetableExport(FIXTURE);
-    const hours = weeklyHours(lessons);
-    expect(hours.get('1B|EIV|D')).toBe(4);
-    expect(hours.has('1B|EIV|SD')).toBe(false);
-  });
-
-  it('does not double-count a duplicated export line', () => {
-    const duplicated = parseTimetableExport(
-      ['2,"1B","EIV","D","1B",1,3,,', '2,"1B","EIV","D","1B",1,3,,'].join('\n'),
-    );
-    expect(weeklyHours(duplicated.lessons).get('1B|EIV|D')).toBe(1);
-  });
-});
-
 (hasRealExport ? describe : describe.skip)('against the real Stundenplan.TXT export', () => {
   // Read lazily-safe: this factory body runs at collection even when the suite is
   // skipped (no Stundenplan.TXT in CI), so never touch the filesystem unless the
@@ -161,10 +134,17 @@ describe('weekly hours (the conference weight)', () => {
   it('agrees with the hand-loaded data on every teacher/class/subject total', () => {
     // Cross-check against the values the conference computes. With BFUD consolidated
     // into canonical D, OFJ in 1B has 4 regular D periods + 1 BFUD period = 5 hours.
-    const hours = weeklyHours(result.lessons);
-    expect(hours.get('1B|EIV|D')).toBe(4);
-    expect(hours.get('1B|OFJ|D')).toBe(5);
-    expect(hours.get('1B|KON|M')).toBe(4);
-    expect(hours.get('1B|PEL|M')).toBe(3);
+    const slots = new Map<string, Set<string>>();
+    for (const lesson of result.lessons) {
+      if (!lesson.subjectCode) continue;
+      const key = `${lesson.className}|${lesson.teacherShort}|${lesson.subjectCode}`;
+      const seen = slots.get(key) ?? new Set<string>();
+      seen.add(`${lesson.dayOfWeek}|${lesson.period}`);
+      slots.set(key, seen);
+    }
+    expect(slots.get('1B|EIV|D')?.size).toBe(4);
+    expect(slots.get('1B|OFJ|D')?.size).toBe(5);
+    expect(slots.get('1B|KON|M')?.size).toBe(4);
+    expect(slots.get('1B|PEL|M')?.size).toBe(3);
   });
 });

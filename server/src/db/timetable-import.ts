@@ -146,26 +146,3 @@ export function parseTimetableExport(csv: string): ParseResult {
       .sort((a, b) => b.lessons - a.lessons),
   };
 }
-
-/**
- * Weekly periods for one (teacher, class, subject) — the weight used by the conference.
- *
- * Counts *distinct* (day, period) pairs rather than rows, so a duplicated export line
- * cannot inflate a teacher's hours. Verified against the production data: there are no
- * duplicate (class, teacher, subject, day, period) rows today, so this returns the same
- * numbers as the current `COUNT(*)` query — it just stays correct if a future export
- * contains one.
- */
-export function weeklyHours(lessons: ParsedLesson[]): Map<string, number> {
-  const slots = new Map<string, Set<string>>();
-  for (const lesson of lessons) {
-    if (!lesson.subjectCode) continue;
-    const key = `${lesson.className}|${lesson.teacherShort}|${lesson.subjectCode}`;
-    const slot = slots.get(key) ?? new Set<string>();
-    slot.add(`${lesson.dayOfWeek}|${lesson.period}`);
-    slots.set(key, slot);
-  }
-  const hours = new Map<string, number>();
-  for (const [key, set] of slots) hours.set(key, set.size);
-  return hours;
-}

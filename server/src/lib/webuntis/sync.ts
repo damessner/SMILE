@@ -201,23 +201,6 @@ export function queueWebUntisClassregCorrection(payload: DisciplinarySyncPayload
 }
 
 /**
- * Batch version of {@link queueWebUntisClassregCorrection} for bulk card revocation.
- * Enqueues all compensating rows in one multi-row outbox insert while keeping per-card idempotency keys.
- */
-export function queueWebUntisClassregCorrections(
-  payloads: ReadonlyArray<DisciplinarySyncPayload>,
-): void {
-  if (!config.webuntis.autoSyncDisciplinary || payloads.length === 0) return;
-
-  const entries = payloads
-    .map(buildClassregCorrectionInput)
-    .filter((entry): entry is EnqueueOutboxInput => entry !== null);
-  if (entries.length === 0) return;
-
-  void enqueueWebUntisOutboxBatch(entries).catch(reportEnqueueFailure);
-}
-
-/**
  * Reconcile WebUntis after a disciplinary SMILE record (e.g. Time-Out) is deleted.
  *
  * If the original `classreg_upsert` row is still `pending` or `failed`, delete it
