@@ -368,7 +368,7 @@ export const InfoPopover: React.FC<InfoPopoverProps> = ({
         onPointerLeave={handleTriggerPointerLeave}
         onMouseLeave={scheduleHoverClose}
         className={clsx(
-          'focus-ring inline-flex items-center justify-center cursor-pointer pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition',
+          'focus-ring inline-flex items-center justify-center cursor-pointer min-h-6 min-w-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 transition',
           triggerClassName,
         )}
       >
