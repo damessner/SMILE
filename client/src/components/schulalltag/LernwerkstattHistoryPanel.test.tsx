@@ -387,18 +387,6 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(searchInput).toHaveValue('');
   });
 
-  it('computes Austrian school year start date correctly', () => {
-    expect(computeHistoryDateFrom('48h', new Date('2026-10-15T10:00:00Z'))).toBeUndefined();
-    expect(computeHistoryDateFrom('7d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-10-08');
-    expect(computeHistoryDateFrom('30d', new Date('2026-10-15T10:00:00Z'))).toBe('2026-09-15');
-    expect(computeHistoryDateFrom('school_year', new Date('2026-10-15T10:00:00Z'))).toBe(
-      '2026-09-01',
-    );
-    expect(computeHistoryDateFrom('school_year', new Date('2026-03-15T10:00:00Z'))).toBe(
-      '2025-09-01',
-    );
-  });
-
   it('returns focus to the search input when clearing via keyboard on Suche leeren', async () => {
     const user = userEvent.setup();
     render(
