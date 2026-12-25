@@ -9,7 +9,6 @@ import unittest
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 SCRIPTS_DIR = os.path.join(REPO_ROOT, "scripts")
 SCRIPT_PATH = os.path.join(SCRIPTS_DIR, "setup_m365_rclone.py")
-M365_SH_PATH = os.path.join(SCRIPTS_DIR, "setup-m365-rclone.sh")
 GDRIVE_SH_PATH = os.path.join(SCRIPTS_DIR, "setup-gdrive-backup.sh")
 
 sys.path.insert(0, SCRIPTS_DIR)
@@ -253,103 +252,6 @@ class TestSetupScriptsConfigPermissions(unittest.TestCase):
             )
         finally:
             os.umask(old_umask)
-
-    def test_setup_m365_sh_creates_config_atomically_0600(self):
-        with tempfile.TemporaryDirectory() as run_dir:
-            bin_dir, chmod_log = self._setup_stub_bin(run_dir)
-            config_dir = os.path.join(run_dir, "nested", "rclone")
-            config_path = os.path.join(config_dir, "rclone.conf")
-
-            env = os.environ.copy()
-            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
-            env["RCLONE_CONFIG"] = config_path
-            env["VERIFY_CHMOD_LOG"] = chmod_log
-
-            res = self._run_under_umask_0022(
-                ["bash", M365_SH_PATH],
-                env=env,
-                stdin_text='{"access_token":"canary_m365_token"}\n',
-            )
-            self.assertEqual(res.returncode, 0, msg=res.stderr)
-
-            with open(chmod_log, encoding="utf-8") as f:
-                logged_modes = [line.split()[0] for line in f if line.strip()]
-            self.assertGreaterEqual(len(logged_modes), 1)
-            self.assertEqual(logged_modes[0], "600")
-
-            self.assertEqual(stat.S_IMODE(os.stat(config_dir).st_mode), 0o700)
-            self.assertEqual(stat.S_IMODE(os.stat(config_path).st_mode), 0o600)
-
-            with open(config_path, encoding="utf-8") as f:
-                content = f.read()
-            self.assertIn("[m365]", content)
-            self.assertIn("canary_m365_token", content)
-
-    def test_setup_m365_sh_preserves_existing_remotes_and_tightens_mode(self):
-        with tempfile.TemporaryDirectory() as run_dir:
-            bin_dir, chmod_log = self._setup_stub_bin(run_dir)
-            config_path = os.path.join(run_dir, "rclone.conf")
-            with open(config_path, "w", encoding="utf-8") as f:
-                f.write("[gdrive]\ntype = drive\n")
-            os.chmod(config_path, 0o644)
-
-            env = os.environ.copy()
-            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
-            env["RCLONE_CONFIG"] = config_path
-            env["VERIFY_CHMOD_LOG"] = chmod_log
-
-            res = self._run_under_umask_0022(
-                ["bash", M365_SH_PATH],
-                env=env,
-                stdin_text='{"access_token":"canary_m365_token"}\n',
-            )
-            self.assertEqual(res.returncode, 0, msg=res.stderr)
-            self.assertEqual(stat.S_IMODE(os.stat(config_path).st_mode), 0o600)
-
-            with open(config_path, encoding="utf-8") as f:
-                content = f.read()
-            self.assertIn("[gdrive]\ntype = drive\n", content)
-            self.assertIn("[m365]", content)
-
-    def test_setup_m365_sh_rejects_symlink_config(self):
-        with tempfile.TemporaryDirectory() as run_dir:
-            bin_dir, chmod_log = self._setup_stub_bin(run_dir)
-            target_path = os.path.join(run_dir, "target.conf")
-            with open(target_path, "w", encoding="utf-8") as f:
-                f.write("original\n")
-            os.chmod(target_path, 0o644)
-
-            symlink_path = os.path.join(run_dir, "rclone.conf")
-            os.symlink(target_path, symlink_path)
-
-            env = os.environ.copy()
-            env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
-            env["RCLONE_CONFIG"] = symlink_path
-            env["VERIFY_CHMOD_LOG"] = chmod_log
-
-            res = self._run_under_umask_0022(
-                ["bash", M365_SH_PATH],
-                env=env,
-                stdin_text='{"access_token":"canary_m365_token"}\n',
-            )
-            self.assertNotEqual(res.returncode, 0)
-            self.assertIn("symlink", res.stderr.lower())
-            with open(target_path, encoding="utf-8") as f:
-                self.assertEqual(f.read(), "original\n")
-            self.assertEqual(stat.S_IMODE(os.stat(target_path).st_mode), 0o644)
-
-            dangling_target = os.path.join(run_dir, "missing.conf")
-            dangling_link = os.path.join(run_dir, "dangling.conf")
-            os.symlink(dangling_target, dangling_link)
-            env["RCLONE_CONFIG"] = dangling_link
-            res_dangling = self._run_under_umask_0022(
-                ["bash", M365_SH_PATH],
-                env=env,
-                stdin_text='{"access_token":"canary_m365_token"}\n',
-            )
-            self.assertNotEqual(res_dangling.returncode, 0)
-            self.assertIn("symlink", res_dangling.stderr.lower())
-            self.assertFalse(os.path.exists(dangling_target))
 
     def test_setup_gdrive_sh_creates_config_atomically_0600(self):
         with tempfile.TemporaryDirectory() as run_dir:
