@@ -140,7 +140,7 @@ jobs:
                   "DEVELOPMENT_TEAM=",
               ]
               tail_lines = []
-              error_lines = []
+              failure_lines = []
               proc = subprocess.Popen(
                   cmd,
                   stdout=subprocess.PIPE,
@@ -166,11 +166,11 @@ jobs:
                       tail_lines.append(stripped)
                       if len(tail_lines) > 25:
                           tail_lines.pop(0)
-                      if any(k in stripped for k in ("error:", "failed", "FAILED", "Fatal error", "Timed out", "Testing started", "Test Case", "Executed")):
-                          error_lines.append(stripped)
+                      if any(k in stripped for k in ("error:", "failed (", "XCTAssert", "Fatal error", "Timed out", "** TEST FAILED **")):
+                          failure_lines.append(stripped)
               rc = proc.wait()
               if rc != 0 or timed_out[0]:
-                  detail = " | ".join((error_lines[-8:] if error_lines else tail_lines[-8:]))
+                  detail = " | ".join((failure_lines[:10] if failure_lines else tail_lines[-8:]))
                   raise RuntimeError(f"xcodebuild timed_out={timed_out[0]} rc={rc}")
           except Exception as exc:
               msg = f"stage={stage} exc={exc} detail={detail}".replace("\r", " ").replace("\n", " ")[:950]
