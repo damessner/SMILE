@@ -140,17 +140,25 @@ final class APIClient: ObservableObject {
             return true
         }
 
-        var addr4 = in_addr()
-        if h.withCString({ inet_pton(AF_INET, $0, &addr4) }) == 1 {
-            return withUnsafeBytes(of: &addr4) { bytes in
-                guard bytes.count == 4 else { return false }
-                let a = bytes[0]
-                let b = bytes[1]
-                return a == 10
-                    || (a == 172 && b >= 16 && b <= 31)
-                    || (a == 192 && b == 168)
-                    || (a == 169 && b == 254)
-                    || a == 127
+        let octets = h.split(separator: ".", omittingEmptySubsequences: false)
+        if octets.count == 4,
+           octets.allSatisfy({ octet in
+               !octet.isEmpty
+                   && (octet.count == 1 || !octet.hasPrefix("0"))
+                   && octet.allSatisfy({ $0.isASCII && $0.isNumber })
+           }) {
+            var addr4 = in_addr()
+            if h.withCString({ inet_pton(AF_INET, $0, &addr4) }) == 1 {
+                return withUnsafeBytes(of: &addr4) { bytes in
+                    guard bytes.count == 4 else { return false }
+                    let a = bytes[0]
+                    let b = bytes[1]
+                    return a == 10
+                        || (a == 172 && b >= 16 && b <= 31)
+                        || (a == 192 && b == 168)
+                        || (a == 169 && b == 254)
+                        || a == 127
+                }
             }
         }
 
