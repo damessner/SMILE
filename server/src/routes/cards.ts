@@ -14,6 +14,7 @@ import {
   getClassAccessMap,
   getGlobalAccess,
   getPupil,
+  getTeacher,
   hasPersistedTeacherActor,
   MAX_POSTGRES_INTEGER,
   mayRecordBehaviourSchoolWide,
@@ -32,6 +33,7 @@ import {
   queueWebUntisClassregEvent,
   queueWebUntisClassregEvents,
   reconcileWebUntisClassregDeletion,
+  reconcileWebUntisClassregDeletions,
 } from '../lib/webuntis/sync.js';
 import { loadWebUntisActorSyncConfig } from '../lib/webuntis/actor-sync.js';
 import {
@@ -487,6 +489,15 @@ async function revokeCardsWithAudits(
   }
 }
 
+async function resolveTeacherShort(teacherId: number | undefined): Promise<string | null> {
+  if (teacherId == null) return null;
+  try {
+    return (await getTeacher(teacherId))?.shortName ?? null;
+  } catch {
+    return null;
+  }
+}
+
 async function queueRevokedCardSyncs(
   cards: RevocableCard[],
   user: AuthUser,
@@ -496,30 +507,29 @@ async function queueRevokedCardSyncs(
     (row): row is RevocableCard & { cardType: 'green' | 'yellow' | 'red' } =>
       row.cardType === 'green' || row.cardType === 'yellow' || row.cardType === 'red',
   );
-  const teacherShort =
-    user.teacherId != null
-      ? (await loadWebUntisActorSyncConfig(user.id, user.teacherId)).teacherShort
-      : null;
+  if (cardSyncable.length === 0) return;
 
-  await Promise.all(
-    cardSyncable.map((row) =>
-      reconcileWebUntisClassregDeletion(
-        {
-          pupilId: row.pupilId,
-          classId: row.classId,
-          type: row.cardType,
-          note: row.note,
-          occurredAt: row.createdAt,
-          teacherUserId: user.id,
-          teacherId: user.teacherId ?? null,
-          teacherShort,
-          allowServiceAccountFallback: true,
-          sourceId: row.id,
-        },
-        { onlyIfUpsertExists: true },
-      ),
-    ),
-  );
+  const teacherShort = await resolveTeacherShort(user.teacherId);
+  const syncPayloads = cardSyncable.map((row) => ({
+    pupilId: row.pupilId,
+    classId: row.classId,
+    type: row.cardType,
+    note: row.note,
+    occurredAt: row.createdAt,
+    teacherUserId: user.id,
+    teacherId: user.teacherId ?? null,
+    teacherShort,
+    allowServiceAccountFallback: true,
+    sourceId: row.id,
+  }));
+
+  if (options.bulk) {
+    await reconcileWebUntisClassregDeletions(syncPayloads, { onlyIfUpsertExists: true });
+  } else {
+    for (const payload of syncPayloads) {
+      await reconcileWebUntisClassregDeletion(payload, { onlyIfUpsertExists: true });
+    }
+  }
 
   if (options.bulk) {
     const disciplinaryRevoked = cards.filter(

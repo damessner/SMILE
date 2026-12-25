@@ -1,8 +1,10 @@
 import { config } from '../../config.js';
 import {
   cancelPendingWebUntisOutboxByKey,
+  cancelPendingWebUntisOutboxByKeys,
   enqueueWebUntisOutbox,
   enqueueWebUntisOutboxBatch,
+  getActiveOrSentWebUntisOutboxKeys,
   hasActiveOrSentWebUntisOutboxByKey,
   type ClassregEventKind,
   type EnqueueOutboxInput,
@@ -246,6 +248,73 @@ export async function reconcileWebUntisClassregDeletion(
       }
     }
     queueWebUntisClassregCorrection(payload);
+  } catch (err) {
+    reportEnqueueFailure(err);
+  }
+}
+
+/**
+ * Batch version of {@link reconcileWebUntisClassregDeletion} for bulk card revocation.
+ *
+ * Uses at most one batch `DELETE`, one batch `SELECT` (when `onlyIfUpsertExists` is
+ * enabled), and one batch `INSERT` against `webuntis_sync_outbox` regardless of batch
+ * size, preserving exact per-card idempotency keys and payload fields.
+ *
+ * Never rejects: any failure is logged through `reportEnqueueFailure` so local
+ * revocation is never blocked.
+ */
+export async function reconcileWebUntisClassregDeletions(
+  payloads: ReadonlyArray<DisciplinarySyncPayload>,
+  options?: { onlyIfUpsertExists?: boolean },
+): Promise<void> {
+  if (!config.webuntis.autoSyncDisciplinary || payloads.length === 0) return;
+  try {
+    const upsertKeys: string[] = [];
+    for (const payload of payloads) {
+      if (payload.sourceId) {
+        upsertKeys.push(`classreg:upsert:${payload.sourceId}`);
+      }
+    }
+
+    const cancelledKeys =
+      upsertKeys.length > 0
+        ? await cancelPendingWebUntisOutboxByKeys(upsertKeys)
+        : new Set<string>();
+
+    const uncancelledPayloads = payloads.filter(
+      (payload) => !payload.sourceId || !cancelledKeys.has(`classreg:upsert:${payload.sourceId}`),
+    );
+    if (uncancelledPayloads.length === 0) return;
+
+    let payloadsNeedingCorrection: DisciplinarySyncPayload[] = uncancelledPayloads;
+    if (
+      options?.onlyIfUpsertExists &&
+      typeof getActiveOrSentWebUntisOutboxKeys === 'function'
+    ) {
+      const remainingUpsertKeys: string[] = [];
+      for (const payload of uncancelledPayloads) {
+        if (payload.sourceId) {
+          remainingUpsertKeys.push(`classreg:upsert:${payload.sourceId}`);
+        }
+      }
+      const activeOrSentKeys =
+        remainingUpsertKeys.length > 0
+          ? await getActiveOrSentWebUntisOutboxKeys(remainingUpsertKeys)
+          : new Set<string>();
+
+      payloadsNeedingCorrection = uncancelledPayloads.filter(
+        (payload) => !payload.sourceId || activeOrSentKeys.has(`classreg:upsert:${payload.sourceId}`),
+      );
+    }
+
+    if (payloadsNeedingCorrection.length === 0) return;
+
+    const entries = payloadsNeedingCorrection
+      .map(buildClassregCorrectionInput)
+      .filter((entry): entry is EnqueueOutboxInput => entry !== null);
+    if (entries.length === 0) return;
+
+    await enqueueWebUntisOutboxBatch(entries);
   } catch (err) {
     reportEnqueueFailure(err);
   }

@@ -78,6 +78,7 @@ vi.mock('../lib/webuntis/sync.js', () => ({
   queueWebUntisClassregEvent: vi.fn(),
   queueWebUntisClassregCorrection: vi.fn(),
   reconcileWebUntisClassregDeletion: vi.fn(async () => {}),
+  reconcileWebUntisClassregDeletions: vi.fn(async () => {}),
 }));
 
 const TEST_ENV: Record<string, string> = {
