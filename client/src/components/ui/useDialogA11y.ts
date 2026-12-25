@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect as useEffectFn, useRef } from 'react';
-import { isTopDialog, registerDialog, type DialogStackEntry } from './dialogStack';
+import { hasOpenDialog, isTopDialog, registerDialog, type DialogStackEntry } from './dialogStack';
+
+export { hasOpenDialog };
 
 /**
  * Keyboard and focus behaviour shared by every modal surface.
