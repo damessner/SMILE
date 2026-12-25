@@ -214,12 +214,15 @@ class DemoReviewServiceTest {
         assertTrue(initial.pendingEscalations.all { it.timeoutsHistory.isNotEmpty() })
 
         val openItem = initial.pendingEscalations.first { it.resolvedStatus == EscalationStatus.Open }
-        demo.acknowledgeTimeoutEscalation(
-            AcknowledgeTimeoutEscalationRequest(
+        demo.updateTimeoutEscalation(
+            UpdateTimeoutEscalationRequest(
                 pupilId = openItem.pupilId,
                 milestoneCount = openItem.milestoneCount,
-                notes = "Direkt bestätigt",
+                status = EscalationStatus.Completed,
                 contactChannel = EscalationContactChannel.Phone,
+                includeContactChannel = true,
+                notes = "Direkt bestätigt",
+                includeNotes = true,
             )
         )
 

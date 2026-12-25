@@ -1181,30 +1181,6 @@ final class APIClient: ObservableObject {
         return try await request("/timeouts/escalations", method: "PATCH", body: body)
     }
 
-    @discardableResult
-    func acknowledgeTimeoutEscalation(
-        _ payload: AcknowledgeTimeoutEscalationRequest
-    ) async throws -> EscalationMutationResponse {
-        if isDemoMode { return try demoService.acknowledgeTimeoutEscalation(payload) }
-        var body: [String: Any] = [
-            "pupilId": payload.pupilId,
-            "milestoneCount": payload.milestoneCount
-        ]
-        if let notes = payload.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
-            body["notes"] = String(notes.prefix(EscalationLimits.maxNotesLength))
-        }
-        if let channel = payload.contactChannel {
-            body["contactChannel"] = channel.rawValue
-        }
-        if let scheduledFor = payload.scheduledFor?.trimmingCharacters(in: .whitespacesAndNewlines), !scheduledFor.isEmpty {
-            body["scheduledFor"] = scheduledFor
-        }
-        if let contactedAt = payload.parentContactedAt?.trimmingCharacters(in: .whitespacesAndNewlines), !contactedAt.isEmpty {
-            body["parentContactedAt"] = contactedAt
-        }
-        return try await request("/timeouts/escalations/acknowledge", method: "POST", body: body)
-    }
-
     // MARK: - Schulstatistik
 
     func getStatistics(

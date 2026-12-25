@@ -673,15 +673,6 @@ data class UpdateTimeoutEscalationRequest(
     val includeReopenReason: Boolean = false,
 )
 
-data class AcknowledgeTimeoutEscalationRequest(
-    val pupilId: Int,
-    val milestoneCount: Int,
-    val notes: String? = null,
-    val contactChannel: EscalationContactChannel? = null,
-    val scheduledFor: String? = null,
-    val parentContactedAt: String? = null,
-)
-
 @Serializable
 data class EscalationMutationResponse(
     val success: Boolean = true,
