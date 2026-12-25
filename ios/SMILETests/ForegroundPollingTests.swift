@@ -88,8 +88,12 @@ final class ForegroundPollingTests: XCTestCase {
             )
         }
 
-        // Wait for at least one tick while Lernwerkstatt is selected.
-        try? await Task.sleep(nanoseconds: 55_000_000)
+        // Wait for at least one tick while Lernwerkstatt is selected (bounded so CI
+        // simulator scheduling jitter cannot cancel before the first tick fires).
+        let deadline = Date().addingTimeInterval(2.0)
+        while counter.count < 1 && Date() < deadline {
+            try? await Task.sleep(nanoseconds: 10_000_000)
+        }
         pollingTask.cancel()
         await pollingTask.value
 
