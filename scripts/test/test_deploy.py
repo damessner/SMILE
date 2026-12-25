@@ -73,7 +73,9 @@ class TestDeployHardening(unittest.TestCase):
             shared_dir = os.path.join(tmpdir, 'shared')
             os.makedirs(releases_dir)
             os.makedirs(shared_dir)
-            tarball = os.path.join(tmpdir, f'smile_update-{stamp}.tar.gz')
+            stage_dir = os.path.join(releases_dir, f'.stage-{stamp}')
+            os.makedirs(stage_dir)
+            tarball = os.path.join(stage_dir, 'bundle.tar.gz')
 
             with tarfile.open(tarball, 'w:gz') as tar:
                 data = b'version=1\n'
@@ -89,11 +91,11 @@ class TestDeployHardening(unittest.TestCase):
             script = deploy.render(deploy.EXTRACT_SH, STAMP=stamp, SHA256=expected_sha)
             script = script.replace('/opt/smile-releases', releases_dir)
             script = script.replace('/opt/smile-shared', shared_dir)
-            script = script.replace('/tmp/smile_update-$STAMP.tar.gz', tarball)
 
             proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
             self.assertNotEqual(proc.returncode, 0)
             self.assertFalse(os.path.exists(tarball), 'corrupted tarball must be removed')
+            self.assertFalse(os.path.exists(stage_dir), 'staging directory must be removed on checksum failure')
             self.assertFalse(
                 os.path.exists(os.path.join(releases_dir, f'.incoming-{stamp}')),
                 'incoming extraction directory must be removed on checksum failure',
@@ -114,8 +116,12 @@ class TestDeployHardening(unittest.TestCase):
         mock_sftp = MagicMock()
         mock_remote.ssh.open_sftp.return_value = mock_sftp
 
+        host_stage_dir = '/tmp/smile-deploy.Ab12Cd'
+
         def fake_host(cmd, timeout=300, label=None, check=True):
             host_commands.append((cmd, label))
+            if 'mktemp -d' in cmd:
+                return 0, f'{host_stage_dir}\n', ''
             if 'sha256sum -c' in cmd:
                 raise deploy.DeployError('2a. verify bundle sha256 on Proxmox host failed (exit 1)')
             return 0, '', ''
@@ -131,13 +137,13 @@ class TestDeployHardening(unittest.TestCase):
             deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
         self.assertIn('verify bundle sha256 on Proxmox host', str(cm.exception))
-        mock_sftp.put.assert_called_once_with('/tmp/fake.tar.gz', f'/tmp/smile_update-{stamp}.tar.gz')
+        mock_sftp.put.assert_called_once_with('/tmp/fake.tar.gz', f'{host_stage_dir}/bundle.tar.gz')
         self.assertTrue(any('sha256sum -c' in cmd for cmd, _ in host_commands))
         self.assertFalse(any(cmd.startswith('pct push ') for cmd, _ in host_commands))
         self.assertFalse(any(label and 'extract' in label for _, label in ex_commands))
         self.assertFalse(any(label and 'switch' in label for _, label in ex_commands))
-        # Cleanup still removes the temporary host tarball and releases the lock.
-        self.assertTrue(any(cmd == f'rm -f /tmp/smile_update-{stamp}.tar.gz' for cmd, _ in host_commands))
+        # Cleanup still removes the temporary host staging directory and releases the lock.
+        self.assertTrue(any(cmd == f'rm -rf -- {host_stage_dir}' for cmd, _ in host_commands))
         self.assertTrue(any(cmd == f'rmdir {deploy.RELEASES}/.deploy.lock' for cmd, _ in host_commands))
 
     def test_package_lock_in_tracked_and_required_bundle(self):
@@ -212,8 +218,12 @@ class TestDeployHardening(unittest.TestCase):
         mock_remote.ssh = MagicMock()
         mock_remote.ssh.open_sftp.return_value = MagicMock()
 
+        host_stage_dir = '/tmp/smile-deploy.Xy34Zw'
+
         def fake_host(cmd, timeout=300, label=None, check=True):
             host_commands.append((cmd, label))
+            if 'mktemp -d' in cmd:
+                return 0, f'{host_stage_dir}\n', ''
             return 0, '', ''
 
         def fake_ex(script, timeout=300, label=None, check=True):
@@ -237,8 +247,8 @@ class TestDeployHardening(unittest.TestCase):
         cmds = [cmd for cmd, _ in host_commands]
         self.assertIn(expected_container_cleanup, cmds)
         self.assertNotIn(bare_host_cleanup, cmds)
-        self.assertIn(f'pct exec {deploy.CID} -- rm -f /tmp/smile_update-{stamp}.tar.gz', cmds)
-        self.assertIn(f'rm -f /tmp/smile_update-{stamp}.tar.gz', cmds)
+        self.assertIn(f'pct exec {deploy.CID} -- rm -rf {deploy.RELEASES}/.stage-{stamp}', cmds)
+        self.assertIn(f'rm -rf -- {host_stage_dir}', cmds)
         self.assertIn(f'rmdir {deploy.RELEASES}/.deploy.lock', cmds)
 
 
