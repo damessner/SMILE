@@ -43,7 +43,7 @@ jobs:
             npm run check:commit -- --ci --base "${{ github.event.before }}" --head "${{ github.sha }}"
           fi
       - name: Guard script unit tests
-        run: node --test scripts/test/pre-commit-check.test.mjs
+        run: npm run test:pre-commit
       - run: npm run lint:design --workspace=client
       - run: npm run lint:a11y --workspace=client
       - name: Accessibility linter unit tests
