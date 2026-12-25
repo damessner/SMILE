@@ -101,11 +101,18 @@ jobs:
           boot_errors = []
           for udid, name, runtime, state in candidates:
               print(f"Trying iPhone simulator: {name} ({udid}) [{runtime}] state={state}", flush=True)
-              boot = subprocess.run(
-                  ["xcrun", "simctl", "boot", udid],
-                  capture_output=True,
-                  text=True,
-              )
+              try:
+                  boot = subprocess.run(
+                      ["xcrun", "simctl", "boot", udid],
+                      capture_output=True,
+                      text=True,
+                      timeout=45,
+                  )
+              except subprocess.TimeoutExpired:
+                  msg = f"{name}[{runtime}] simctl boot timed out after 45s"
+                  print(msg, flush=True)
+                  boot_errors.append(msg)
+                  continue
               if boot.returncode not in (0, 149):
                   msg = f"{name}[{runtime}] boot rc={boot.returncode}: {(boot.stderr or boot.stdout).strip()}"
                   print(msg, flush=True)
@@ -115,15 +122,15 @@ jobs:
                   subprocess.run(
                       ["xcrun", "simctl", "bootstatus", udid, "-b"],
                       check=True,
-                      timeout=90,
+                      timeout=60,
                   )
                   selected = (udid, name, runtime)
                   break
               except subprocess.TimeoutExpired:
-                  msg = f"{name}[{runtime}] bootstatus timed out after 90s"
+                  msg = f"{name}[{runtime}] bootstatus timed out after 60s"
                   print(msg, flush=True)
                   boot_errors.append(msg)
-                  subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
+                  subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True, timeout=15)
               except subprocess.CalledProcessError as exc:
                   msg = f"{name}[{runtime}] bootstatus rc={exc.returncode}"
                   print(msg, flush=True)
@@ -158,6 +165,7 @@ jobs:
               "CODE_SIGN_STYLE=Automatic",
               "DEVELOPMENT_TEAM=",
           ]
+          import threading, time
           tail_lines = []
           error_lines = []
           proc = subprocess.Popen(
@@ -167,6 +175,17 @@ jobs:
               text=True,
               errors="replace",
           )
+          timed_out = [False]
+          def watchdog():
+              time.sleep(240)
+              if proc.poll() is None:
+                  timed_out[0] = True
+                  proc.terminate()
+                  time.sleep(5)
+                  if proc.poll() is None:
+                      proc.kill()
+          t = threading.Thread(target=watchdog, daemon=True)
+          t.start()
           assert proc.stdout is not None
           for line in proc.stdout:
               print(line, end="", flush=True)
@@ -175,13 +194,14 @@ jobs:
                   tail_lines.append(stripped)
                   if len(tail_lines) > 30:
                       tail_lines.pop(0)
-                  if any(k in stripped for k in ("error:", "failed", "FAILED", "Fatal error", "Timed out")):
+                  if any(k in stripped for k in ("error:", "failed", "FAILED", "Fatal error", "Timed out", "Testing started")):
                       error_lines.append(stripped)
           rc = proc.wait()
-          if rc != 0:
+          if rc != 0 or timed_out[0]:
+              label = "xcodebuild test timed out (240s)" if timed_out[0] else f"xcodebuild test failed (exit {rc})"
               summary = " | ".join((error_lines[-8:] if error_lines else tail_lines[-8:]))[:900]
-              print(f"::error title=xcodebuild test failed (exit {rc})::{summary}", flush=True)
-              raise SystemExit(rc)
+              print(f"::error title={label}::{summary}", flush=True)
+              raise SystemExit(rc if rc != 0 else 1)
           PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
