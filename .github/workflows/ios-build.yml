@@ -23,7 +23,7 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   verify-simulator:
@@ -71,6 +71,7 @@ jobs:
             ${{ runner.os }}-xcode-deriveddata-
 
       - name: Run iOS unit tests
+        timeout-minutes: 15
         run: |
           python3 - <<'PY'
           import json
@@ -82,37 +83,59 @@ jobs:
           )
           devices_data = json.loads(devices_raw)["devices"]
 
-          selected = None
+          candidates = []
           for runtime, devs in sorted(devices_data.items(), reverse=True):
               if "iOS" not in runtime:
                   continue
               for d in devs:
                   if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
-                      selected = (d["udid"], d["name"], runtime)
+                      candidates.append((d["udid"], d["name"], runtime, d.get("state")))
                       break
-              if selected:
-                  break
 
-          if not selected:
+          if not candidates:
               raise RuntimeError("No available iPhone simulator found")
 
-          iphone_udid, iphone_name, runtime = selected
-          print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]", flush=True)
+          print("Available iPhone simulator candidates:", candidates, flush=True)
 
-          # Pre-boot the selected simulator so xcodebuild attaches to a ready runtime
-          # instead of racing cold boot / simulator cloning on CI.
-          boot = subprocess.run(
-              ["xcrun", "simctl", "boot", iphone_udid],
-              capture_output=True,
-              text=True,
-          )
-          if boot.returncode not in (0, 149):
-              print(boot.stdout, flush=True)
-              print(boot.stderr, flush=True)
-          subprocess.run(
-              ["xcrun", "simctl", "bootstatus", iphone_udid, "-b"],
-              check=True,
-          )
+          selected = None
+          boot_errors = []
+          for udid, name, runtime, state in candidates:
+              print(f"Trying iPhone simulator: {name} ({udid}) [{runtime}] state={state}", flush=True)
+              boot = subprocess.run(
+                  ["xcrun", "simctl", "boot", udid],
+                  capture_output=True,
+                  text=True,
+              )
+              if boot.returncode not in (0, 149):
+                  msg = f"{name}[{runtime}] boot rc={boot.returncode}: {(boot.stderr or boot.stdout).strip()}"
+                  print(msg, flush=True)
+                  boot_errors.append(msg)
+                  continue
+              try:
+                  subprocess.run(
+                      ["xcrun", "simctl", "bootstatus", udid, "-b"],
+                      check=True,
+                      timeout=90,
+                  )
+                  selected = (udid, name, runtime)
+                  break
+              except subprocess.TimeoutExpired:
+                  msg = f"{name}[{runtime}] bootstatus timed out after 90s"
+                  print(msg, flush=True)
+                  boot_errors.append(msg)
+                  subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True)
+              except subprocess.CalledProcessError as exc:
+                  msg = f"{name}[{runtime}] bootstatus rc={exc.returncode}"
+                  print(msg, flush=True)
+                  boot_errors.append(msg)
+
+          if not selected:
+              summary = f"candidates={[(n, r, s) for _, n, r, s in candidates]} | errors={boot_errors}"[:900]
+              print(f"::error title=iOS Simulator boot failed::{summary}", flush=True)
+              raise SystemExit(1)
+
+          iphone_udid, iphone_name, runtime = selected
+          print(f"Booted iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]", flush=True)
 
           cmd = [
               "xcodebuild",
