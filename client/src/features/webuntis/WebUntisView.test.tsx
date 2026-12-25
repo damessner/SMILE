@@ -1042,19 +1042,21 @@ describe('WebUntisView', () => {
     const onWebUntisAutoSyncChanged = vi.fn();
 
     render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        currentUser={{
-          id: 'teacher-1',
-          username: 'huber',
-          role: 'teacher',
-          teacherId: 10,
-          webuntisAutoSyncCards: false,
-        }}
-        pupils={[]}
-        onWebUntisAutoSyncChanged={onWebUntisAutoSyncChanged}
-      />,
+      <ConfirmProvider>
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          currentUser={{
+            id: 'teacher-1',
+            username: 'huber',
+            role: 'teacher',
+            teacherId: 10,
+            webuntisAutoSyncCards: false,
+          }}
+          pupils={[]}
+          onWebUntisAutoSyncChanged={onWebUntisAutoSyncChanged}
+        />
+      </ConfirmProvider>,
     );
 
     const openConnectBtn = await screen.findByRole('button', {

@@ -43,7 +43,10 @@ import {
   queueWebUntisClassregEvent,
   reconcileWebUntisClassregDeletion,
 } from '../lib/webuntis/sync.js';
-import { loadWebUntisSenderSyncConfig } from '../lib/webuntis/actor-sync.js';
+import {
+  loadWebUntisActorSyncConfig,
+  loadWebUntisSenderSyncConfig,
+} from '../lib/webuntis/actor-sync.js';
 import {
   queueClassEventNotification,
   queueTimeoutEscalationNotification,
