@@ -212,6 +212,8 @@ struct PupilWithData: Codable, Identifiable, Equatable {
     let redCardCount: Int?
     let rankDemotionSteps: Int?
     let finalRank: String?
+    var assignedTeachers: [String: [Int]]? = nil
+    var assignedGroups: [String: String]? = nil
 
     /// Computes the pupil's effective competence rank (finalRank or majority vote, with card demotions applied).
     func effectiveRank(forSubject subjectCode: String? = nil) -> AssessmentRank {

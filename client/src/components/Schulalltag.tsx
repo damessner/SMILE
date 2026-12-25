@@ -24,6 +24,7 @@ import {
   Keyboard,
   CalendarX,
   Footprints,
+  Users,
 } from 'lucide-react';
 import { SchoolClass, PupilWithData, User, RubricCriterion } from '../types';
 
@@ -41,6 +42,12 @@ import {
 } from '../app/refreshCoordinator';
 import { dedupeSubjectCodes, evaluationForSubject, scoreSubject, type AssessmentRank } from '../lib/pupilItems';
 import {
+  getPupilGroupLabel,
+  matchesPupilSearch,
+  resolveTeachingGroupScope,
+  type TeachingGroupFilterMode,
+} from '../lib/teachingGroups';
+import {
   isBrowserOffline,
   isOfflineOrNetworkError,
   isRecoverableMutationError,
@@ -52,7 +59,7 @@ import {
 } from '../services/offlineOutbox';
 import { useToast } from './Toast';
 import { useConfirm } from './ConfirmDialog';
-import { hasOpenDialog, InfoPopover, LiveRegion, SearchInput, focusSafeTarget } from './ui';
+import { hasOpenDialog, InfoPopover, LiveRegion, SearchInput, SegmentedTabs, focusSafeTarget } from './ui';
 import { BehaviorTagBadge } from './BehaviorTagBadge';
 import { Checkbox } from './ui/Checkbox';
 import { Chip } from './ui/Chip';
@@ -261,6 +268,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [quickFilter, setQuickFilter] = useState<'all' | 'flagged' | 'lw'>('all');
   const [filterRank, setFilterRank] = useState<'all' | 'Lehrling' | 'Geselle' | 'Meister'>('all');
+  const [groupFilterMode, setGroupFilterMode] = useState<TeachingGroupFilterMode>('my_group');
   const [sortMode, setSortMode] = useState<PupilSortMode>('name');
   const [expandedPupilId, setExpandedPupilId] = useState<number | null>(null);
   const [activeProfilePupilId, setActiveProfilePupilId] = useState<number | null>(null);
@@ -1755,6 +1763,35 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
       ? currentLesson?.subjectCode || currentLesson?.subject_code
       : null) || currentClass?.mySubjects?.[0]?.code;
 
+  useEffect(() => {
+    setGroupFilterMode('my_group');
+  }, [currentClass?.id, lessonSubjectCode]);
+
+  const teachingGroupScope = useMemo(
+    () =>
+      resolveTeachingGroupScope(
+        pupils,
+        lessonSubjectCode,
+        currentUser.teacherId,
+        groupFilterMode,
+      ),
+    [pupils, lessonSubjectCode, currentUser.teacherId, groupFilterMode],
+  );
+  const {
+    canFilter: canFilterByGroup,
+    isGroupFilterActive,
+    myGroupCount,
+    totalCount: totalPupilCount,
+    scopedPupils,
+  } = teachingGroupScope;
+
+  const handleChangeGroupFilterMode = (mode: TeachingGroupFilterMode) => {
+    if (mode === groupFilterMode) return;
+    setGroupFilterMode(mode);
+    setSelectedPupilIds(new Set());
+    setWholeClassSelectionActive(false);
+  };
+
   const cardsByPupil = useMemo(() => {
     const map = new Map<number, BehaviorCardItem[]>();
     if (!Array.isArray(cards)) return map;
@@ -1880,7 +1917,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     let flaggedCount = 0;
     let activeLwCount = 0;
 
-    for (const p of pupils) {
+    for (const p of scopedPupils) {
       const derived = pupilDerivedById.get(p.id);
       if (!derived) continue;
 
@@ -1894,17 +1931,17 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     }
 
     return { green, yellow, incidents, flaggedCount, activeLwCount };
-  }, [pupils, pupilDerivedById]);
+  }, [scopedPupils, pupilDerivedById]);
 
   // Per-rank counts for the filter segments in the action bar.
   const rankCounts = useMemo(() => {
     const counts: Record<string, number> = { Meister: 0, Geselle: 0, Lehrling: 0, Ausstehend: 0 };
-    for (const p of pupils) {
+    for (const p of scopedPupils) {
       const rank = pupilDerivedById.get(p.id)?.displayedRank ?? 'Ausstehend';
       counts[rank] = (counts[rank] ?? 0) + 1;
     }
     return counts;
-  }, [pupils, pupilDerivedById]);
+  }, [scopedPupils, pupilDerivedById]);
 
   // Filter segments: quick filters + per-rank filters with live counts.
   const filterSegments = useMemo(
@@ -1913,7 +1950,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         {
           key: 'all',
           label: 'Alle',
-          count: pupils.length,
+          count: scopedPupils.length,
           active: quickFilter === 'all' && filterRank === 'all',
           onClick: () => {
             setQuickFilter('all');
@@ -1983,12 +2020,12 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         active: boolean;
         onClick: () => void;
       }>,
-    [pupils.length, classSummary, rankCounts, quickFilter, filterRank],
+    [scopedPupils.length, classSummary, rankCounts, quickFilter, filterRank],
   );
 
   const absentPupilCount = useMemo(
-    () => pupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
-    [pupils, activeAbsenceByPupilId],
+    () => scopedPupils.filter((p) => activeAbsenceByPupilId.has(p.id)).length,
+    [scopedPupils, activeAbsenceByPupilId],
   );
 
   // Filtered and sorted pupils list (before the optional "hide absent" toggle).
@@ -2005,7 +2042,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
     const byName = (a: PupilWithData, b: PupilWithData) =>
       a.fullName.localeCompare(b.fullName, 'de', { sensitivity: 'base' });
 
-    const decorated = pupils
+    const decorated = scopedPupils
       .map((p) => {
         const derived = pupilDerivedById.get(p.id);
         const displayedRank = derived?.displayedRank ?? null;
@@ -2026,9 +2063,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         };
       })
       .filter((entry) => {
-        const matchesSearch = entry.pupil.fullName
-          .toLowerCase()
-          .includes(searchQuery.toLowerCase());
+        const matchesSearch = matchesPupilSearch(entry.pupil, searchQuery, lessonSubjectCode);
         const matchesRank = filterRank === 'all' || entry.displayedRank === filterRank;
         const matchesQuick =
           quickFilter === 'all'
@@ -2064,9 +2099,10 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
     return decorated.map((entry) => entry.pupil);
   }, [
-    pupils,
+    scopedPupils,
     pupilDerivedById,
     searchQuery,
+    lessonSubjectCode,
     quickFilter,
     filterRank,
     sortMode,
@@ -2078,6 +2114,11 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
         ? baseFilteredPupils.filter((p) => !activeAbsenceByPupilId.has(p.id))
         : baseFilteredPupils,
     [baseFilteredPupils, hideAbsent, activeAbsenceByPupilId],
+  );
+
+  const presentFilteredCount = useMemo(
+    () => filteredPupils.filter((p) => !activeAbsenceByPupilId.has(p.id)).length,
+    [filteredPupils, activeAbsenceByPupilId],
   );
 
   const classActiveTimeouts = useMemo(
@@ -2400,7 +2441,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     </h1>
                     {currentLessonMatchesClass ? (
                       <span className="px-2 py-0.5 rounded-full bg-positive/15 text-positive text-2xs font-bold">
-                        In Unterricht
+                        In Unterricht{lessonSubjectCode ? ` · ${lessonSubjectCode}` : ''}
                       </span>
                     ) : (
                       <span className="px-2 py-0.5 rounded-full bg-surface-3 text-on-surface-variant text-2xs font-bold">
@@ -2409,7 +2450,9 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                     )}
                   </div>
                   <p className="text-2xs text-on-surface-variant mt-0.5 truncate">
-                    {pupils.length} Lernende
+                    {isGroupFilterActive
+                      ? `${scopedPupils.length} von ${totalPupilCount} Lernenden`
+                      : `${pupils.length} Lernende`}
                     {currentClass.headTeacher1 ? ` · KV: ${currentClass.headTeacher1}` : ''}
                     {timetableData?.currentLesson
                       ? ` · ${timetableData.period}. Std ${
@@ -2601,7 +2644,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
 
           {/* Unified action bar: search + filter segments | sort + shortcuts + multi-select + LW + scope */}
           <section className="surface-1 rounded-2xl p-2.5 flex flex-col lg:flex-row lg:flex-wrap lg:items-center justify-between gap-2.5 shadow-sm">
-            <div className="flex flex-col sm:flex-row sm:items-center gap-2 flex-1 min-w-[260px]">
+            <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[260px]">
               <SearchInput
                 ref={searchInputRef}
                 value={searchQuery}
@@ -2623,6 +2666,52 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                   </kbd>
                 }
               />
+
+              {canFilterByGroup && (
+                <SegmentedTabs<TeachingGroupFilterMode>
+                  mode="toggle"
+                  variant="custom"
+                  aria-label="Unterrichtsgruppe filtern"
+                  value={groupFilterMode}
+                  onChange={handleChangeGroupFilterMode}
+                  className="inline-flex items-center gap-1 bg-surface-2 border border-hairline p-1 rounded-xl shrink-0 w-fit max-w-full"
+                  itemClassName="pressable min-h-[44px] px-3 py-1.5 rounded-lg text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap tabular transition"
+                  activeItemClassName="bg-(--btn-info-bg) text-(--btn-info-fg) shadow-sm font-bold"
+                  inactiveItemClassName="text-on-surface-variant hover:bg-surface-3 hover:text-on-surface"
+                  items={[
+                    {
+                      value: 'my_group',
+                      label: 'Meine Gruppe',
+                      badge: (
+                        <span
+                          className={`tabular font-semibold ${
+                            groupFilterMode === 'my_group'
+                              ? 'text-(--btn-info-fg) opacity-90'
+                              : 'text-on-surface-muted'
+                          }`}
+                        >
+                          {myGroupCount}
+                        </span>
+                      ),
+                    },
+                    {
+                      value: 'all',
+                      label: 'Ganze Klasse',
+                      badge: (
+                        <span
+                          className={`tabular font-semibold ${
+                            groupFilterMode === 'all'
+                              ? 'text-(--btn-info-fg) opacity-90'
+                              : 'text-on-surface-muted'
+                          }`}
+                        >
+                          {totalPupilCount}
+                        </span>
+                      ),
+                    },
+                  ]}
+                />
+              )}
 
               <div
                 className="flex items-center gap-1 bg-surface-2 border border-hairline p-1 rounded-xl overflow-x-auto no-scrollbar w-fit max-w-full"
@@ -2721,9 +2810,21 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 type="button"
                 disabled={filteredPupils.length === 0}
                 onClick={handleSelectWholeClass}
-                className="pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl bg-surface-2 hover:bg-surface-3 border border-hairline text-on-surface text-2xs font-bold transition disabled:opacity-40 disabled:cursor-not-allowed"
+                data-testid="bulk-select-scope-button"
+                className={`pressable focus-ring h-11 min-h-[44px] px-3 rounded-xl border text-2xs font-bold flex items-center gap-1.5 whitespace-nowrap tabular transition disabled:opacity-40 disabled:cursor-not-allowed ${
+                  isGroupFilterActive
+                    ? 'bg-accent/10 hover:bg-accent/20 border-accent text-accent'
+                    : 'bg-surface-2 hover:bg-surface-3 border-hairline text-on-surface'
+                }`}
               >
-                Ganze Klasse
+                {isGroupFilterActive ? (
+                  <>
+                    <Users className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                    <span>Meine Gruppe ({presentFilteredCount})</span>
+                  </>
+                ) : (
+                  'Ganze Klasse'
+                )}
               </button>
 
               {absentPupilCount > 0 && (
@@ -3044,6 +3145,7 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                 const isKeyboardTarget =
                   shortcutsEnabled && !multiSelectMode && targetPupil?.id === pupil.id;
                 const isSelected = multiSelectMode && selectedPupilIds.has(pupil.id);
+                const pupilGroupLabel = getPupilGroupLabel(pupil, lessonSubjectCode);
                 const activeAbsence = activeAbsenceByPupilId.get(pupil.id);
                 const isAbsent = Boolean(activeAbsence);
                 const absencePillDetails = activeAbsence
@@ -3145,6 +3247,15 @@ export const Schulalltag: React.FC<SchulalltagProps> = ({
                             >
                               {rankLabel}
                             </Chip>
+                            {pupilGroupLabel && (
+                              <Chip
+                                tone="sky"
+                                data-testid="pupil-group-badge"
+                                className="font-mono"
+                              >
+                                {pupilGroupLabel}
+                              </Chip>
+                            )}
                             {activeAbsence &&
                               (absenceReason ? (
                                 <InfoPopover

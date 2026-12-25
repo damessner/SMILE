@@ -69,6 +69,7 @@ struct SchulalltagView: View {
 
     @State private var searchQuery = ""
     @State private var selectedRankFilter: AssessmentRank? = nil
+    @State private var groupFilterMode: TeachingGroupFilterMode = .myGroup
     @State private var hideAbsent = false
     @State private var absenceClockTick = Date()
     @State private var isLoading = false
@@ -206,9 +207,22 @@ struct SchulalltagView: View {
         AbsenceEvaluator.buildActiveAbsenceMap(from: classAbsences, at: absenceClockTick)
     }
 
+    private var teachingGroupScope: TeachingGroupScope {
+        TeachingGroupFilter.resolveScope(
+            pupils: pupils,
+            subjectCode: displayedSubjectCode,
+            teacherId: user.teacherId,
+            mode: groupFilterMode
+        )
+    }
+
     private var baseFilteredPupils: [PupilWithData] {
-        pupils.filter { p in
-            let matchesSearch = searchQuery.isEmpty || p.fullName.localizedCaseInsensitiveContains(searchQuery)
+        teachingGroupScope.scopedPupils.filter { p in
+            let matchesSearch = TeachingGroupFilter.matchesSearch(
+                pupil: p,
+                query: searchQuery,
+                subjectCode: displayedSubjectCode
+            )
             let matchesRank = selectedRankFilter == nil || p.effectiveRank(forSubject: displayedSubjectCode) == selectedRankFilter
             return matchesSearch && matchesRank
         }
@@ -297,7 +311,8 @@ struct SchulalltagView: View {
                                     maxBulkSelection: Self.maxBulkSelection
                                 )
                                 let allSelected = !selectableIds.isEmpty && selectableIds.allSatisfy { selectedPupilIds.contains($0) }
-                                Button(allSelected ? "Auswahl leeren" : "Alle auswählen") {
+                                let bulkSelectLabel = teachingGroupScope.isGroupFilterActive ? "Meine Gruppe" : "Alle auswählen"
+                                Button(allSelected ? "Auswahl leeren" : bulkSelectLabel) {
                                     Haptics.impact(.light)
                                     if allSelected {
                                         selectedPupilIds.removeAll()
@@ -484,9 +499,10 @@ struct SchulalltagView: View {
         }
         .onChange(of: selectedClassId) { _, newId in
             // Switching classes always clears active multi-select, hide-absent toggle,
-            // and stale absence records so teachers never see stale class state.
+            // group filter mode, and stale absence records so teachers never see stale class state.
             onSelectedClassChanged(newId)
             exitSelectionMode()
+            groupFilterMode = .myGroup
             hideAbsent = false
             classAbsences = []
             absencesStatus = newId != nil ? .loading : .idle
@@ -498,6 +514,15 @@ struct SchulalltagView: View {
             if let cid = newId {
                 Task { await loadClassDetails(classId: cid) }
             }
+        }
+        .onChange(of: displayedSubjectCode) { _, _ in
+            groupFilterMode = .myGroup
+            selectedPupilIds.removeAll()
+            wholeClassSelectionActive = false
+        }
+        .onChange(of: groupFilterMode) { _, _ in
+            selectedPupilIds.removeAll()
+            wholeClassSelectionActive = false
         }
     }
 
@@ -537,6 +562,11 @@ struct SchulalltagView: View {
                     RoundedRectangle(cornerRadius: 12)
                         .stroke(Color.blue.opacity(0.35), lineWidth: 1)
                 )
+            }
+
+            // Teaching-Group Segmented Toggle (Meine Gruppe vs Ganze Klasse) for split subjects
+            if teachingGroupScope.canFilter {
+                teachingGroupToggle
             }
 
             // Class Picker & Rank Filters
@@ -651,6 +681,73 @@ struct SchulalltagView: View {
         .foregroundStyle(.secondary)
     }
 
+    private var teachingGroupToggle: some View {
+        HStack(spacing: 4) {
+            teachingGroupToggleButton(
+                title: "Meine Gruppe",
+                count: teachingGroupScope.myGroupCount,
+                mode: .myGroup
+            )
+            teachingGroupToggleButton(
+                title: "Ganze Klasse",
+                count: teachingGroupScope.totalCount,
+                mode: .all
+            )
+        }
+        .padding(3)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.white.opacity(0.10), lineWidth: 1)
+        )
+    }
+
+    private func teachingGroupToggleButton(
+        title: String,
+        count: Int,
+        mode: TeachingGroupFilterMode
+    ) -> some View {
+        let isActive = groupFilterMode == mode
+        return Button {
+            Haptics.impact(.light)
+            groupFilterMode = mode
+        } label: {
+            HStack(spacing: 6) {
+                Text(title)
+                    .font(.caption.weight(.bold))
+                Text("\(count)")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(
+                        isActive ? Color.white.opacity(0.22) : Color.white.opacity(0.08),
+                        in: Capsule()
+                    )
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .background(
+                isActive ? Color(red: 0.02, green: 0.52, blue: 0.78) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8)
+            )
+            .foregroundStyle(isActive ? .white : .secondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func groupBadge(for label: String) -> some View {
+        Text(label)
+            .font(.system(size: 10, weight: .semibold, design: .monospaced))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Color(red: 0.02, green: 0.52, blue: 0.78).opacity(0.22), in: RoundedRectangle(cornerRadius: 5))
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .stroke(Color(red: 0.35, green: 0.76, blue: 0.98).opacity(0.4), lineWidth: 1)
+            )
+            .foregroundStyle(Color(red: 0.48, green: 0.82, blue: 1.0))
+    }
+
     private func absenceBadge(for absence: ActivePupilAbsence) -> some View {
         HStack(spacing: 4) {
             Image(systemName: "calendar.badge.exclamationmark")
@@ -668,6 +765,7 @@ struct SchulalltagView: View {
     @ViewBuilder
     private func pupilRow(for pupil: PupilWithData) -> some View {
         let rank = pupil.effectiveRank(forSubject: displayedSubjectCode)
+        let groupLabel = TeachingGroupFilter.groupLabel(for: pupil, subjectCode: displayedSubjectCode)
         let summary = rowSummaries[pupil.id] ?? .empty
         let activeAbsence = activeAbsenceByPupilId[pupil.id]
         let isSelected = selectedPupilIds.contains(pupil.id)
@@ -706,6 +804,9 @@ struct SchulalltagView: View {
                             Text(rank.rawValue)
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(rank.color)
+                            if let groupLabel {
+                                groupBadge(for: groupLabel)
+                            }
                             if let absence = activeAbsence {
                                 absenceBadge(for: absence)
                             }
@@ -1004,6 +1105,10 @@ struct SchulalltagView: View {
                     Text(rank.rawValue)
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(rank.color)
+
+                    if let groupLabel = TeachingGroupFilter.groupLabel(for: pupil, subjectCode: displayedSubjectCode) {
+                        groupBadge(for: groupLabel)
+                    }
 
                     if let absence = activeAbsence {
                         absenceBadge(for: absence)
