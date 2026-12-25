@@ -313,6 +313,25 @@ class DemoReviewService internal constructor(
 
     fun getClassCards(classId: Int): List<ClassCardItem> = cards.filter { it.classId == classId }
 
+    fun getYellowCardAlerts(): List<YellowCardAlert> =
+        cards
+            .filter { it.cardType == "yellow" }
+            .groupBy { it.pupilId }
+            .mapNotNull { (pupilId, pupilCards) ->
+                if (pupilCards.size < 2) return@mapNotNull null
+                val classId = pupilCards.first().classId
+                val className = classes.firstOrNull { it.id == classId }?.name ?: ""
+                val pupilName = pupilSeeds.firstOrNull { it.id == pupilId }?.fullName ?: "Schüler*in #$pupilId"
+                YellowCardAlert(
+                    pupilId = pupilId,
+                    pupilName = pupilName,
+                    classId = classId,
+                    className = className,
+                    yellowCount = pupilCards.size,
+                )
+            }
+            .sortedByDescending { it.yellowCount }
+
     fun getClassTimeouts(classId: Int): List<TimeoutIncident> = timeouts.filter { it.classId == classId }
 
     fun getActiveTimeouts(): List<TimeoutIncident> = timeouts.filter { it.status == "active" }

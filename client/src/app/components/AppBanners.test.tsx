@@ -150,3 +150,53 @@ describe('AppBanners WebUntis sync error banner', () => {
     expect(onRetry).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('AppBanners yellow-card alert banner', () => {
+  it('renders active yellowAlerts, triggers callbacks, and can be dismissed', () => {
+    const onSelectYellowAlert = vi.fn();
+    const onOpenKvDigest = vi.fn();
+    const alerts = [
+      { pupil_id: 10, pupil_name: 'Lukas Gruber', class_id: 3, class_name: '3a', yellow_count: 2 },
+      { pupil_id: 11, pupil_name: 'Mia Hofer', class_id: 3, class_name: '3a', yellow_count: 2 },
+    ];
+
+    const { rerender } = render(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={alerts}
+        onRetryAlerts={vi.fn()}
+        onSelectYellowAlert={onSelectYellowAlert}
+        onOpenKvDigest={onOpenKvDigest}
+        isLockedByConference={false}
+      />,
+    );
+
+    const banner = screen.getByTestId('yellow-card-alert-banner');
+    expect(banner).toHaveTextContent('Gelbe-Karten-Hinweis · 2 Schüler*innen ab 2 Gelben Karten');
+
+    const pupilBtn = screen.getByRole('button', { name: 'Lukas Gruber (3a · 2 Gelbe)' });
+    fireEvent.click(pupilBtn);
+    expect(onSelectYellowAlert).toHaveBeenCalledWith(alerts[0]);
+
+    const kvBtn = screen.getByRole('button', { name: 'KV-Übersicht öffnen' });
+    fireEvent.click(kvBtn);
+    expect(onOpenKvDigest).toHaveBeenCalledTimes(1);
+
+    // Dismissing hides the banner for the current alert set
+    fireEvent.click(screen.getByRole('button', { name: 'Hinweis schließen' }));
+    expect(screen.queryByTestId('yellow-card-alert-banner')).toBeNull();
+
+    // New alert count causes the banner to reappear
+    rerender(
+      <AppBanners
+        yellowAlertError={null}
+        yellowAlerts={[{ ...alerts[0]!, yellow_count: 3 }, alerts[1]!]}
+        onRetryAlerts={vi.fn()}
+        onSelectYellowAlert={onSelectYellowAlert}
+        onOpenKvDigest={onOpenKvDigest}
+        isLockedByConference={false}
+      />,
+    );
+    expect(screen.getByTestId('yellow-card-alert-banner')).toBeInTheDocument();
+  });
+});

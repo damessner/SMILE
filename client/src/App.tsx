@@ -30,6 +30,7 @@ import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
+import { KvDigestDrawer } from './app/components/KvDigestDrawer';
 import { WebUntisOutboxDrawer } from './app/components/WebUntisOutboxDrawer';
 import { MainContent } from './app/components/MainContent';
 import { AppModals } from './app/components/AppModals';
@@ -73,6 +74,7 @@ export function App() {
   const [lwActiveCount, setLwActiveCount] = useState(0);
   const [classSelectVersion, setClassSelectVersion] = useState(0);
   const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
+  const [kvDigestOpen, setKvDigestOpen] = useState(false);
   const [webUntisDrawerOpen, setWebUntisDrawerOpen] = useState(false);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
@@ -210,6 +212,7 @@ export function App() {
     if (prevUserId !== nextUserId) {
       resetModals();
       setOutboxDrawerOpen(false);
+      setKvDigestOpen(false);
       setWebUntisDrawerOpen(false);
     }
 
@@ -292,9 +295,11 @@ export function App() {
   const isAccountAdministrator = isSchoolLeadership;
   const isSystemAdministrator = currentUser?.role === 'admin';
   const canAccessConference = isSchoolLeadership;
-  const { pendingTimeoutCount, refreshPendingTimeoutCount } = useTimeoutEscalations(
+  const hasKvClass = useMemo(() => classes.some((c) => Boolean(c.isKv)), [classes]);
+  const { pendingTimeoutCount, escalations, refreshPendingTimeoutCount } = useTimeoutEscalations(
     currentUser,
     isSchoolLeadership,
+    hasKvClass,
   );
   const webUntis = useWebUntisOutbox(currentUser, toast);
 
@@ -359,6 +364,59 @@ export function App() {
   const navIsViewingClass = isStatisticsTab
     ? statisticsScope !== 'all'
     : !(activeTab === 'schulalltag' && schulalltagView !== 'class');
+  const showKvDigestButton = Boolean(navIsViewingClass && navCurrentClass?.isKv);
+
+  const kvDigestBadgeCount = useMemo(() => {
+    if (!navCurrentClass?.isKv) return 0;
+    const alertCount = yellowAlerts.filter(
+      (a) => a.class_id === navCurrentClass.id || a.class_name === navCurrentClass.name,
+    ).length;
+    const pendingEscCount = (escalations?.pendingEscalations ?? []).filter(
+      (e) =>
+        ('classId' in e && e.classId === navCurrentClass.id) ||
+        e.className === navCurrentClass.name,
+    ).length;
+    return alertCount + pendingEscCount;
+  }, [navCurrentClass, yellowAlerts, escalations]);
+
+  useEffect(() => {
+    if (!navCurrentClass?.isKv) {
+      setKvDigestOpen(false);
+    }
+  }, [navCurrentClass?.id, navCurrentClass?.isKv]);
+
+  const handleJumpToPupil = useCallback(
+    (_pupilId: number, _pupilName: string, classId?: number) => {
+      setKvDigestOpen(false);
+      if (classId && classId !== selectedClassId && classes.some((c) => c.id === classId)) {
+        classData.setSelectedClassId(classId);
+        setClassSelectVersion((v) => v + 1);
+      }
+      setSchulalltagView('class');
+      setActiveTab('schulalltag');
+    },
+    [selectedClassId, classes, classData.setSelectedClassId, setActiveTab],
+  );
+
+  const handleSelectYellowAlert = useCallback(
+    (alert: { pupil_id: number; pupil_name: string; class_id?: number; class_name: string }) => {
+      const targetClass =
+        classes.find((c) => (alert.class_id ? c.id === alert.class_id : c.name === alert.class_name)) ??
+        null;
+      if (targetClass && targetClass.id !== selectedClassId) {
+        classData.setSelectedClassId(targetClass.id);
+        setClassSelectVersion((v) => v + 1);
+      }
+      if (targetClass?.isKv) {
+        setSchulalltagView('class');
+        setActiveTab('schulalltag');
+        setKvDigestOpen(true);
+      } else {
+        handleJumpToPupil(alert.pupil_id, alert.pupil_name, targetClass?.id);
+      }
+    },
+    [classes, selectedClassId, classData.setSelectedClassId, setActiveTab, handleJumpToPupil],
+  );
 
   // "Heute: 3. Std · D 3a" chip on the right of the class nav bar.
   const currentLesson = classData.timetableSnapshot?.currentLesson;
@@ -557,6 +615,9 @@ export function App() {
                 }
               }}
               isViewingClass={navIsViewingClass}
+              showKvDigest={showKvDigestButton}
+              kvDigestBadgeCount={kvDigestBadgeCount}
+              onOpenKvDigest={() => setKvDigestOpen(true)}
               onSelectClass={(classId) => {
                 if (isStatisticsTab) {
                   withViewTransition(() => setStatisticsScope(classId));
@@ -579,13 +640,10 @@ export function App() {
 
       <AppBanners
         yellowAlertError={yellowAlertError}
-        yellowAlerts={yellowAlerts as Array<{
-          pupil_id: number;
-          pupil_name: string;
-          class_name: string;
-          yellow_count: number;
-        }>}
+        yellowAlerts={yellowAlerts}
         onRetryAlerts={() => void refreshYellowCardAlerts()}
+        onSelectYellowAlert={handleSelectYellowAlert}
+        onOpenKvDigest={showKvDigestButton ? () => setKvDigestOpen(true) : undefined}
         isLockedByConference={live.isLockedByConference}
         isOnline={isOnline}
         connectionError={live.connectionError}
@@ -601,6 +659,18 @@ export function App() {
         onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
         onOpenWebUntisDrawer={() => setWebUntisDrawerOpen(true)}
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
+      />
+
+      <KvDigestDrawer
+        isOpen={kvDigestOpen}
+        currentClass={navCurrentClass}
+        pupils={pupils}
+        yellowAlerts={yellowAlerts}
+        escalations={escalations}
+        initialCards={behaviorData.cards}
+        classTimeouts={behaviorData.classTimeouts}
+        onClose={() => setKvDigestOpen(false)}
+        onJumpToPupil={handleJumpToPupil}
       />
 
       <WebUntisOutboxDrawer

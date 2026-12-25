@@ -360,6 +360,17 @@ data class TimeoutIncident(
     val isNoShow: Boolean get() = status == "no_show"
 }
 
+// MARK: - KV Daily Digest (Yellow-Card Alerts)
+
+@Serializable
+data class YellowCardAlert(
+    @SerialName("pupil_id") val pupilId: Int,
+    @SerialName("pupil_name") val pupilName: String,
+    @SerialName("class_id") val classId: Int? = null,
+    @SerialName("class_name") val className: String,
+    @SerialName("yellow_count") val yellowCount: Int,
+)
+
 @Serializable
 data class TimeoutHistoryPage(
     val items: List<TimeoutIncident> = emptyList(),
@@ -653,6 +664,7 @@ data class TimeoutEscalationsResponse(
     val pendingEscalations: List<TimeoutEscalationItem> = emptyList(),
     val handledEscalations: List<TimeoutEscalationItem> = emptyList(),
     val totalPendingCount: Int = pendingEscalations.size,
+    val readOnly: Boolean? = null,
 )
 
 data class UpdateTimeoutEscalationRequest(

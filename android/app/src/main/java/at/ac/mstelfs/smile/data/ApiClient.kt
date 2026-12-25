@@ -62,6 +62,8 @@ interface SmileApi {
     suspend fun getClassPupils(classId: Int): ClassPupilsResponse
     suspend fun getBehaviorTags(targetType: String? = null): List<BehaviorTag>
     suspend fun getClassCards(classId: Int): List<ClassCardItem>
+    suspend fun getYellowCardAlerts(): List<YellowCardAlert> = emptyList()
+    suspend fun getTimeoutEscalations(): TimeoutEscalationsResponse? = null
     suspend fun getClassTimeouts(classId: Int): List<TimeoutIncident>
     suspend fun getActiveTimeouts(): List<TimeoutIncident>
     suspend fun getTimeoutHistory(): List<TimeoutIncident>
@@ -699,6 +701,11 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
     override suspend fun getClassCards(classId: Int): List<ClassCardItem> {
         if (isDemoMode.value) return demoService.getClassCards(classId)
         return request("/cards/class/$classId")
+    }
+
+    override suspend fun getYellowCardAlerts(): List<YellowCardAlert> {
+        if (isDemoMode.value) return demoService.getYellowCardAlerts()
+        return request("/cards/alerts")
     }
 
     suspend fun issueCard(

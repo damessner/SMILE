@@ -630,6 +630,11 @@ final class APIClient: ObservableObject {
         return try await request("/cards/class/\(classId)")
     }
 
+    func getYellowCardAlerts() async throws -> [YellowCardAlert] {
+        if isDemoMode { return demoService.getYellowCardAlerts() }
+        return try await request("/cards/alerts")
+    }
+
     func issueCard(
         pupilId: Int,
         classId: Int,

@@ -434,6 +434,18 @@ struct TimeoutHistoryPage: Codable, Equatable {
     let hasMore: Bool
 }
 
+// MARK: - KV Daily Digest (Yellow-Card Alerts & Read-Only Escalations)
+
+struct YellowCardAlert: Codable, Identifiable, Equatable {
+    let pupil_id: Int
+    let pupil_name: String
+    let class_id: Int?
+    let class_name: String
+    let yellow_count: Int
+
+    var id: String { "\(pupil_id)-\(class_name)" }
+}
+
 // MARK: - School-Wide Behavior Tags & Bulk Cards
 
 struct BehaviorTag: Codable, Identifiable, Equatable {
@@ -794,6 +806,7 @@ struct TimeoutEscalationsResponse: Codable, Equatable {
     let pendingEscalations: [TimeoutEscalationItem]
     let handledEscalations: [TimeoutEscalationItem]
     let totalPendingCount: Int
+    var readOnly: Bool? = nil
 }
 
 struct UpdateTimeoutEscalationRequest: Equatable {

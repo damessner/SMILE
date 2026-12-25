@@ -436,6 +436,27 @@ final class DemoReviewService {
         cards.filter { $0.class_id == classId }
     }
 
+    func getYellowCardAlerts() -> [YellowCardAlert] {
+        var counts: [Int: (classId: Int, count: Int)] = [:]
+        for card in cards where card.card_type == "yellow" {
+            let existing = counts[card.pupil_id]
+            counts[card.pupil_id] = (card.class_id, (existing?.count ?? 0) + 1)
+        }
+        return counts.compactMap { pupilId, info in
+            guard info.count >= 2 else { return nil }
+            let className = classes.first(where: { $0.id == info.classId })?.name ?? ""
+            let pupilName = pupilSeeds.first(where: { $0.id == pupilId })?.fullName ?? "Schüler*in #\(pupilId)"
+            return YellowCardAlert(
+                pupil_id: pupilId,
+                pupil_name: pupilName,
+                class_id: info.classId,
+                class_name: className,
+                yellow_count: info.count
+            )
+        }
+        .sorted { $0.yellow_count > $1.yellow_count }
+    }
+
     func getClassTimeouts(classId: Int) -> [TimeoutIncident] {
         timeouts.filter { $0.class_id == classId }
     }

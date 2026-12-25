@@ -417,7 +417,8 @@ const FIXTURES: Record<string, unknown> = {
     canRate: true,
   }),
   getClassCards: (classId: number) => (classId === 3 ? CARDS_3A : classId === 1 ? CARDS_1A : []),
-  getYellowCardAlerts: [{ pupil_id: 103, pupil_name: 'Anna Hofer', class_name: '3a', yellow_count: 2 }],
+  getPupilCardHistory: (pupilId: number) => [...CARDS_3A, ...CARDS_1A].filter((c) => c.pupil_id === pupilId),
+  getYellowCardAlerts: [{ pupil_id: 108, pupil_name: 'Lukas Gruber', class_id: 3, class_name: '3a', yellow_count: 2 }],
   getCurrentTimetable: TIMETABLE,
   getTimeoutIntakeContext: () => ({
     date: new Date().toISOString().slice(0, 10),
@@ -501,7 +502,27 @@ const FIXTURES: Record<string, unknown> = {
     truncated: false,
   }),
   getClassTimeouts: (classId: number) => (classId === 3 ? CLASS_TIMEOUTS_3A : []),
-  getTimeoutEscalations: { totalPendingCount: 2, escalations: [] },
+  getTimeoutEscalations: {
+    totalPendingCount: 1,
+    readOnly: false,
+    pendingEscalations: [
+      {
+        id: 'esc-demo-1',
+        pupilId: 105,
+        pupilName: 'Lukas Berger',
+        classId: 3,
+        className: '3a',
+        milestoneCount: 3,
+        totalTimeouts: 3,
+        status: 'contact_pending',
+        handledByShort: 'SLC',
+        handledByName: 'M. Berg',
+        notes: 'Elterngespräch angefragt',
+        timeoutsHistory: [],
+      },
+    ],
+    handledEscalations: [],
+  },
   getStatistics: STATISTICS,
   getStatisticsIncidents: (query: Record<string, unknown> = {}) => {
     const sampleItems = [

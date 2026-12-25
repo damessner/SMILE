@@ -21,6 +21,7 @@ badRequest,
 findPupilInClass,
 forbid,
 getClassAccess,
+getKvClassIds,
 getPupil,
 getTeacher,
 hasPersistedTeacherActor,
@@ -2043,14 +2044,24 @@ function buildHistoryWhereClause(
   /**
    * GET /api/timeouts/escalations — pupils at 3, 6, 9, ... timeouts.
    *
-   * Restricted to school leadership: this is the pupil-consequence view that drives
-   * parent contact. It was previously readable by every teacher.
+   * School leadership sees all school-wide escalations (`readOnly: false`).
+   * Non-leadership homeroom teachers (`isKv`) see read-only escalations filtered
+   * strictly to pupils currently enrolled in their KV classes (`readOnly: true`).
+   * All other teachers receive HTTP 403.
    */
   fastify.get('/escalations', { preValidation: [fastify.authenticate] }, async (request, reply) => {
     const user = requireAuth(request);
 
-    if (!(await isSchoolLeader(user))) {
-      return reply.status(403).send({ error: 'Nur die Schulleitung darf die Eskalationsübersicht einsehen.' });
+    const leader = await isSchoolLeader(user);
+    let scopedClassIds: number[] | null = null;
+    if (!leader) {
+      const kvClassIds = await getKvClassIds(user);
+      if (kvClassIds.length === 0) {
+        return reply
+          .status(403)
+          .send({ error: 'Nur die Schulleitung oder Klassenvorstände dürfen die Eskalationsübersicht einsehen.' });
+      }
+      scopedClassIds = kvClassIds;
     }
 
     // The escalation is a property of the PUPIL, not of one class.
@@ -2076,10 +2087,11 @@ function buildHistoryWhereClause(
          JOIN pupils p          ON p.id  = ti.pupil_id
          JOIN school_classes sc ON sc.id = p.class_id
         WHERE ti.kind = 'timeout'
+          AND ($2::int[] IS NULL OR sc.id = ANY($2::int[]))
         GROUP BY p.id, p.full_name, sc.id, sc.name
        HAVING COUNT(ti.id) >= $1
         ORDER BY total_timeouts DESC, p.full_name ASC`,
-      [config.escalationStep],
+      [config.escalationStep, scopedClassIds],
     );
 
     const candidatePupilIds = candidates.rows.map((candidate) => candidate.pupil_id);
@@ -2228,6 +2240,7 @@ function buildHistoryWhereClause(
       pendingEscalations,
       handledEscalations,
       totalPendingCount: pendingEscalations.length,
+      readOnly: !leader,
     });
   });
 

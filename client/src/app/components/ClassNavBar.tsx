@@ -1,4 +1,4 @@
-import { Clock, GraduationCap } from 'lucide-react';
+import { ClipboardList, Clock, GraduationCap } from 'lucide-react';
 import { Chip, StatusIndicator } from '../../components/ui';
 import type { SchoolClass } from '../../types';
 
@@ -17,6 +17,10 @@ export interface ClassNavBarProps {
   onSelectAll?: () => void;
   isViewingClass?: boolean;
   onSelectClass: (classId: number) => void;
+  /** Show the KV-Übersicht drawer button when viewing a class where isKv is true. */
+  showKvDigest?: boolean;
+  kvDigestBadgeCount?: number;
+  onOpenKvDigest?: () => void;
 }
 
 /**
@@ -37,6 +41,9 @@ export function ClassNavBar({
   onSelectAll,
   isViewingClass = true,
   onSelectClass,
+  showKvDigest = false,
+  kvDigestBadgeCount = 0,
+  onOpenKvDigest,
 }: ClassNavBarProps) {
   return (
     <nav
@@ -83,7 +90,18 @@ export function ClassNavBar({
                 />
               )}
               <span className="tracking-tight">{cls.name}</span>
-              {subs.length > 0 ? (
+              {cls.isKv && (
+                isSelected ? (
+                  <span className="text-2xs px-1.5 py-0.5 rounded-md font-bold bg-surface-0/80 text-info">
+                    KV
+                  </span>
+                ) : (
+                  <Chip tone="purple" className="px-1.5 rounded-md">
+                    KV
+                  </Chip>
+                )
+              )}
+              {subs.length > 0 && (
                 <span className="flex items-center gap-1">
                   {subs.map((s) => (
                     <span
@@ -101,17 +119,7 @@ export function ClassNavBar({
                     </span>
                   ))}
                 </span>
-              ) : cls.isKv ? (
-                isSelected ? (
-                  <span className="text-2xs px-1.5 py-0.5 rounded-md font-bold bg-on-accent/15 text-on-accent">
-                    KV
-                  </span>
-                ) : (
-                  <Chip tone="purple" className="px-1.5 rounded-md">
-                    KV
-                  </Chip>
-                )
-              ) : null}
+              )}
             </button>
           );
         })}
@@ -139,10 +147,10 @@ export function ClassNavBar({
         )}
       </div>
 
-      <div className="hidden md:flex items-center gap-2 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         {currentLessonLabel && (
           <span
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-hairline text-2xs font-semibold text-on-surface-variant"
+            className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-2 border border-hairline text-2xs font-semibold text-on-surface-variant"
             title="Aktuelle Unterrichtsstunde laut Stundenplan"
           >
             <Clock className="w-3.5 h-3.5 text-accent" aria-hidden="true" />
@@ -150,9 +158,24 @@ export function ClassNavBar({
           </span>
         )}
         {currentClass && isViewingClass && (
-          <span className="text-2xs text-on-surface-variant font-medium tabular whitespace-nowrap">
+          <span className="hidden md:inline text-2xs text-on-surface-variant font-medium tabular whitespace-nowrap">
             {pupilCount} Schüler*innen
           </span>
+        )}
+        {showKvDigest && onOpenKvDigest && (
+          <button
+            type="button"
+            onClick={onOpenKvDigest}
+            className="pressable focus-ring min-h-[36px] px-3 py-1.5 rounded-xl bg-surface-2 hover:bg-surface-bright text-on-surface border border-accent/40 text-xs font-semibold inline-flex items-center gap-2 transition shrink-0"
+          >
+            <ClipboardList className="w-4 h-4 text-accent shrink-0" aria-hidden="true" />
+            <span className="whitespace-nowrap">KV-Übersicht</span>
+            {kvDigestBadgeCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-accent text-on-accent text-2xs font-bold tabular-nums leading-none">
+                {kvDigestBadgeCount}
+              </span>
+            )}
+          </button>
         )}
       </div>
     </nav>
