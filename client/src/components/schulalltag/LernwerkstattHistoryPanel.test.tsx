@@ -424,4 +424,83 @@ describe('LernwerkstattHistoryPanel', () => {
     expect(screen.queryByRole('button', { name: 'Suche leeren' })).not.toBeInTheDocument();
     expect(document.activeElement).toBe(searchInput);
   });
+
+  it('groups custom date range inputs in a fieldset and links dateRangeError via aria-invalid and aria-describedby', async () => {
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: 'custom' } });
+
+    const group = screen.getByRole('group', { name: 'Benutzerdefinierter Zeitraum' });
+    expect(group.tagName).toBe('FIELDSET');
+
+    const fromInput = screen.getByLabelText('Von Datum');
+    const toInput = screen.getByLabelText('Bis Datum');
+    expect(group).toContainElement(fromInput);
+    expect(group).toContainElement(toInput);
+    expect(fromInput).not.toHaveAttribute('aria-invalid');
+    expect(toInput).not.toHaveAttribute('aria-invalid');
+    expect(fromInput).not.toHaveAttribute('aria-describedby');
+    expect(toInput).not.toHaveAttribute('aria-describedby');
+
+    fireEvent.change(fromInput, { target: { value: '2026-12-20' } });
+    fireEvent.change(toInput, { target: { value: '2026-12-10' } });
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Das Startdatum darf nicht nach dem Enddatum liegen.');
+    const alertId = alert.getAttribute('id');
+    expect(alertId).toBeTruthy();
+
+    expect(fromInput).toHaveAttribute('aria-invalid', 'true');
+    expect(toInput).toHaveAttribute('aria-invalid', 'true');
+    expect(fromInput).toHaveAttribute('aria-describedby', alertId);
+    expect(toInput).toHaveAttribute('aria-describedby', alertId);
+
+    // Fixing either date clears aria-invalid and aria-describedby on both inputs
+    fireEvent.change(toInput, { target: { value: '2026-12-22' } });
+
+    await waitFor(() => {
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+    expect(fromInput).not.toHaveAttribute('aria-invalid');
+    expect(toInput).not.toHaveAttribute('aria-invalid');
+    expect(fromInput).not.toHaveAttribute('aria-describedby');
+    expect(toInput).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('does not mark custom date range inputs as aria-invalid when a backend filterError occurs', async () => {
+    getTimeoutHistoryMock.mockRejectedValue(new Error('Verlauf konnte nicht geladen werden.'));
+
+    render(
+      <LernwerkstattHistoryPanel
+        defaultHistory={[]}
+        classes={CLASSES}
+        refreshKey={0}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText('Zeitraum filtern'), { target: { value: 'custom' } });
+    const fromInput = screen.getByLabelText('Von Datum');
+    const toInput = screen.getByLabelText('Bis Datum');
+
+    fireEvent.change(fromInput, { target: { value: '2026-09-01' } });
+    fireEvent.change(toInput, { target: { value: '2026-12-15' } });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Verlauf konnte nicht geladen werden.');
+    expect(alert).not.toHaveAttribute('id');
+    expect(fromInput).not.toHaveAttribute('aria-invalid');
+    expect(toInput).not.toHaveAttribute('aria-invalid');
+    expect(fromInput).not.toHaveAttribute('aria-describedby');
+    expect(toInput).not.toHaveAttribute('aria-describedby');
+  });
 });

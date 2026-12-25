@@ -14,6 +14,7 @@ import { useToast } from './Toast';
 import { Button } from './ui/Button';
 import { Chip } from './ui/Chip';
 import { Dialog } from './ui/Dialog';
+import { FormField } from './ui/FormField';
 import { StatusBanner } from './ui/StatusBanner';
 
 interface Props {
@@ -405,15 +406,15 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
                       }}
                       className="flex flex-col gap-2 rounded-xl border border-hairline bg-surface-1 p-3 sm:flex-row sm:items-end"
                     >
-                      <div className="flex-1 space-y-1">
-                        <label
-                          htmlFor={`admin-email-${account.id}`}
-                          className="block text-xs font-semibold text-on-surface-muted"
-                        >
-                          Wiederherstellungs-E-Mail für {account.username}
-                        </label>
+                      <FormField
+                        id={`admin-email-${account.id}`}
+                        label={`Wiederherstellungs-E-Mail für ${account.username}`}
+                        error={emailError}
+                        className="flex-1 space-y-1"
+                        labelClassName="block text-xs font-semibold text-on-surface-muted"
+                        errorClassName="text-xs font-semibold text-critical"
+                      >
                         <input
-                          id={`admin-email-${account.id}`}
                           type="email"
                           value={emailDraft}
                           onChange={(e) => {
@@ -422,15 +423,9 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
                           }}
                           placeholder="vorname.nachname@schule.at"
                           disabled={isSavingEmail}
-                          aria-invalid={Boolean(emailError) || undefined}
                           className="field min-h-[38px] w-full rounded-lg bg-surface-0 px-3 text-sm focus:border-amber-400 focus-ring"
                         />
-                        {emailError && (
-                          <p role="alert" className="text-xs font-semibold text-critical">
-                            {emailError}
-                          </p>
-                        )}
-                      </div>
+                      </FormField>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <Button
                           type="submit"
