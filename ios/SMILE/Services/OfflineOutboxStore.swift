@@ -229,7 +229,6 @@ final class OfflineOutboxStore: ObservableObject {
     }
 
     deinit {
-        pendingDiscardTask?.cancel()
         monitor?.cancel()
     }
 
@@ -297,6 +296,7 @@ final class OfflineOutboxStore: ObservableObject {
             return nil
         }
         let entry = entries.remove(at: idx)
+        let entryId = entry.id
         pendingDiscard = entry
         pendingDiscardIndex = idx
         let clampedSeconds = max(0, undoWindow)
@@ -304,7 +304,7 @@ final class OfflineOutboxStore: ObservableObject {
             let nanos = UInt64(clampedSeconds * 1_000_000_000)
             try? await Task.sleep(nanoseconds: nanos)
             guard !Task.isCancelled else { return }
-            self?.commitPendingDiscard(expectedId: entry.id)
+            self?.commitPendingDiscard(expectedId: entryId)
         }
         return entry
     }
