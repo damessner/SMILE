@@ -479,15 +479,6 @@ final class APIClient: ObservableObject {
         }
     }
 
-    /// For write endpoints whose response body the app does not need.
-    private func requestWithoutResponse(
-        _ path: String,
-        method: String = "POST",
-        body: [String: Any]? = nil
-    ) async throws {
-        _ = try await perform(path, method: method, body: body)
-    }
-
     private func canQueueClassroomWrite(path: String) -> Bool {
         guard let user = currentUser else { return false }
         if isDemoMode || user.viewAs == true { return false }
