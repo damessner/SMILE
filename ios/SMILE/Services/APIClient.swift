@@ -559,7 +559,7 @@ final class APIClient: ObservableObject {
         }
         let trimmed = email?.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized: String? = (trimmed?.isEmpty == false) ? trimmed : nil
-        let body: [String: Any] = ["email": normalized ?? NSNull()]
+        let body: [String: Any] = normalized.map { ["email": $0] } ?? ["email": NSNull()]
         let res: RecoveryEmailResponse = try await request(
             "/auth/me/email",
             method: "PUT",
@@ -794,7 +794,7 @@ final class APIClient: ObservableObject {
         }
         let active: [[String: Any]] = subscriptions
             .filter(\.hasAnyFlag)
-            .map { sub in
+            .map { sub -> [String: Any] in
                 [
                     "classId": sub.classId,
                     "green": sub.green,

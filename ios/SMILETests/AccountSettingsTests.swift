@@ -114,7 +114,7 @@ final class AccountSettingsTests: XCTestCase {
         XCTAssertEqual(try APIClient.buildURLRequest(baseURL: base, path: "/webuntis/account/disconnect", method: "POST").httpMethod, "POST")
         XCTAssertEqual(try APIClient.buildURLRequest(baseURL: base, path: "/webuntis/auto-sync-cards", method: "PUT", body: ["enabled": true]).httpMethod, "PUT")
         XCTAssertEqual(try APIClient.buildURLRequest(baseURL: base, path: "/webuntis/outbox/failed", method: "DELETE").httpMethod, "DELETE")
-        XCTAssertEqual(try APIClient.buildURLRequest(baseURL: base, path: "/notifications/preferences", method: "PUT", body: ["email": "", "subscriptions": []]).httpMethod, "PUT")
+        XCTAssertEqual(try APIClient.buildURLRequest(baseURL: base, path: "/notifications/preferences", method: "PUT", body: ["email": "", "subscriptions": [[String: Any]]()]).httpMethod, "PUT")
         XCTAssertEqual(try APIClient.buildURLRequest(baseURL: base, path: "/auth/me/email", method: "PUT", body: ["email": NSNull()]).httpMethod, "PUT")
     }
 }

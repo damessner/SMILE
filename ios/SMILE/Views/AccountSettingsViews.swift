@@ -177,7 +177,7 @@ struct WebUntisSettingsView: View {
                     let isServiceConnected = status?.connected == true
                     LabeledContent("Status") {
                         Text(isServiceConnected ? "Verbunden (Dienstkonto)" : "Nicht verbunden")
-                            .foregroundStyle(isServiceConnected ? .green : .orange)
+                            .foregroundStyle(isServiceConnected ? Color.green : Color.orange)
                             .fontWeight(.semibold)
                     }
                     if let school = status?.school, !school.isEmpty {
@@ -256,7 +256,7 @@ struct WebUntisSettingsView: View {
                         HStack {
                             Text("\(outbox.failedCount) fehlgeschlagen · \(outbox.pendingCount) ausstehend")
                                 .font(.caption.weight(.semibold))
-                                .foregroundStyle(outbox.failedCount > 0 ? .orange : .secondary)
+                                .foregroundStyle(outbox.failedCount > 0 ? Color.orange : Color.secondary)
                             Spacer()
                         }
 
@@ -348,7 +348,7 @@ struct WebUntisSettingsView: View {
                 Spacer()
                 Text(outboxStatusLabel(item.status))
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(item.status == "failed" ? .red : .orange)
+                    .foregroundStyle(item.status == "failed" ? Color.red : Color.orange)
             }
 
             Text(metaParts.joined(separator: " · "))
