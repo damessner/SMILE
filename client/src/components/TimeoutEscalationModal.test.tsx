@@ -628,6 +628,118 @@ describe('TimeoutEscalationModal', () => {
     expect(document.getElementById('completed-escalation-reopen-12-6')).toBeInTheDocument();
   });
 
+  it('exposes aria-current="step" and sr-only status text in LifecycleStepper across open, in-progress, and completed cards', async () => {
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: null,
+          pupilId: 10,
+          pupilName: 'Lukas Berger',
+          classId: 3,
+          className: '2A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'open',
+          contactAttempts: 0,
+          timeoutsHistory: [],
+        },
+        {
+          id: 'esc-11',
+          pupilId: 11,
+          pupilName: 'Sofia Gruber',
+          classId: 4,
+          className: '3B',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'contact_pending',
+          contactChannel: 'phone',
+          contactAttempts: 1,
+          parentContactedAt: '2026-12-11T09:15:00.000Z',
+          timeoutsHistory: [],
+        },
+        {
+          id: 'esc-12',
+          pupilId: 12,
+          pupilName: 'Jonas Kral',
+          classId: 5,
+          className: '4A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'scheduled',
+          contactChannel: 'email',
+          contactAttempts: 1,
+          parentContactedAt: '2026-12-11T09:15:00.000Z',
+          scheduledFor: '2026-12-15T13:00:00.000Z',
+          timeoutsHistory: [],
+        },
+      ],
+      handledEscalations: [
+        {
+          id: 'esc-13',
+          pupilId: 13,
+          pupilName: 'Mia Hofbauer',
+          classId: 4,
+          className: '3B',
+          milestoneCount: 6,
+          totalTimeouts: 6,
+          status: 'completed',
+          handledAt: '2026-12-09T14:30:00.000Z',
+          completedAt: '2026-12-09T14:30:00.000Z',
+          handledByShort: 'MED',
+          handledByName: 'Dir. Messner',
+          timeoutsHistory: [],
+        },
+      ],
+      totalPendingCount: 3,
+    });
+
+    render(<TimeoutEscalationModal onClose={vi.fn()} />);
+
+    // Open card: Elternkontakt is active, Nachholtermin and Abgeschlossen are idle
+    const openSection = (await screen.findByText('Lukas Berger')).closest('section')!;
+    const openStepper = within(openSection).getByRole('list', { name: 'Eskalationsfortschritt' });
+    const openSteps = within(openStepper).getAllByRole('listitem');
+    expect(openSteps).toHaveLength(3);
+    expect(openSteps[0]).toHaveAttribute('aria-current', 'step');
+    expect(openSteps[0]).toHaveTextContent('Elternkontakt: Aktueller Schritt');
+    expect(openSteps[1]).not.toHaveAttribute('aria-current');
+    expect(openSteps[1]).toHaveTextContent('Nachholtermin: Ausstehend');
+    expect(openSteps[2]).not.toHaveAttribute('aria-current');
+    expect(openSteps[2]).toHaveTextContent('Abgeschlossen: Ausstehend');
+
+    // In-progress cards (contact_pending & scheduled): Elternkontakt done, Nachholtermin active, Abgeschlossen idle
+    await userEvent.click(screen.getByRole('tab', { name: 'In Bearbeitung (2)' }));
+
+    for (const pupilName of ['Sofia Gruber', 'Jonas Kral']) {
+      const cardSection = screen.getByText(pupilName).closest('section')!;
+      const stepper = within(cardSection).getByRole('list', { name: 'Eskalationsfortschritt' });
+      const steps = within(stepper).getAllByRole('listitem');
+      expect(steps).toHaveLength(3);
+      expect(steps[0]).not.toHaveAttribute('aria-current');
+      expect(steps[0]).toHaveTextContent('Elternkontakt: Abgeschlossen');
+      expect(steps[1]).toHaveAttribute('aria-current', 'step');
+      expect(steps[1]).toHaveTextContent('Nachholtermin: Aktueller Schritt');
+      expect(steps[2]).not.toHaveAttribute('aria-current');
+      expect(steps[2]).toHaveTextContent('Abgeschlossen: Ausstehend');
+    }
+
+    // Completed card: no step has aria-current, all steps expose completed status without duplicating "Abgeschlossen"
+    await userEvent.click(screen.getByRole('tab', { name: 'Erledigt (1)' }));
+    const completedSection = screen.getByText('Mia Hofbauer').closest('section')!;
+    const completedStepper = within(completedSection).getByRole('list', {
+      name: 'Eskalationsfortschritt',
+    });
+    const completedSteps = within(completedStepper).getAllByRole('listitem');
+    expect(completedSteps).toHaveLength(3);
+    expect(completedSteps[0]).not.toHaveAttribute('aria-current');
+    expect(completedSteps[0]).toHaveTextContent('Elternkontakt: Abgeschlossen');
+    expect(completedSteps[1]).not.toHaveAttribute('aria-current');
+    expect(completedSteps[1]).toHaveTextContent('Nachholtermin: Abgeschlossen');
+    expect(completedSteps[2]).not.toHaveAttribute('aria-current');
+    expect(completedSteps[2]).toHaveTextContent('Abgeschlossen: Erledigt');
+    expect(completedSteps[2]).not.toHaveTextContent('Abgeschlossen: Abgeschlossen');
+  });
+
   it('renders the timeout protocol list inside a keyboard-focusable labeled ScrollableRegion', async () => {
     vi.mocked(getTimeoutEscalations).mockResolvedValue({
       pendingEscalations: [

@@ -2495,7 +2495,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                             <InfoPopover
                               align="center"
                               label={`${p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta} – 14-Tage-Trend Details: Negative Vorfälle (Gelb, Rot, Time-Out) — Letzte 14 Tage: ${p.trend14d.curr} · davor: ${p.trend14d.prev}`}
-                              triggerClassName={`inline-flex items-center gap-0.5 min-h-6 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
+                              triggerClassName={`inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
                                 p.trend14d.delta > 0
                                   ? 'text-critical'
                                   : p.trend14d.delta < 0

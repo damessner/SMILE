@@ -7,6 +7,40 @@ export function localDateKey(date: Date = new Date()): string {
   return `${year}-${month}-${day}`;
 }
 
+export interface DayIncidentSummaryLike {
+  id: string;
+  sentAt: string;
+  taskAssignment?: string | null;
+  sentByTeacherShort?: string | null;
+  sentByTeacherName?: string | null;
+}
+
+export function formatSameDayIncidentsPrompt(
+  pupilName: string,
+  dateStr: string,
+  incidents: DayIncidentSummaryLike[],
+): { title: string; message: string; summaryLine: string } {
+  const formattedDate = /^\d{4}-\d{2}-\d{2}$/.test(dateStr)
+    ? dateStr.split('-').reverse().join('.')
+    : dateStr;
+  const entries = incidents.slice(0, 3).map((item) => {
+    const parsed = Date.parse(item.sentAt);
+    const timeLabel = Number.isFinite(parsed)
+      ? new Date(parsed).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit' })
+      : '';
+    const teacher = item.sentByTeacherShort || item.sentByTeacherName || 'Lehrkraft';
+    const note = item.taskAssignment?.trim() ? ` – „${item.taskAssignment.trim()}“` : '';
+    return `${timeLabel ? `${timeLabel} Uhr · ` : ''}${teacher}${note}`;
+  });
+  const summaryLine = entries.join('; ');
+  const extraCount = incidents.length > 3 ? ` (+${incidents.length - 3} weitere)` : '';
+  return {
+    title: 'Schüler*in für diesen Tag bereits gemeldet',
+    summaryLine: `${summaryLine}${extraCount}`,
+    message: `${pupilName} ist für den ${formattedDate} bereits für ein Time-Out gemeldet (${summaryLine}${extraCount}). Handelt es sich um denselben Vorfall?`,
+  };
+}
+
 export function earliestRetroactiveDateKey(): string {
   const date = new Date();
   date.setDate(date.getDate() - (RETROACTIVE_TIMEOUT_DAYS - 1));
