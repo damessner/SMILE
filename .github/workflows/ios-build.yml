@@ -76,132 +76,143 @@ jobs:
           python3 - <<'PY'
           import json
           import subprocess
+          import threading
+          import time
 
-          devices_raw = subprocess.check_output(
-              ["xcrun", "simctl", "list", "devices", "available", "-j"],
-              text=True,
-          )
-          devices_data = json.loads(devices_raw)["devices"]
+          stage = "init"
+          detail = ""
+          try:
+              stage = "list_devices"
+              devices_raw = subprocess.check_output(
+                  ["xcrun", "simctl", "list", "devices", "available", "-j"],
+                  text=True,
+              )
+              devices_data = json.loads(devices_raw)["devices"]
 
-          candidates = []
-          for runtime, devs in sorted(devices_data.items(), reverse=True):
-              if "iOS" not in runtime:
-                  continue
-              for d in devs:
-                  if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
-                      candidates.append((d["udid"], d["name"], runtime, d.get("state")))
+              candidates = []
+              for runtime, devs in sorted(devices_data.items(), reverse=True):
+                  if "iOS" not in runtime:
+                      continue
+                  for d in devs:
+                      if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
+                          candidates.append((d["udid"], d["name"], runtime, d.get("state")))
+                          break
+
+              if not candidates:
+                  raise RuntimeError("No available iPhone simulator found")
+
+              print("Available iPhone simulator candidates:", candidates, flush=True)
+
+              selected = None
+              boot_errors = []
+              for udid, name, runtime, state in candidates:
+                  stage = f"boot:{name}:{runtime}"
+                  print(f"Trying iPhone simulator: {name} ({udid}) [{runtime}] state={state}", flush=True)
+                  try:
+                      boot = subprocess.run(
+                          ["xcrun", "simctl", "boot", udid],
+                          capture_output=True,
+                          text=True,
+                          timeout=45,
+                      )
+                  except subprocess.TimeoutExpired:
+                      msg = f"{name}[{runtime}] simctl boot timed out (45s)"
+                      print(msg, flush=True)
+                      boot_errors.append(msg)
+                      continue
+                  if boot.returncode not in (0, 149):
+                      msg = f"{name}[{runtime}] boot rc={boot.returncode}: {(boot.stderr or boot.stdout).strip()}"
+                      print(msg, flush=True)
+                      boot_errors.append(msg)
+                      continue
+                  stage = f"bootstatus:{name}:{runtime}"
+                  try:
+                      subprocess.run(
+                          ["xcrun", "simctl", "bootstatus", udid, "-b"],
+                          check=True,
+                          timeout=60,
+                      )
+                      selected = (udid, name, runtime)
                       break
+                  except subprocess.TimeoutExpired:
+                      msg = f"{name}[{runtime}] bootstatus timed out (60s)"
+                      print(msg, flush=True)
+                      boot_errors.append(msg)
+                      try:
+                          subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True, timeout=15)
+                      except Exception:
+                          pass
+                  except subprocess.CalledProcessError as exc:
+                      msg = f"{name}[{runtime}] bootstatus rc={exc.returncode}"
+                      print(msg, flush=True)
+                      boot_errors.append(msg)
 
-          if not candidates:
-              raise RuntimeError("No available iPhone simulator found")
+              if not selected:
+                  detail = f"candidates={[(n, r, s) for _, n, r, s in candidates]} | errors={boot_errors}"
+                  raise RuntimeError("iOS Simulator boot failed")
 
-          print("Available iPhone simulator candidates:", candidates, flush=True)
+              iphone_udid, iphone_name, runtime = selected
+              print(f"Booted iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]", flush=True)
 
-          selected = None
-          boot_errors = []
-          for udid, name, runtime, state in candidates:
-              print(f"Trying iPhone simulator: {name} ({udid}) [{runtime}] state={state}", flush=True)
-              try:
-                  boot = subprocess.run(
-                      ["xcrun", "simctl", "boot", udid],
-                      capture_output=True,
-                      text=True,
-                      timeout=45,
-                  )
-              except subprocess.TimeoutExpired:
-                  msg = f"{name}[{runtime}] simctl boot timed out after 45s"
-                  print(msg, flush=True)
-                  boot_errors.append(msg)
-                  continue
-              if boot.returncode not in (0, 149):
-                  msg = f"{name}[{runtime}] boot rc={boot.returncode}: {(boot.stderr or boot.stdout).strip()}"
-                  print(msg, flush=True)
-                  boot_errors.append(msg)
-                  continue
-              try:
-                  subprocess.run(
-                      ["xcrun", "simctl", "bootstatus", udid, "-b"],
-                      check=True,
-                      timeout=60,
-                  )
-                  selected = (udid, name, runtime)
-                  break
-              except subprocess.TimeoutExpired:
-                  msg = f"{name}[{runtime}] bootstatus timed out after 60s"
-                  print(msg, flush=True)
-                  boot_errors.append(msg)
-                  subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True, timeout=15)
-              except subprocess.CalledProcessError as exc:
-                  msg = f"{name}[{runtime}] bootstatus rc={exc.returncode}"
-                  print(msg, flush=True)
-                  boot_errors.append(msg)
-
-          if not selected:
-              summary = f"candidates={[(n, r, s) for _, n, r, s in candidates]} | errors={boot_errors}"[:900]
-              print(f"::error title=iOS Simulator boot failed::{summary}", flush=True)
-              raise SystemExit(1)
-
-          iphone_udid, iphone_name, runtime = selected
-          print(f"Booted iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]", flush=True)
-
-          cmd = [
-              "xcodebuild",
-              "test",
-              "-project",
-              "SMILE.xcodeproj",
-              "-scheme",
-              "SMILE",
-              "-destination",
-              f"id={iphone_udid}",
-              "-configuration",
-              "Debug",
-              "-derivedDataPath",
-              "build/DerivedData",
-              "-only-testing:SMILETests",
-              "-parallel-testing-enabled",
-              "NO",
-              "CODE_SIGNING_REQUIRED=NO",
-              "CODE_SIGN_IDENTITY=-",
-              "CODE_SIGN_STYLE=Automatic",
-              "DEVELOPMENT_TEAM=",
-          ]
-          import threading, time
-          tail_lines = []
-          error_lines = []
-          proc = subprocess.Popen(
-              cmd,
-              stdout=subprocess.PIPE,
-              stderr=subprocess.STDOUT,
-              text=True,
-              errors="replace",
-          )
-          timed_out = [False]
-          def watchdog():
-              time.sleep(240)
-              if proc.poll() is None:
-                  timed_out[0] = True
-                  proc.terminate()
-                  time.sleep(5)
+              stage = f"xcodebuild:{iphone_name}:{runtime}"
+              cmd = [
+                  "xcodebuild",
+                  "test",
+                  "-project",
+                  "SMILE.xcodeproj",
+                  "-scheme",
+                  "SMILE",
+                  "-destination",
+                  f"id={iphone_udid}",
+                  "-configuration",
+                  "Debug",
+                  "-derivedDataPath",
+                  "build/DerivedData",
+                  "-only-testing:SMILETests",
+                  "-parallel-testing-enabled",
+                  "NO",
+                  "CODE_SIGNING_REQUIRED=NO",
+                  "CODE_SIGN_IDENTITY=-",
+                  "CODE_SIGN_STYLE=Automatic",
+                  "DEVELOPMENT_TEAM=",
+              ]
+              tail_lines = []
+              error_lines = []
+              proc = subprocess.Popen(
+                  cmd,
+                  stdout=subprocess.PIPE,
+                  stderr=subprocess.STDOUT,
+                  text=True,
+                  errors="replace",
+              )
+              timed_out = [False]
+              def watchdog():
+                  time.sleep(180)
                   if proc.poll() is None:
-                      proc.kill()
-          t = threading.Thread(target=watchdog, daemon=True)
-          t.start()
-          assert proc.stdout is not None
-          for line in proc.stdout:
-              print(line, end="", flush=True)
-              stripped = line.strip()
-              if stripped:
-                  tail_lines.append(stripped)
-                  if len(tail_lines) > 30:
-                      tail_lines.pop(0)
-                  if any(k in stripped for k in ("error:", "failed", "FAILED", "Fatal error", "Timed out", "Testing started")):
-                      error_lines.append(stripped)
-          rc = proc.wait()
-          if rc != 0 or timed_out[0]:
-              label = "xcodebuild test timed out (240s)" if timed_out[0] else f"xcodebuild test failed (exit {rc})"
-              summary = " | ".join((error_lines[-8:] if error_lines else tail_lines[-8:]))[:900]
-              print(f"::error title={label}::{summary}", flush=True)
-              raise SystemExit(rc if rc != 0 else 1)
+                      timed_out[0] = True
+                      proc.terminate()
+                      time.sleep(5)
+                      if proc.poll() is None:
+                          proc.kill()
+              threading.Thread(target=watchdog, daemon=True).start()
+              assert proc.stdout is not None
+              for line in proc.stdout:
+                  print(line, end="", flush=True)
+                  stripped = line.strip()
+                  if stripped:
+                      tail_lines.append(stripped)
+                      if len(tail_lines) > 25:
+                          tail_lines.pop(0)
+                      if any(k in stripped for k in ("error:", "failed", "FAILED", "Fatal error", "Timed out", "Testing started", "Test Case", "Executed")):
+                          error_lines.append(stripped)
+              rc = proc.wait()
+              if rc != 0 or timed_out[0]:
+                  detail = " | ".join((error_lines[-8:] if error_lines else tail_lines[-8:]))
+                  raise RuntimeError(f"xcodebuild timed_out={timed_out[0]} rc={rc}")
+          except Exception as exc:
+              msg = f"stage={stage} exc={exc} detail={detail}".replace("\r", " ").replace("\n", " ")[:950]
+              print(f"::error::{msg}", flush=True)
+              raise SystemExit(1)
           PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
