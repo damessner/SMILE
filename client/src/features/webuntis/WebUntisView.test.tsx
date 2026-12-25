@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { WebUntisView } from './WebUntisView';
+import { ConfirmProvider } from '../../components/ConfirmDialog';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -138,11 +139,13 @@ describe('WebUntisView', () => {
 
   it('renders connect wizard button and banner when account is not connected', async () => {
     render(
-      <WebUntisView
-        currentClass={mockClass}
-        classes={[mockClass]}
-        pupils={[]}
-      />,
+      <ConfirmProvider>
+        <WebUntisView
+          currentClass={mockClass}
+          classes={[mockClass]}
+          pupils={[]}
+        />
+      </ConfirmProvider>,
     );
 
     expect(await screen.findByText('Eigenes WebUntis-Konto verknüpfen')).toBeInTheDocument();
@@ -225,7 +228,12 @@ describe('WebUntisView', () => {
 
     // Clicking missing attendance navigates to absences tab
     fireEvent.click(missingAttendanceBadge);
-    expect(await screen.findByText(new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`))).toBeInTheDocument();
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: new RegExp(`Abwesenheiten am ${getTestMonday().dateStr}`),
+      }),
+    ).toBeInTheDocument();
   });
 
   it('switches to absences tab and displays absent pupils', async () => {
