@@ -419,6 +419,45 @@ const FIXTURES: Record<string, unknown> = {
   getClassCards: (classId: number) => (classId === 3 ? CARDS_3A : classId === 1 ? CARDS_1A : []),
   getYellowCardAlerts: [{ pupil_id: 103, pupil_name: 'Anna Hofer', class_name: '3a', yellow_count: 2 }],
   getCurrentTimetable: TIMETABLE,
+  getTimeoutIntakeContext: () => ({
+    date: new Date().toISOString().slice(0, 10),
+    dayOfWeek,
+    period: 3,
+    periodInfo: { period: 3, start: '09:45', end: '10:35' },
+    isSchoolHours: true,
+    canSelectSender: true,
+    pupils: [...PUPILS_3A, ...PUPILS_1A].map((p) => ({
+      id: p.id,
+      fullName: p.fullName,
+      classId: p.classId,
+      className: p.classId === 3 ? '3a' : '1a',
+    })),
+    teachers: [
+      { id: 7, shortName: 'MED', fullName: 'Maria Einfalt' },
+      { id: 12, shortName: 'SCH', fullName: 'Stefan Schmidt' },
+      { id: 15, shortName: 'HUB', fullName: 'Stefan Huber' },
+    ],
+    dayLessons: [
+      { classId: 3, period: 3, teacherId: 12, teacherShort: 'SCH', subjectCode: 'D', subjectName: 'Deutsch', room: '3A' },
+      { classId: 1, period: 3, teacherId: 15, teacherShort: 'HUB', subjectCode: 'M', subjectName: 'Mathematik', room: '1A' },
+    ],
+  }),
+  getPupilDayTimeouts: (pupilId: number, date?: string) => ({
+    date: date ?? new Date().toISOString().slice(0, 10),
+    pupilId,
+    incidents: ACTIVE_TIMEOUTS.filter((t) => t.pupil_id === pupilId && t.kind === 'timeout').map((t) => ({
+      id: String(t.id),
+      pupilId: t.pupil_id,
+      classId: t.class_id,
+      status: t.status,
+      sentAt: t.sent_at,
+      retroactive: false,
+      taskAssignment: t.task_assignment ?? null,
+      sentByTeacherId: t.sent_by_teacher_id ?? 7,
+      sentByTeacherShort: t.sent_by_short ?? null,
+      sentByTeacherName: t.sent_by_name ?? null,
+    })),
+  }),
   getActiveTimeouts: ACTIVE_TIMEOUTS,
   getTimeoutHistory: (params?: {
     q?: string;
@@ -781,6 +820,8 @@ export const getStatistics = stub('getStatistics');
 export const getStatisticsIncidents = stub('getStatisticsIncidents');
 export const getBehaviorOverview = stub('getBehaviorOverview');
 export const getCurrentTimetable = stub('getCurrentTimetable');
+export const getTimeoutIntakeContext = stub('getTimeoutIntakeContext');
+export const getPupilDayTimeouts = stub('getPupilDayTimeouts');
 export const sendToTimeout = stub('sendToTimeout');
 export const sendToCooldown = stub('sendToCooldown');
 export const getActiveTimeouts = stub('getActiveTimeouts');
