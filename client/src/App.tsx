@@ -359,14 +359,7 @@ export function App() {
   const navIsViewingClass = isStatisticsTab
     ? statisticsScope !== 'all'
     : !(activeTab === 'schulalltag' && schulalltagView !== 'class');
-
-  // "Heute: 3. Std · D 3a" chip on the right of the class nav bar.
-  const currentLesson = classData.timetableSnapshot?.currentLesson;
-  const currentLessonLabel = currentLesson
-    ? `${classData.timetableSnapshot?.period ?? ''}. Std · ${
-        currentLesson.subjectCode || currentLesson.subject_code || ''
-      } ${currentLesson.className || currentLesson.class_name || ''}`.replace(/\s+/g, ' ').trim()
-    : null;
+  const navIsViewingLw = activeTab === 'schulalltag' && schulalltagView === 'lw';
   // `live.canRate === null` means "no verdict yet" — treat it as read-only, not
   // writable: the server has not confirmed the caller may write this class, and
   // the SYNCED that carries the verdict arrives one round trip after the class
@@ -540,7 +533,7 @@ export function App() {
                 classData.timetableSnapshot?.currentLesson?.class_name ||
                 null
               }
-              currentLessonLabel={currentLessonLabel}
+              timetableSnapshot={classData.timetableSnapshot}
               schoolWide={isStatisticsTab || Boolean(currentUser.schoolWideBehaviour)}
               allActive={navAllActive}
               allTitle={
@@ -557,6 +550,11 @@ export function App() {
                 }
               }}
               isViewingClass={navIsViewingClass}
+              isViewingLw={navIsViewingLw}
+              onSelectLw={() => {
+                setSchulalltagView('lw');
+                setActiveTab('schulalltag');
+              }}
               onSelectClass={(classId) => {
                 if (isStatisticsTab) {
                   withViewTransition(() => setStatisticsScope(classId));

@@ -503,40 +503,57 @@ struct SchulalltagView: View {
 
     // MARK: - Subviews
 
+    private var timetableStripItems: [TimetableChipItem] {
+        buildTimetableStripItems(
+            timetable: timetable,
+            classes: classes,
+            selectedClassId: selectedClassId
+        )
+    }
+
     private var headerBar: some View {
-        VStack(spacing: 10) {
-            // Current Lesson Banner
-            if let lesson = timetable?.currentLesson {
+        let stripItems = timetableStripItems
+        let scrollTargetId = stripItems.first(where: { $0.isScrollTarget })?.id
+
+        return VStack(spacing: 10) {
+            // Interactive horizontal "Heute" timetable strip (visible whenever todayLessons is non-empty,
+            // including breaks and free periods when currentLesson is nil).
+            if !stripItems.isEmpty {
                 HStack(spacing: 10) {
-                    Image(systemName: "bell.badge.fill")
-                        .foregroundStyle(.blue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(lesson.period). Stunde · Klasse \(lesson.className) · \(lesson.subjectCode)")
+                    HStack(spacing: 5) {
+                        Image(systemName: "clock")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Color(red: 0.96, green: 0.62, blue: 0.04))
+                        Text("Heute")
                             .font(.caption.weight(.bold))
                             .foregroundStyle(.white)
-                        if let pInfo = timetable?.periodInfo {
-                            Text("\(pInfo.start)–\(pInfo.end) Uhr\(lesson.room != nil ? " · Raum \(lesson.room!)" : "")")
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
-                        }
                     }
-                    Spacer()
-                    if selectedClassId != lesson.classId {
-                        Button("Zur Stunde") {
-                            selectedClassId = lesson.classId
+                    .fixedSize()
+
+                    ScrollViewReader { proxy in
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(stripItems) { item in
+                                    timetableLessonChip(item)
+                                        .id(item.id)
+                                }
+                            }
+                            .padding(.vertical, 2)
                         }
-                        .font(.caption.weight(.bold))
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
+                        .onAppear {
+                            if let targetId = scrollTargetId {
+                                proxy.scrollTo(targetId, anchor: .center)
+                            }
+                        }
+                        .onChange(of: scrollTargetId) { _, newTargetId in
+                            if let targetId = newTargetId {
+                                withAnimation(.easeInOut(duration: 0.25)) {
+                                    proxy.scrollTo(targetId, anchor: .center)
+                                }
+                            }
+                        }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-                .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12)
-                        .stroke(Color.blue.opacity(0.35), lineWidth: 1)
-                )
             }
 
             // Class Picker & Rank Filters
@@ -588,6 +605,110 @@ struct SchulalltagView: View {
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
         .background(Color(red: 0.05, green: 0.07, blue: 0.12))
+    }
+
+    private func timetableLessonChip(_ item: TimetableChipItem) -> some View {
+        let amber = Color(red: 0.96, green: 0.62, blue: 0.04)
+        let sky = Color(red: 0.38, green: 0.65, blue: 0.98)
+
+        let backgroundColor: Color = {
+            if !item.isSwitchable {
+                return Color.white.opacity(0.04)
+            }
+            switch item.state {
+            case .active:
+                return Color.white.opacity(item.isSelected ? 0.14 : 0.10)
+            case .next:
+                return Color.white.opacity(item.isSelected ? 0.12 : 0.07)
+            case .past:
+                return item.isSelected ? Color.white.opacity(0.11) : Color.white.opacity(0.03)
+            case .upcoming:
+                return item.isSelected ? Color.white.opacity(0.11) : Color.white.opacity(0.06)
+            }
+        }()
+
+        let borderColor: Color = {
+            switch item.state {
+            case .active:
+                return amber
+            case .next:
+                return sky.opacity(item.isSelected ? 1.0 : 0.75)
+            case .past:
+                return item.isSelected ? amber.opacity(0.85) : Color.white.opacity(0.10)
+            case .upcoming:
+                return item.isSelected ? amber.opacity(0.85) : Color.white.opacity(0.18)
+            }
+        }()
+
+        let borderWidth: CGFloat = (item.isSelected && (item.state == .active || item.state == .next)) ? 2 : 1
+
+        let textColor: Color = {
+            if !item.isSwitchable {
+                return Color.white.opacity(0.45)
+            }
+            switch item.state {
+            case .active, .next:
+                return .white
+            case .past:
+                return item.isSelected ? .white : Color.white.opacity(0.55)
+            case .upcoming:
+                return item.isSelected ? .white : Color.white.opacity(0.82)
+            }
+        }()
+
+        let stateLabel: String = {
+            switch item.state {
+            case .active: return "Aktuelle Stunde"
+            case .next: return "Nächste Stunde"
+            case .past: return "Bereits vorbei"
+            case .upcoming: return "Spätere Stunde"
+            }
+        }()
+
+        return Button {
+            guard item.isSwitchable else { return }
+            Haptics.impact(.light)
+            selectedClassId = item.lesson.classId
+        } label: {
+            HStack(spacing: 6) {
+                if item.state == .active {
+                    Image(systemName: "clock.fill")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(amber)
+                }
+                Text(item.label)
+                    .font(.caption.weight(item.state == .active || item.isSelected ? .bold : .semibold))
+                    .foregroundStyle(textColor)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                if item.state == .active {
+                    Text("Jetzt")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(amber)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(amber.opacity(0.18), in: Capsule())
+                } else if item.state == .next {
+                    Text("Nächste")
+                        .font(.caption2.weight(.bold))
+                        .foregroundStyle(sky)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(sky.opacity(0.18), in: Capsule())
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minHeight: 44)
+            .background(backgroundColor, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(borderColor, lineWidth: borderWidth)
+            )
+        }
+        .buttonStyle(.plain)
+        .disabled(!item.isSwitchable)
+        .accessibilityLabel("\(item.label), \(stateLabel)\(item.isSelected ? ", aktuell ausgewählt" : "")")
+        .accessibilityAddTraits(item.isSelected ? .isSelected : [])
     }
 
     private func rankFilterChip(title: String, rank: AssessmentRank?) -> some View {
