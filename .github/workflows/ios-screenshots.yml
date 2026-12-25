@@ -355,7 +355,12 @@ jobs:
                   add(attachment)
               }
 
-              private func tapTab(_ app: XCUIApplication, label: String) {
+              private func tapTab(
+                  _ app: XCUIApplication,
+                  label: String,
+                  file: StaticString = #filePath,
+                  line: UInt = #line
+              ) {
                   let tabBtn = app.tabBars.buttons[label]
                   if tabBtn.waitForExistence(timeout: 3) {
                       tabBtn.tap()
@@ -364,7 +369,9 @@ jobs:
                   let anyBtn = app.buttons[label].firstMatch
                   if anyBtn.waitForExistence(timeout: 3) {
                       anyBtn.tap()
+                      return
                   }
+                  XCTFail("Expected tab button '\(label)' was not found", file: file, line: line)
               }
 
               func testCaptureAppStoreScreenshots() throws {
@@ -377,17 +384,13 @@ jobs:
                   sleep(1)
                   saveScreenshot(app, name: "01_Schulalltag")
 
-                  tapTab(app, label: "Bewertung")
-                  sleep(2)
-                  saveScreenshot(app, name: "02_Bewertung")
-
                   tapTab(app, label: "Lernwerkstatt")
                   sleep(2)
-                  saveScreenshot(app, name: "03_Lernwerkstatt")
+                  saveScreenshot(app, name: "02_Lernwerkstatt")
 
                   tapTab(app, label: "Schulstatistik")
                   sleep(2)
-                  saveScreenshot(app, name: "04_Schulstatistik")
+                  saveScreenshot(app, name: "03_Schulstatistik")
               }
           }
           SWIFT
@@ -503,9 +506,13 @@ jobs:
                   "--output-path", raw_dir,
               ], check=True)
 
+              expected_screenshots = 3
               exported = sorted(glob.glob(f"{raw_dir}/**/*.png", recursive=True))
-              if not exported:
-                  raise RuntimeError(f"No attachments exported from {xcresult}")
+              if len(exported) != expected_screenshots:
+                  raise RuntimeError(
+                      f"[{label}] Expected {expected_screenshots} exported screenshots from {xcresult}, "
+                      f"found {len(exported)}: {exported}"
+                  )
 
               for idx, png in enumerate(exported, start=1):
                   base = os.path.splitext(os.path.basename(png))[0]
