@@ -34,9 +34,6 @@ export interface RankThresholds {
 /** The shipped defaults, used until a response carries the real config. */
 export const DEFAULT_RANK_THRESHOLDS: RankThresholds = { meister: 14, geselle: 8 };
 
-/** The shipped raster size. */
-const DEFAULT_RUBRIC_ITEM_COUNT = 18;
-
 let active: RubricConfig = {};
 
 /** Test seam: drop back to the shipped defaults. */
@@ -79,49 +76,4 @@ export function activeRankThresholds(): RankThresholds {
     return { meister: active.meister, geselle: active.geselle };
   }
   return DEFAULT_RANK_THRESHOLDS;
-}
-
-/** The denominator the evidence labels and bars currently use. */
-export function activeRubricItemCount(): number {
-  if (typeof active.itemCount === 'number' && active.itemCount > 0) {
-    return active.itemCount;
-  }
-  return DEFAULT_RUBRIC_ITEM_COUNT;
-}
-
-/**
- * The one rating a quick-grade writes into each raster cell, in cell order.
- *
- * The three fills are derived from the active thresholds rather than fixed, so
- * a one-click grade keeps meaning "this rank" after a reconfiguration:
- *
- * - Meister fills exactly `meister` crowns: it lands on the bar and not above
- *   it, so the raster never looks inflated relative to what the teacher asked
- *   for.
- * - Geselle fills to the midpoint of the band. Filling exactly `geselle`
- *   positives would leave no margin: a teacher demoting a single item would
- *   drop the pupil below the Geselle bar on the next recalculation.
- * - Lehrling fills to half of `geselle`, comfortably underneath it.
- *
- * The returned array is clamped to `itemCount`, because a rubric smaller than
- * the meister threshold cannot hold the fill.
- */
-export function quickGradeFills(
-  rank: 'Lehrling' | 'Geselle' | 'Meister',
-  itemCount: number,
-): Array<'crown' | 'smile' | 'struggle'> {
-  const { meister, geselle } = activeRankThresholds();
-  const cells = Math.max(0, Math.floor(itemCount));
-
-  const positives =
-    rank === 'Meister'
-      ? meister
-      : rank === 'Geselle'
-        ? geselle + Math.floor((meister - geselle) / 2)
-        : Math.floor(geselle / 2);
-
-  const held = Math.min(cells, positives);
-  return Array.from({ length: cells }, (_, i) =>
-    i < held ? (rank === 'Meister' ? 'crown' : 'smile') : rank === 'Meister' ? 'smile' : 'struggle',
-  );
 }
