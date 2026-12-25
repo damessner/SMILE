@@ -12,7 +12,10 @@ import at.ac.mstelfs.smile.data.TeacherInfo
 import at.ac.mstelfs.smile.data.TimeoutEscalationsResponse
 import at.ac.mstelfs.smile.data.UpdateTimeoutEscalationRequest
 import at.ac.mstelfs.smile.data.User
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -182,13 +185,77 @@ class EscalationsViewModelTest {
         assertEquals(EscalationLimits.MAX_REOPEN_REASON_LENGTH, draft.reopenReason.length)
     }
 
+    @Test
+    fun reloadIfIdlePreservesUnsavedDraftsAndSkipsWhileSubmitting() = runBlocking {
+        val api = FakeEscalationsApi()
+        val vm = EscalationsViewModel(api)
+        vm.loadData()
+
+        val editedItem = vm.uiState.value.openItems.first()
+        val colleagueItem = vm.uiState.value.inProgressItems.first()
+
+        // User edits one student's draft without saving
+        vm.updateDraft(editedItem) {
+            it.copy(
+                contactChannel = EscalationContactChannel.Email,
+                notes = "Lokaler ungespeicherter Entwurf",
+            )
+        }
+
+        // Colleague updates another escalation on the server -> live reload runs while idle
+        api.simulateColleagueUpdate(colleagueItem.pupilId, colleagueItem.milestoneCount, "Von Kollegin aktualisiert")
+        val loadsBefore = api.loadCalls
+        val reloadedCount = vm.reloadIfIdle()
+        assertNotNull(reloadedCount)
+        assertEquals(loadsBefore + 1, api.loadCalls)
+
+        // Unsaved local draft is preserved while colleague's server update is visible
+        assertEquals("Lokaler ungespeicherter Entwurf", vm.uiState.value.draftFor(editedItem).notes)
+        assertEquals(EscalationContactChannel.Email, vm.uiState.value.draftFor(editedItem).contactChannel)
+        val refreshedColleague = vm.uiState.value.inProgressItems.first { it.stableKey == colleagueItem.stableKey }
+        assertEquals("Von Kollegin aktualisiert", refreshedColleague.notes)
+
+        // While a submission is in flight (submittingKey != null), reloadIfIdle() must skip
+        val gate = CompletableDeferred<Unit>()
+        api.updateGate = gate
+        val saveJob = launch {
+            vm.saveProgress(editedItem, forceCompleted = false)
+        }
+        yield()
+        assertEquals(editedItem.stableKey, vm.uiState.value.submittingKey)
+
+        val loadsWhileSubmitting = api.loadCalls
+        val skippedResult = vm.reloadIfIdle()
+        assertNull(skippedResult)
+        assertEquals(loadsWhileSubmitting, api.loadCalls)
+
+        gate.complete(Unit)
+        saveJob.join()
+        assertNull(vm.uiState.value.submittingKey)
+    }
+
     private class FakeEscalationsApi : EscalationsApi {
         private val demo = DemoReviewService()
         var nextLoadError: Exception? = null
         var nextUpdateError: Exception? = null
         var lastUpdateRequest: UpdateTimeoutEscalationRequest? = null
+        var loadCalls: Int = 0
+        var updateGate: CompletableDeferred<Unit>? = null
+
+        fun simulateColleagueUpdate(pupilId: Int, milestoneCount: Int, notes: String) {
+            demo.updateTimeoutEscalation(
+                UpdateTimeoutEscalationRequest(
+                    pupilId = pupilId,
+                    milestoneCount = milestoneCount,
+                    status = EscalationStatus.ContactPending,
+                    notes = notes,
+                    includeNotes = true,
+                ),
+            )
+        }
 
         override suspend fun getTimeoutEscalations(): TimeoutEscalationsResponse {
+            loadCalls++
             nextLoadError?.let { err ->
                 nextLoadError = null
                 throw err
@@ -200,6 +267,8 @@ class EscalationsViewModelTest {
             request: UpdateTimeoutEscalationRequest,
         ): EscalationMutationResponse {
             lastUpdateRequest = request
+            updateGate?.await()
+            updateGate = null
             nextUpdateError?.let { err ->
                 nextUpdateError = null
                 throw err

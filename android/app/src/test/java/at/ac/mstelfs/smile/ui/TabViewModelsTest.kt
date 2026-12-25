@@ -749,6 +749,66 @@ class TabViewModelsTest {
     }
 
     @Test
+    fun dispatchTimeoutLiveRefreshUpdatesOnlyEscalationsBadgeWhenTabAlreadyFetchesActiveTimeouts() = runBlocking {
+        var visibleTabRefreshes = 0
+        var escalationsBadgeCalls = 0
+        var allBadgesCalls = 0
+
+        dispatchTimeoutLiveRefresh(
+            selectedTab = AppTab.Schulalltag,
+            onRefreshVisibleTab = { visibleTabRefreshes++ },
+            refreshEscalationsBadge = { escalationsBadgeCalls++ },
+            refreshActiveBadge = { allBadgesCalls++ },
+        )
+        assertEquals(1, visibleTabRefreshes)
+        assertEquals(1, escalationsBadgeCalls)
+        assertEquals(0, allBadgesCalls)
+
+        dispatchTimeoutLiveRefresh(
+            selectedTab = AppTab.Lernwerkstatt,
+            onRefreshVisibleTab = { visibleTabRefreshes++ },
+            refreshEscalationsBadge = { escalationsBadgeCalls++ },
+            refreshActiveBadge = { allBadgesCalls++ },
+        )
+        assertEquals(2, visibleTabRefreshes)
+        assertEquals(2, escalationsBadgeCalls)
+        assertEquals(0, allBadgesCalls)
+
+        dispatchTimeoutLiveRefresh(
+            selectedTab = AppTab.Statistik,
+            onRefreshVisibleTab = { visibleTabRefreshes++ },
+            refreshEscalationsBadge = { escalationsBadgeCalls++ },
+            refreshActiveBadge = { allBadgesCalls++ },
+        )
+        assertEquals(2, visibleTabRefreshes)
+        assertEquals(2, escalationsBadgeCalls)
+        assertEquals(1, allBadgesCalls)
+    }
+
+    @Test
+    fun dispatchCardLiveRefreshOnlyTriggersSchulalltagAndSkipsActiveTimeoutsPolling() = runBlocking {
+        val api = FakeSmileApi(delayMs = 10L)
+        val schulalltagVm = SchulalltagViewModel(api)
+        schulalltagVm.ensureInitialLoaded()
+        api.resetCounters()
+
+        var cardRefreshes = 0
+        dispatchCardLiveRefresh(AppTab.Lernwerkstatt) { cardRefreshes++ }
+        dispatchCardLiveRefresh(AppTab.Statistik) { cardRefreshes++ }
+        assertEquals(0, cardRefreshes)
+
+        dispatchCardLiveRefresh(AppTab.Schulalltag) { cardRefreshes++ }
+        assertEquals(1, cardRefreshes)
+
+        schulalltagVm.loadClassDetails(2, includeActiveTimeouts = false)
+        assertEquals(1, api.classPupilsCalls.get())
+        assertEquals(1, api.classCardsCalls.get())
+        assertEquals(1, api.classTimeoutsCalls.get())
+        assertEquals(0, api.activeTimeoutsCalls.get())
+        assertEquals(0, api.timeoutHistoryCalls.get())
+    }
+
+    @Test
     fun foregroundPollingPausesInBackgroundAndResumesWithFreshTick() = runBlocking {
         val isForeground = MutableStateFlow(true)
         val tickCount = AtomicInteger(0)

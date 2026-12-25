@@ -149,6 +149,98 @@ final class LiveSyncAndPasswordResetTests: XCTestCase {
         XCTAssertNil(PasswordResetHelpers.validateNewPassword("ValidPass1234", confirmPassword: "ValidPass1234"))
     }
 
+    func testParseRefreshEventClassifiesTimeoutCardAndEscalationDomains() {
+        let timeoutTypes = [
+            "TIMEOUT_ISSUED",
+            "TIMEOUT_CHECKED_IN",
+            "TIMEOUT_RESOLVED",
+            "TIMEOUT_NO_SHOW",
+            "TIMEOUT_OVERDUE",
+            "TIMEOUT_DELETED",
+        ]
+        for type in timeoutTypes {
+            let frame = #"{"type":"\#(type)","incident":{"id":"inc-1","classId":12}}"#
+            let parsed = LiveSyncEventParser.parseRefreshEvent(from: frame)
+            XCTAssertEqual(parsed?.domain, .timeout, "Expected .timeout for \(type)")
+        }
+
+        let cardFrames: [(String, String)] = [
+            ("CARD_ISSUED", #"{"type":"CARD_ISSUED","card":{"id":"c-1","classId":12,"pupilId":4}}"#),
+            ("CARDS_BULK_ISSUED", #"{"type":"CARDS_BULK_ISSUED","classId":12,"cards":[{"id":"c-1"},{"id":"c-2"}]}"#),
+            ("CARD_REVOKED", #"{"type":"CARD_REVOKED","cardId":"c-1","pupilId":4}"#),
+            ("CARDS_BULK_REVOKED", #"{"type":"CARDS_BULK_REVOKED","classId":12,"cardIds":["c-1","c-2"]}"#),
+            ("CARD_NOTE_UPDATED", #"{"type":"CARD_NOTE_UPDATED","card":{"id":"c-1","classId":12,"note":"Geändert"}}"#),
+        ]
+        for (type, frame) in cardFrames {
+            let parsed = LiveSyncEventParser.parseRefreshEvent(from: frame)
+            XCTAssertEqual(parsed?.domain, .card, "Expected .card for \(type)")
+        }
+
+        let escalationFrame = #"{"type":"TIMEOUT_ESCALATION_UPDATED","pupilId":7,"milestoneCount":3,"status":"scheduled","escalation":{"id":"esc-1","updatedAt":"2026-12-20T09:00:00Z"}}"#
+        let parsedEscalation = LiveSyncEventParser.parseRefreshEvent(from: escalationFrame)
+        XCTAssertEqual(parsedEscalation?.domain, .escalation)
+
+        XCTAssertNil(LiveSyncEventParser.parseRefreshEvent(from: #"{"type":"UNKNOWN_EVENT"}"#))
+    }
+
+    func testRouterDeduplicatesDualRoomFramesAcrossAllRefreshDomains() {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let dedup = LiveSyncDeduplicator(windowSeconds: 2.0, clock: { now })
+        let router = LiveSyncMessageRouter(deduplicator: dedup)
+
+        // TIMEOUT_ISSUED sent to both class room and room 999
+        let issuedFrame = #"{"type":"TIMEOUT_ISSUED","incident":{"id":"to-10","classId":5,"pupilId":2}}"#
+        XCTAssertEqual(router.process(rawMessage: issuedFrame, currentTeacherId: 1, selectedClassId: 5)?.domain, .timeout)
+        now = now.addingTimeInterval(0.05)
+        XCTAssertNil(router.process(rawMessage: issuedFrame, currentTeacherId: 1, selectedClassId: 5))
+
+        // Different incident ID of same type is not dropped
+        let otherIssued = #"{"type":"TIMEOUT_ISSUED","incident":{"id":"to-11","classId":5,"pupilId":3}}"#
+        XCTAssertEqual(router.process(rawMessage: otherIssued, currentTeacherId: 1, selectedClassId: 5)?.domain, .timeout)
+
+        // TIMEOUT_ESCALATION_UPDATED sent to both class room and room 999
+        let escalationFrame = #"{"type":"TIMEOUT_ESCALATION_UPDATED","pupilId":2,"milestoneCount":3,"status":"contact_pending","escalation":{"id":"esc-2","updatedAt":"2026-12-20T09:00:00Z"}}"#
+        XCTAssertEqual(router.process(rawMessage: escalationFrame, currentTeacherId: 1, selectedClassId: 5)?.domain, .escalation)
+        now = now.addingTimeInterval(0.05)
+        XCTAssertNil(router.process(rawMessage: escalationFrame, currentTeacherId: 1, selectedClassId: 5))
+
+        // CARD_NOTE_UPDATED duplicate within window is dropped, but a new note passes through
+        let cardNote1 = #"{"type":"CARD_NOTE_UPDATED","card":{"id":"c-5","classId":5,"pupilId":2,"note":"Erste Notiz"}}"#
+        let cardNote2 = #"{"type":"CARD_NOTE_UPDATED","card":{"id":"c-5","classId":5,"pupilId":2,"note":"Zweite Notiz"}}"#
+        XCTAssertEqual(router.process(rawMessage: cardNote1, currentTeacherId: 1, selectedClassId: 5)?.domain, .card)
+        XCTAssertNil(router.process(rawMessage: cardNote1, currentTeacherId: 1, selectedClassId: 5))
+        XCTAssertEqual(router.process(rawMessage: cardNote2, currentTeacherId: 1, selectedClassId: 5)?.domain, .card)
+    }
+
+    @MainActor
+    func testLiveSyncClientIncrementsOnlyMatchingDomainTickAndDeduplicatesDualRoom() {
+        var now = Date(timeIntervalSince1970: 1_700_000_000)
+        let dedup = LiveSyncDeduplicator(windowSeconds: 2.0, clock: { now })
+        let client = LiveSyncClient(api: APIClient.shared, deduplicator: dedup)
+
+        let timeoutFrame = #"{"type":"TIMEOUT_CHECKED_IN","incident":{"id":"to-55","classId":3}}"#
+        client.handleMessage(timeoutFrame)
+        now = now.addingTimeInterval(0.05)
+        client.handleMessage(timeoutFrame)
+        XCTAssertEqual(client.timeoutRefreshTick, 1)
+        XCTAssertEqual(client.cardRefreshTick, 0)
+        XCTAssertEqual(client.escalationRefreshTick, 0)
+
+        let cardFrame = #"{"type":"CARD_ISSUED","card":{"id":"c-99","classId":3,"pupilId":8}}"#
+        client.handleMessage(cardFrame)
+        XCTAssertEqual(client.timeoutRefreshTick, 1)
+        XCTAssertEqual(client.cardRefreshTick, 1)
+        XCTAssertEqual(client.escalationRefreshTick, 0)
+
+        let escalationFrame = #"{"type":"TIMEOUT_ESCALATION_UPDATED","pupilId":8,"milestoneCount":3,"status":"scheduled","escalation":{"id":"esc-9","updatedAt":"2026-12-20T09:10:00Z"}}"#
+        client.handleMessage(escalationFrame)
+        now = now.addingTimeInterval(0.05)
+        client.handleMessage(escalationFrame)
+        XCTAssertEqual(client.timeoutRefreshTick, 1)
+        XCTAssertEqual(client.cardRefreshTick, 1)
+        XCTAssertEqual(client.escalationRefreshTick, 1)
+    }
+
     private func makeIncident(
         id: String,
         status: String,

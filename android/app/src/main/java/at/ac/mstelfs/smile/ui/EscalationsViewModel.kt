@@ -73,6 +73,11 @@ class EscalationsViewModel(
     private val _uiState = MutableStateFlow(EscalationsUiState())
     val uiState: StateFlow<EscalationsUiState> = _uiState.asStateFlow()
 
+    suspend fun reloadIfIdle(): Int? {
+        if (_uiState.value.submittingKey != null) return null
+        return loadData()
+    }
+
     suspend fun loadData(resetDraftsForKeys: Set<String> = emptySet()): Int? {
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
         return try {

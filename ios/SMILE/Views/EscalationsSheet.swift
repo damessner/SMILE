@@ -54,7 +54,7 @@ private enum EscalationSheetTab: String, CaseIterable {
     case completed
 }
 
-private struct EscalationDraft: Equatable {
+struct EscalationDraft: Equatable {
     var contactChannel: EscalationContactChannel?
     var contactAttempts: Int
     var contactAttemptsModified: Bool
@@ -75,6 +75,7 @@ struct EscalationsSheet: View {
 
     let isReadOnly: Bool
     let readOnlyUsername: String?
+    var liveRefreshTick: Int = 0
     var onPendingCountChanged: (Int) -> Void
     var onForbidden: () -> Void
 
@@ -198,6 +199,12 @@ struct EscalationsSheet: View {
         .presentationDragIndicator(.visible)
         .task {
             await loadData()
+        }
+        .onChange(of: liveRefreshTick) { _, _ in
+            guard Self.shouldReloadOnLiveUpdate(submittingKey: submittingKey) else { return }
+            Task {
+                await loadData()
+            }
         }
         .sheet(
             isPresented: Binding(
@@ -1008,6 +1015,32 @@ struct EscalationsSheet: View {
         }
     }
 
+    static func shouldReloadOnLiveUpdate(submittingKey: String?) -> Bool {
+        submittingKey == nil
+    }
+
+    static func mergeDrafts(
+        existing: [String: EscalationDraft],
+        items: [TimeoutEscalationItem],
+        resetDraftsForKeys: Set<String> = []
+    ) -> [String: EscalationDraft] {
+        var next = existing
+        for item in items {
+            let key = item.stableKey
+            if next[key] == nil || resetDraftsForKeys.contains(key) {
+                next[key] = EscalationDraft(
+                    contactChannel: item.resolvedContactChannel,
+                    contactAttempts: item.resolvedAttempts,
+                    contactAttemptsModified: false,
+                    scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
+                    notes: item.notes ?? "",
+                    reopenReason: ""
+                )
+            }
+        }
+        return next
+    }
+
     private func loadData(resetDraftsForKeys: Set<String> = []) async {
         isLoading = true
         errorMessage = nil
@@ -1018,19 +1051,11 @@ struct EscalationsSheet: View {
             onPendingCountChanged(response.totalPendingCount)
 
             let allItems = response.pendingEscalations + response.handledEscalations
-            for item in allItems {
-                let key = item.stableKey
-                if drafts[key] == nil || resetDraftsForKeys.contains(key) {
-                    drafts[key] = EscalationDraft(
-                        contactChannel: item.resolvedContactChannel,
-                        contactAttempts: item.resolvedAttempts,
-                        contactAttemptsModified: false,
-                        scheduledDate: EscalationDateHelper.parseISO(item.scheduledFor),
-                        notes: item.notes ?? "",
-                        reopenReason: ""
-                    )
-                }
-            }
+            drafts = Self.mergeDrafts(
+                existing: drafts,
+                items: allItems,
+                resetDraftsForKeys: resetDraftsForKeys
+            )
 
             if !hasLoaded && expandedKeys.isEmpty {
                 if let firstOpen = openItems.first {

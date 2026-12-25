@@ -196,6 +196,7 @@ fun SchulalltagScreen(
     user: User,
     viewModel: SchulalltagViewModel,
     refreshTrigger: Int = 0,
+    cardRefreshTrigger: Int = 0,
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
@@ -301,6 +302,7 @@ fun SchulalltagScreen(
     }
 
     var lastHandledRefresh by remember { mutableIntStateOf(refreshTrigger) }
+    var lastHandledCardRefresh by remember { mutableIntStateOf(cardRefreshTrigger) }
 
     LaunchedEffect(viewModel) {
         viewModel.ensureInitialLoaded()
@@ -323,6 +325,15 @@ fun SchulalltagScreen(
         if (refreshTrigger != lastHandledRefresh) {
             lastHandledRefresh = refreshTrigger
             triggerRefresh()
+        }
+    }
+    LaunchedEffect(cardRefreshTrigger) {
+        if (cardRefreshTrigger != lastHandledCardRefresh) {
+            lastHandledCardRefresh = cardRefreshTrigger
+            val cid = viewModel.uiState.value.selectedClassId
+            if (cid != null) {
+                viewModel.loadClassDetails(cid, includeActiveTimeouts = false)
+            }
         }
     }
     LaunchedEffect(outboxSnapshot.lastFlushedAt) {

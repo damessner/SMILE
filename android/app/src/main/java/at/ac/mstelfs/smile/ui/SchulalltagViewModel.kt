@@ -286,19 +286,23 @@ class SchulalltagViewModel(
      * Post-mutation or class-change reload: runs pupils, cards, class timeouts,
      * and active timeouts (optional) concurrently in a single parallel wave.
      */
-    suspend fun loadClassDetails(classId: Int) {
+    suspend fun loadClassDetails(classId: Int, includeActiveTimeouts: Boolean = true) {
         try {
             val result = coroutineScope {
                 val pupilsDeferred = async { api.getClassPupils(classId) }
                 val cardsDeferred = async { api.getClassCards(classId) }
                 val timeoutsDeferred = async { api.getClassTimeouts(classId) }
-                val activeDeferred = async { runOptional { api.getActiveTimeouts() } }
+                val activeDeferred = if (includeActiveTimeouts) {
+                    async { runOptional { api.getActiveTimeouts() } }
+                } else {
+                    null
+                }
                 val absencesDeferred = async { fetchAbsences(classId) }
                 ClassDetailsResult(
                     pupils = pupilsDeferred.await().pupils,
                     cards = cardsDeferred.await(),
                     timeouts = timeoutsDeferred.await(),
-                    activeTimeouts = activeDeferred.await(),
+                    activeTimeouts = activeDeferred?.await(),
                     absences = absencesDeferred.await(),
                 )
             }

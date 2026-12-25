@@ -37,6 +37,23 @@ struct LiveSyncAlert: Identifiable, Equatable {
     }
 }
 
+enum LiveSyncRefreshDomain: Equatable {
+    case timeout
+    case card
+    case escalation
+}
+
+struct ParsedLiveSyncRefreshEvent: Equatable {
+    let type: String
+    let domain: LiveSyncRefreshDomain
+    let deduplicationKey: String
+}
+
+struct LiveSyncRouteResult: Equatable {
+    let domain: LiveSyncRefreshDomain
+    let alert: LiveSyncAlert?
+}
+
 struct ParsedTimeoutEvent: Equatable {
     let type: String
     let incidentId: String?
@@ -120,8 +137,26 @@ enum LiveSyncEventParser {
         "TIMEOUT_NO_SHOW",
         "TIMEOUT_OVERDUE",
         "TIMEOUT_DELETED",
+    ]
+
+    static let cardRefreshTypes: Set<String> = [
+        "CARD_ISSUED",
+        "CARDS_BULK_ISSUED",
+        "CARD_REVOKED",
+        "CARDS_BULK_REVOKED",
+        "CARD_NOTE_UPDATED",
+    ]
+
+    static let escalationRefreshTypes: Set<String> = [
         "TIMEOUT_ESCALATION_UPDATED",
     ]
+
+    static func refreshDomain(for type: String) -> LiveSyncRefreshDomain? {
+        if timeoutRefreshTypes.contains(type) { return .timeout }
+        if cardRefreshTypes.contains(type) { return .card }
+        if escalationRefreshTypes.contains(type) { return .escalation }
+        return nil
+    }
 
     static func parseType(from rawMessage: String) -> String? {
         guard let data = rawMessage.data(using: .utf8),
@@ -129,6 +164,96 @@ enum LiveSyncEventParser {
             return nil
         }
         return readTrimmedString(root["type"])
+    }
+
+    static func parseRefreshEvent(from rawMessage: String) -> ParsedLiveSyncRefreshEvent? {
+        guard let data = rawMessage.data(using: .utf8),
+              let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let type = readTrimmedString(root["type"]),
+              let domain = refreshDomain(for: type) else {
+            return nil
+        }
+
+        let key = buildDeduplicationKey(type: type, domain: domain, root: root)
+        return ParsedLiveSyncRefreshEvent(
+            type: type,
+            domain: domain,
+            deduplicationKey: key
+        )
+    }
+
+    private static func buildDeduplicationKey(
+        type: String,
+        domain: LiveSyncRefreshDomain,
+        root: [String: Any]
+    ) -> String {
+        switch domain {
+        case .timeout:
+            let incident = root["incident"] as? [String: Any]
+            let incidentId = readTrimmedString(incident?["id"])
+                ?? readTrimmedString(root["incidentId"])
+                ?? readTrimmedString(root["id"])
+            if let id = incidentId, !id.isEmpty {
+                return "\(type)|\(id)"
+            }
+            let classId = readInt(root["classId"])
+                ?? readInt(incident?["classId"])
+                ?? readInt(incident?["class_id"])
+            let pupilId = readInt(root["pupilId"])
+                ?? readInt(incident?["pupilId"])
+                ?? readInt(incident?["pupil_id"])
+            let pupilName = readTrimmedString(root["pupilName"])
+                ?? readTrimmedString(incident?["pupilName"])
+                ?? readTrimmedString(incident?["pupil_name"])
+            let resolutionNote = readTrimmedString(root["resolutionNote"])
+                ?? readTrimmedString(incident?["resolutionNote"])
+                ?? readTrimmedString(incident?["resolution_note"])
+            return "\(type)|\(classId.map(String.init) ?? "")|\(pupilId.map(String.init) ?? "")|\(pupilName ?? "")|\(resolutionNote ?? "")"
+
+        case .escalation:
+            let escalation = root["escalation"] as? [String: Any]
+            let escalationId = readTrimmedString(escalation?["id"])
+                ?? readTrimmedString(root["id"])
+            let pupilId = readInt(root["pupilId"])
+                ?? readInt(escalation?["pupilId"])
+                ?? readInt(escalation?["pupil_id"])
+            let milestoneCount = readInt(root["milestoneCount"])
+                ?? readInt(escalation?["milestoneCount"])
+                ?? readInt(escalation?["milestone_count"])
+            let status = readTrimmedString(root["status"])
+                ?? readTrimmedString(escalation?["status"])
+            let updatedAt = readTrimmedString(escalation?["updatedAt"])
+                ?? readTrimmedString(escalation?["updated_at"])
+                ?? readTrimmedString(root["updatedAt"])
+            return "\(type)|\(escalationId ?? "")|\(pupilId.map(String.init) ?? "")|\(milestoneCount.map(String.init) ?? "")|\(status ?? "")|\(updatedAt ?? "")"
+
+        case .card:
+            let card = root["card"] as? [String: Any]
+            let classId = readInt(root["classId"])
+                ?? readInt(card?["classId"])
+                ?? readInt(card?["class_id"])
+            if type == "CARDS_BULK_ISSUED" || type == "CARDS_BULK_REVOKED" {
+                var ids: [String] = []
+                if let rawIds = root["cardIds"] as? [Any] {
+                    ids = rawIds.compactMap { readTrimmedString($0) }
+                } else if let rawCards = root["cards"] as? [[String: Any]] {
+                    ids = rawCards.compactMap { readTrimmedString($0["id"]) }
+                }
+                let joinedIds = ids.sorted().joined(separator: ",")
+                return "\(type)|\(classId.map(String.init) ?? "")|\(joinedIds)"
+            }
+            let cardId = readTrimmedString(card?["id"])
+                ?? readTrimmedString(root["cardId"])
+                ?? readTrimmedString(root["id"])
+            let pupilId = readInt(root["pupilId"])
+                ?? readInt(card?["pupilId"])
+                ?? readInt(card?["pupil_id"])
+            let updatedAt = readTrimmedString(card?["updatedAt"])
+                ?? readTrimmedString(card?["updated_at"])
+            let note = readTrimmedString(card?["note"])
+                ?? readTrimmedString(root["note"])
+            return "\(type)|\(cardId ?? "")|\(classId.map(String.init) ?? "")|\(pupilId.map(String.init) ?? "")|\(updatedAt ?? "")|\(note ?? "")"
+        }
     }
 
     static func parseTimeoutEvent(from rawMessage: String) -> ParsedTimeoutEvent? {
@@ -292,6 +417,52 @@ final class LiveSyncDeduplicator {
         }
         return "\(event.type)|\(event.classId.map(String.init) ?? "")|\(event.pupilName ?? "")|\(event.resolutionNote ?? "")"
     }
+
+    static func key(for event: ParsedLiveSyncRefreshEvent) -> String {
+        event.deduplicationKey
+    }
+}
+
+/// Routes incoming WebSocket frames through deduplication, alert targeting,
+/// and domain classification (timeout, card, or escalation).
+final class LiveSyncMessageRouter {
+    private let deduplicator: LiveSyncDeduplicator
+    private let reconciler: TimeoutNoShowReconciler
+
+    init(
+        deduplicator: LiveSyncDeduplicator = LiveSyncDeduplicator(),
+        reconciler: TimeoutNoShowReconciler = TimeoutNoShowReconciler()
+    ) {
+        self.deduplicator = deduplicator
+        self.reconciler = reconciler
+    }
+
+    func process(
+        rawMessage: String,
+        currentTeacherId: Int?,
+        selectedClassId: Int?
+    ) -> LiveSyncRouteResult? {
+        guard let refreshEvent = LiveSyncEventParser.parseRefreshEvent(from: rawMessage) else {
+            return nil
+        }
+        if deduplicator.isDuplicate(key: LiveSyncDeduplicator.key(for: refreshEvent)) {
+            return nil
+        }
+
+        var alert: LiveSyncAlert?
+        if let parsed = LiveSyncEventParser.parseTimeoutEvent(from: rawMessage) {
+            if parsed.type == "TIMEOUT_NO_SHOW" {
+                reconciler.markLiveNoShowAlerted(incidentId: parsed.incidentId)
+            }
+            alert = LiveSyncEventParser.toAlertIfTargeted(
+                event: parsed,
+                currentTeacherId: currentTeacherId,
+                selectedClassId: selectedClassId
+            )
+        }
+
+        return LiveSyncRouteResult(domain: refreshEvent.domain, alert: alert)
+    }
 }
 
 /// Reconciles missed `no_show` transitions when returning to the foreground so brief
@@ -366,10 +537,13 @@ final class LiveSyncClient: ObservableObject {
     @Published var currentAlert: LiveSyncAlert?
     @Published private(set) var isConnected = false
     @Published private(set) var timeoutRefreshTick = 0
+    @Published private(set) var cardRefreshTick = 0
+    @Published private(set) var escalationRefreshTick = 0
 
     private let api: APIClient
-    private let deduplicator = LiveSyncDeduplicator()
-    private let reconciler = TimeoutNoShowReconciler()
+    private let deduplicator: LiveSyncDeduplicator
+    private let reconciler: TimeoutNoShowReconciler
+    private let router: LiveSyncMessageRouter
 
     private var socketTask: URLSessionWebSocketTask?
     private var receiveTask: Task<Void, Never>?
@@ -385,8 +559,12 @@ final class LiveSyncClient: ObservableObject {
 
     private let reconnectDelaysSeconds: [Double] = [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
 
-    init(api: APIClient) {
+    init(api: APIClient, deduplicator: LiveSyncDeduplicator = LiveSyncDeduplicator()) {
+        let reconciler = TimeoutNoShowReconciler()
         self.api = api
+        self.deduplicator = deduplicator
+        self.reconciler = reconciler
+        self.router = LiveSyncMessageRouter(deduplicator: deduplicator, reconciler: reconciler)
     }
 
     func start(user: User, selectedClassId: Int?) {
@@ -590,27 +768,26 @@ final class LiveSyncClient: ObservableObject {
         task.send(.string(text)) { _ in }
     }
 
-    private func handleMessage(_ text: String) {
-        guard let type = LiveSyncEventParser.parseType(from: text) else { return }
-
-        if let parsed = LiveSyncEventParser.parseTimeoutEvent(from: text) {
-            if deduplicator.isDuplicate(key: LiveSyncDeduplicator.key(for: parsed)) {
-                return
-            }
-            if parsed.type == "TIMEOUT_NO_SHOW" {
-                reconciler.markLiveNoShowAlerted(incidentId: parsed.incidentId)
-            }
-            if let alert = LiveSyncEventParser.toAlertIfTargeted(
-                event: parsed,
-                currentTeacherId: currentUser?.teacherId,
-                selectedClassId: selectedClassId
-            ) {
-                showAlert(alert)
-            }
+    func handleMessage(_ text: String) {
+        guard let result = router.process(
+            rawMessage: text,
+            currentTeacherId: currentUser?.teacherId,
+            selectedClassId: selectedClassId
+        ) else {
+            return
         }
 
-        if LiveSyncEventParser.timeoutRefreshTypes.contains(type) {
+        if let alert = result.alert {
+            showAlert(alert)
+        }
+
+        switch result.domain {
+        case .timeout:
             timeoutRefreshTick += 1
+        case .card:
+            cardRefreshTick += 1
+        case .escalation:
+            escalationRefreshTick += 1
         }
     }
 
