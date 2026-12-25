@@ -14,6 +14,9 @@ struct User: Codable, Identifiable, Equatable {
     var actUsername: String?
     /// True when the server allows the school-wide "Alle Klassen" behaviour view.
     var schoolWideBehaviour: Bool?
+    var email: String? = nil
+    var hasRecoveryEmail: Bool? = nil
+    var webuntisAutoSyncCards: Bool? = nil
 
     var displayName: String {
         teacher?.fullName ?? username
@@ -831,3 +834,131 @@ enum EscalationLimits {
     static let maxNotesLength = 2000
     static let maxReopenReasonLength = 1000
 }
+
+// MARK: - Account Settings (WebUntis, Outbox, Notifications, Recovery Email)
+
+struct RecoveryEmailResponse: Codable, Equatable {
+    let success: Bool?
+    let user: User?
+}
+
+struct SimpleSuccessResponse: Codable, Equatable {
+    let success: Bool?
+}
+
+struct WebUntisStatusResponse: Codable, Equatable {
+    let connected: Bool
+    let environment: String?
+    let server: String?
+    let school: String?
+    let account: String?
+    let teacherShort: String?
+    let error: String?
+}
+
+struct WebUntisLinkedAccount: Codable, Equatable {
+    let username: String
+    let teacherShort: String?
+    let school: String?
+    let server: String?
+    let authMethod: String?
+    let lastVerifiedAt: String?
+}
+
+struct WebUntisAccountResponse: Codable, Equatable {
+    let connected: Bool
+    let account: WebUntisLinkedAccount?
+}
+
+struct WebUntisConnectResponse: Codable, Equatable {
+    let success: Bool?
+    let teacherShort: String?
+    let teacherName: String?
+    let personId: Int?
+}
+
+struct WebUntisAutoSyncResponse: Codable, Equatable {
+    let success: Bool?
+    let webuntisAutoSyncCards: Bool
+}
+
+struct WebUntisOutboxItem: Codable, Identifiable, Equatable {
+    let id: String
+    let kind: String?
+    let status: String
+    let attempts: Int
+    let maxAttempts: Int
+    let lastError: String?
+    let nextAttemptAt: String?
+    let createdAt: String?
+    let date: String?
+    let time: String?
+    let eventKind: String?
+    let text: String?
+    let pupilName: String?
+    let className: String?
+    let canRetry: Bool
+    let deliveryMode: String?
+}
+
+struct WebUntisOutboxResponse: Codable, Equatable {
+    let items: [WebUntisOutboxItem]
+    let pendingCount: Int
+    let failedCount: Int
+    let canRetryAny: Bool
+    let serviceAccountAvailable: Bool
+
+    static let empty = WebUntisOutboxResponse(
+        items: [],
+        pendingCount: 0,
+        failedCount: 0,
+        canRetryAny: false,
+        serviceAccountAvailable: false
+    )
+}
+
+struct WebUntisOutboxRetryAllResponse: Codable, Equatable {
+    let success: Bool?
+    let queued: Bool?
+    let requeued: Int
+}
+
+struct WebUntisOutboxRetryOneResult: Codable, Equatable {
+    let processed: Int?
+    let succeeded: Int?
+    let failed: Int?
+}
+
+struct WebUntisOutboxRetryOneResponse: Codable, Equatable {
+    let success: Bool?
+    let requeued: Int?
+    let result: WebUntisOutboxRetryOneResult?
+}
+
+struct WebUntisOutboxDeleteResponse: Codable, Equatable {
+    let success: Bool?
+    let deleted: Int
+}
+
+struct NotificationClassSubscription: Codable, Identifiable, Equatable {
+    let classId: Int
+    let className: String
+    var green: Bool
+    var yellow: Bool
+    var red: Bool
+    var timeout: Bool
+    var cooldown: Bool
+    var weeklyDigest: Bool
+
+    var id: Int { classId }
+
+    var hasAnyFlag: Bool {
+        green || yellow || red || timeout || cooldown || weeklyDigest
+    }
+}
+
+struct NotificationPreferencesResponse: Codable, Equatable {
+    let email: String
+    let classes: [NotificationClassSubscription]
+}
+

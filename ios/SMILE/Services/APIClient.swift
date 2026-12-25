@@ -526,6 +526,13 @@ final class APIClient: ObservableObject {
     }
 
     func changePassword(currentPassword: String, newPassword: String) async throws -> User {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
         let res: PasswordChangeResponse = try await request(
             "/auth/password",
             method: "POST",
@@ -540,6 +547,31 @@ final class APIClient: ObservableObject {
         }
         self.currentUser?.mustChangePassword = false
         return self.currentUser!
+    }
+
+    func updateRecoveryEmail(_ email: String?) async throws -> RecoveryEmailResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        let trimmed = email?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalized: String? = (trimmed?.isEmpty == false) ? trimmed : nil
+        let body: [String: Any] = normalized.map { ["email": $0] } ?? ["email": NSNull()]
+        let res: RecoveryEmailResponse = try await request(
+            "/auth/me/email",
+            method: "PUT",
+            body: body
+        )
+        if let updated = res.user {
+            self.currentUser = updated
+        } else {
+            self.currentUser?.email = normalized
+            self.currentUser?.hasRecoveryEmail = (normalized != nil)
+        }
+        return res
     }
 
     func getPasswordResetStatus(baseURLOverride: String? = nil) async throws -> PasswordResetStatusResponse {
@@ -608,6 +640,176 @@ final class APIClient: ObservableObject {
         }
         let query = queryItems.isEmpty ? "" : "?\(queryItems.joined(separator: "&"))"
         return try await request("/webuntis/absences\(query)")
+    }
+
+    // MARK: - WebUntis Account, Auto-Sync & Outbox
+
+    func getWebUntisStatus() async throws -> WebUntisStatusResponse {
+        if isDemoMode {
+            return WebUntisStatusResponse(
+                connected: false,
+                environment: nil,
+                server: nil,
+                school: nil,
+                account: "none",
+                teacherShort: nil,
+                error: nil
+            )
+        }
+        return try await request("/webuntis/status")
+    }
+
+    func getWebUntisAccount() async throws -> WebUntisAccountResponse {
+        if isDemoMode {
+            return WebUntisAccountResponse(connected: false, account: nil)
+        }
+        return try await request("/webuntis/account")
+    }
+
+    func connectWebUntisAccount(
+        server: String?,
+        school: String?,
+        username: String,
+        secret: String
+    ) async throws -> WebUntisConnectResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        var body: [String: Any] = [
+            "username": username.trimmingCharacters(in: .whitespacesAndNewlines),
+            // Never trim the secret: leading/trailing spaces are legal in passwords.
+            "secret": secret
+        ]
+        if let trimmedServer = server?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedServer.isEmpty {
+            body["server"] = trimmedServer
+        }
+        if let trimmedSchool = school?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedSchool.isEmpty {
+            body["school"] = trimmedSchool
+        }
+        return try await request("/webuntis/account/connect", method: "POST", body: body)
+    }
+
+    func disconnectWebUntisAccount() async throws -> SimpleSuccessResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        return try await request("/webuntis/account/disconnect", method: "POST")
+    }
+
+    func setWebUntisAutoSyncCards(enabled: Bool) async throws -> WebUntisAutoSyncResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        let res: WebUntisAutoSyncResponse = try await request(
+            "/webuntis/auto-sync-cards",
+            method: "PUT",
+            body: ["enabled": enabled]
+        )
+        self.currentUser?.webuntisAutoSyncCards = res.webuntisAutoSyncCards
+        return res
+    }
+
+    func getWebUntisOutbox() async throws -> WebUntisOutboxResponse {
+        if isDemoMode {
+            return .empty
+        }
+        return try await request("/webuntis/outbox")
+    }
+
+    func retryAllWebUntisOutbox() async throws -> WebUntisOutboxRetryAllResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        return try await request("/webuntis/outbox/retry", method: "POST")
+    }
+
+    func retryWebUntisOutboxItem(id: String) async throws -> WebUntisOutboxRetryOneResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        return try await request("/webuntis/outbox/\(id)/retry", method: "POST")
+    }
+
+    func clearFailedWebUntisOutbox() async throws -> WebUntisOutboxDeleteResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        return try await request("/webuntis/outbox/failed", method: "DELETE")
+    }
+
+    func discardWebUntisOutboxItem(id: String) async throws -> WebUntisOutboxDeleteResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        return try await request("/webuntis/outbox/\(id)", method: "DELETE")
+    }
+
+    // MARK: - Notification Preferences
+
+    func getNotificationPreferences() async throws -> NotificationPreferencesResponse {
+        if isDemoMode {
+            return NotificationPreferencesResponse(email: "", classes: [])
+        }
+        return try await request("/notifications/preferences")
+    }
+
+    func saveNotificationPreferences(
+        email: String,
+        subscriptions: [NotificationClassSubscription]
+    ) async throws -> SimpleSuccessResponse {
+        if isDemoMode {
+            throw APIError.serverError(
+                status: 403,
+                message: "Im Demo-Modus können keine Änderungen gespeichert werden.",
+                code: "DEMO_MODE"
+            )
+        }
+        let active: [[String: Any]] = subscriptions
+            .filter(\.hasAnyFlag)
+            .map { sub -> [String: Any] in
+                [
+                    "classId": sub.classId,
+                    "green": sub.green,
+                    "yellow": sub.yellow,
+                    "red": sub.red,
+                    "timeout": sub.timeout,
+                    "cooldown": sub.cooldown,
+                    "weeklyDigest": sub.weeklyDigest
+                ]
+            }
+        let body: [String: Any] = [
+            "email": email.trimmingCharacters(in: .whitespacesAndNewlines),
+            "subscriptions": active
+        ]
+        return try await request("/notifications/preferences", method: "PUT", body: body)
     }
 
     // MARK: - Behavior Tags & Cards (Grün, Gelb, Rot)

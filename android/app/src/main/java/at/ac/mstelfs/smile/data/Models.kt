@@ -17,6 +17,9 @@ data class User(
     val actUsername: String? = null,
     /// True when the server allows the school-wide "Alle Klassen" behaviour view.
     val schoolWideBehaviour: Boolean? = null,
+    val email: String? = null,
+    val hasRecoveryEmail: Boolean? = null,
+    val webuntisAutoSyncCards: Boolean? = null,
 ) {
     val displayName: String get() = teacher?.fullName ?: username
     val shortBadge: String get() = teacher?.shortName ?: username.uppercase()
@@ -691,3 +694,135 @@ object EscalationLimits {
     const val MAX_NOTES_LENGTH = 2000
     const val MAX_REOPEN_REASON_LENGTH = 1000
 }
+
+// MARK: - Account Settings (WebUntis, Outbox, Notifications, Recovery Email)
+
+@Serializable
+data class RecoveryEmailResponse(
+    val success: Boolean = true,
+    val user: User? = null,
+)
+
+@Serializable
+data class SimpleSuccessResponse(
+    val success: Boolean = true,
+)
+
+@Serializable
+data class WebUntisStatusResponse(
+    val connected: Boolean = false,
+    val environment: String? = null,
+    val server: String? = null,
+    val school: String? = null,
+    val account: String? = null, // "personal" | "service" | "none"
+    val teacherShort: String? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class WebUntisLinkedAccount(
+    val username: String,
+    val teacherShort: String? = null,
+    val school: String? = null,
+    val server: String? = null,
+    val authMethod: String? = null,
+    val lastVerifiedAt: String? = null,
+)
+
+@Serializable
+data class WebUntisAccountResponse(
+    val connected: Boolean = false,
+    val account: WebUntisLinkedAccount? = null,
+)
+
+@Serializable
+data class WebUntisConnectResponse(
+    val success: Boolean = true,
+    val teacherShort: String? = null,
+    val teacherName: String? = null,
+    val personId: Int? = null,
+)
+
+@Serializable
+data class WebUntisAutoSyncResponse(
+    val success: Boolean = true,
+    val webuntisAutoSyncCards: Boolean = false,
+)
+
+@Serializable
+data class WebUntisOutboxItem(
+    val id: String,
+    val kind: String = "",
+    val status: String = "pending", // "pending" | "processing" | "failed"
+    val attempts: Int = 0,
+    val maxAttempts: Int = 5,
+    val lastError: String? = null,
+    val nextAttemptAt: String? = null,
+    val createdAt: String? = null,
+    val date: String? = null,
+    val time: String? = null,
+    val eventKind: String? = null,
+    val text: String? = null,
+    val pupilName: String? = null,
+    val className: String? = null,
+    val canRetry: Boolean = false,
+    val deliveryMode: String? = null, // "personal" | "service"
+)
+
+@Serializable
+data class WebUntisOutboxResponse(
+    val items: List<WebUntisOutboxItem> = emptyList(),
+    val pendingCount: Int = 0,
+    val failedCount: Int = 0,
+    val canRetryAny: Boolean = false,
+    val serviceAccountAvailable: Boolean = false,
+)
+
+@Serializable
+data class WebUntisOutboxRetryAllResponse(
+    val success: Boolean = true,
+    val queued: Boolean = false,
+    val requeued: Int = 0,
+)
+
+@Serializable
+data class WebUntisOutboxRetryOneResult(
+    val processed: Int = 0,
+    val succeeded: Int = 0,
+    val failed: Int = 0,
+)
+
+@Serializable
+data class WebUntisOutboxRetryOneResponse(
+    val success: Boolean = true,
+    val requeued: Int = 0,
+    val result: WebUntisOutboxRetryOneResult? = null,
+)
+
+@Serializable
+data class WebUntisOutboxDeleteResponse(
+    val success: Boolean = true,
+    val deleted: Int = 0,
+)
+
+@Serializable
+data class NotificationClassSubscription(
+    val classId: Int,
+    val className: String,
+    val green: Boolean = false,
+    val yellow: Boolean = false,
+    val red: Boolean = false,
+    val timeout: Boolean = false,
+    val cooldown: Boolean = false,
+    val weeklyDigest: Boolean = false,
+) {
+    val hasAnyFlag: Boolean
+        get() = green || yellow || red || timeout || cooldown || weeklyDigest
+}
+
+@Serializable
+data class NotificationPreferencesResponse(
+    val email: String = "",
+    val classes: List<NotificationClassSubscription> = emptyList(),
+)
+
