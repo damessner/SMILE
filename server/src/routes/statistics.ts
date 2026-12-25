@@ -30,7 +30,6 @@ import { computePupilBehaviorStage } from '../lib/behavior-stages.js';
 import {
   buildSubjectStatistics,
   calculateSubjectDistribution,
-  type PupilStatisticsSummary,
 } from '../lib/subject-statistics.js';
 import { PERIOD_TIMES } from '../lib/period-times.js';
 

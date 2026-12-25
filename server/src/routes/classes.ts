@@ -26,7 +26,6 @@ import {
   LW_CLASS_ID,
   parseIdParam,
   requireAuth,
-  type ClassAccess,
 } from '../lib/guards.js';
 import { normalizeSubject } from '../utils/subject.js';
 import { getClassRoundLockState, isClassRoundLocked } from '../lib/class-round-lock.js';
