@@ -140,6 +140,7 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
       title: 'WebUntis-Konto trennen?',
       message: 'Möchten Sie Ihr persönliches WebUntis-Konto wirklich trennen?',
       confirmLabel: 'Konto trennen',
+      cancelLabel: 'Abbrechen',
       tone: 'danger',
     });
     if (!confirmed) {

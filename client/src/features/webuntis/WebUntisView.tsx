@@ -1,5 +1,5 @@
-import { WebUntisConnectModal } from './WebUntisConnectModal';
 import { Button, Dialog, FormField, IconButton, LiveRegion, SegmentedTabs, StatusBanner, StatusIndicator } from '../../components/ui';
+import { WEBUNTIS_ACCOUNT_CHANGED_EVENT } from '../../app/hooks/useWebUntisOutbox';
 import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import {
   BookOpen,
@@ -34,8 +34,6 @@ import {
   getWebUntisEvents,
   createWebUntisEvent,
   getClassPupils,
-  getWebUntisOutbox,
-  retryWebUntisOutbox,
   type WebUntisStatus,
   type WebUntisLessonItem,
   type WebUntisAbsenceItem,
@@ -51,6 +49,10 @@ interface WebUntisViewProps {
   onSelectClass?: (classId: number) => void;
   currentUser?: User;
   pupils: PupilWithData[];
+  outbox?: WebUntisOutboxResponse | null;
+  accountStatus?: WebUntisAccountStatus | null;
+  onOpenWebUntisConnect?: () => void;
+  onRefreshWebUntisOutbox?: () => void | Promise<unknown>;
 }
 
 type SubTab = 'timetable' | 'absences' | 'events';
@@ -198,6 +200,10 @@ export function WebUntisView({
   classSelectVersion = 0,
   onSelectClass,
   pupils,
+  outbox = null,
+  accountStatus: shellAccountStatus,
+  onOpenWebUntisConnect,
+  onRefreshWebUntisOutbox,
 }: WebUntisViewProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTab>('timetable');
   const [selectedClassId, setSelectedClassId] = useState<number | 'all'>('all');
@@ -221,11 +227,12 @@ export function WebUntisView({
   const [statusError, setStatusError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
-  // Personal WebUntis Account
-  const [accountStatus, setAccountStatus] = useState<WebUntisAccountStatus | null>(null);
-  const [loadingAccount, setLoadingAccount] = useState<boolean>(true);
+  // Personal WebUntis Account (shell-owned when accountStatus prop is provided)
+  const hasShellAccountStatus = shellAccountStatus !== undefined;
+  const [localAccountStatus, setLocalAccountStatus] = useState<WebUntisAccountStatus | null>(null);
+  const [loadingAccount, setLoadingAccount] = useState<boolean>(!hasShellAccountStatus);
   const [accountError, setAccountError] = useState<string | null>(null);
-  const [isConnectModalOpen, setIsConnectModalOpen] = useState<boolean>(false);
+  const accountStatus = hasShellAccountStatus ? shellAccountStatus : localAccountStatus;
 
   // Timetable & Teaching Content
   const [lessons, setLessons] = useState<WebUntisLessonItem[]>([]);
@@ -260,12 +267,6 @@ export function WebUntisView({
   const [pupilError, setPupilError] = useState<string | null>(null);
   const [textError, setTextError] = useState<string | null>(null);
   const eventErrorId = useId();
-
-  // Outbox sync queue (pending/failed SMILE -> WebUntis mirrors)
-  const [outbox, setOutbox] = useState<WebUntisOutboxResponse | null>(null);
-  const [retryingOutbox, setRetryingOutbox] = useState<boolean>(false);
-  const [outboxRetryNotice, setOutboxRetryNotice] = useState<string | null>(null);
-  const retryPollTimerRef = useRef<number | null>(null);
 
   // Request generation counters discard stale responses across rapid filter/date switches.
   const lessonsReqRef = useRef(0);
@@ -346,13 +347,13 @@ export function WebUntisView({
     };
   }, [refDate]);
 
-  // Load Personal WebUntis Account
+  // Load Personal WebUntis Account (fallback when rendered standalone without shell prop)
   const loadAccount = async () => {
     try {
       setLoadingAccount(true);
       setAccountError(null);
       const acc = await getWebUntisAccount();
-      setAccountStatus(acc);
+      setLocalAccountStatus(acc);
     } catch (err) {
       setAccountError(errorMessage(err));
     } finally {
@@ -371,75 +372,6 @@ export function WebUntisView({
       setStatusError(errorMessage(err));
     } finally {
       setLoadingStatus(false);
-    }
-  };
-
-  // Load Outbox
-  const loadOutbox = async (): Promise<WebUntisOutboxResponse | null> => {
-    try {
-      const res = await getWebUntisOutbox();
-      setOutbox(res);
-      return res;
-    } catch {
-      // Non-fatal: outbox visibility shouldn't block timetable/event views.
-      return null;
-    }
-  };
-
-  useEffect(
-    () => () => {
-      if (retryPollTimerRef.current !== null) {
-        window.clearTimeout(retryPollTimerRef.current);
-        retryPollTimerRef.current = null;
-      }
-    },
-    [],
-  );
-
-  // Retry failed outbox items
-  const handleRetryOutbox = async () => {
-    if (retryPollTimerRef.current !== null) {
-      window.clearTimeout(retryPollTimerRef.current);
-      retryPollTimerRef.current = null;
-    }
-    try {
-      setRetryingOutbox(true);
-      setSaveError(null);
-      setOutboxRetryNotice(null);
-      const res = await retryWebUntisOutbox();
-      const latestOutbox = await loadOutbox();
-      const requeued = res?.requeued ?? 0;
-      const queued = Boolean(res?.queued ?? requeued > 0);
-
-      if (queued && (latestOutbox?.pendingCount ?? 0) > 0) {
-        setOutboxRetryNotice(
-          requeued === 1
-            ? '1 Eintrag wurde zum erneuten Senden eingereiht.'
-            : `${requeued} Einträge wurden zum erneuten Senden eingereiht.`,
-        );
-        let attempts = 0;
-        const scheduleFollowUp = () => {
-          retryPollTimerRef.current = window.setTimeout(() => {
-            retryPollTimerRef.current = null;
-            attempts += 1;
-            void loadOutbox().then((next) => {
-              if (next && next.pendingCount > 0 && attempts < 10) {
-                scheduleFollowUp();
-              } else {
-                setOutboxRetryNotice(null);
-                void loadEvents();
-              }
-            });
-          }, 1_500);
-        };
-        scheduleFollowUp();
-      } else {
-        await loadEvents();
-      }
-    } catch (err) {
-      setSaveError(errorMessage(err));
-    } finally {
-      setRetryingOutbox(false);
     }
   };
 
@@ -575,17 +507,66 @@ export function WebUntisView({
     loadLessons();
     loadAbsences();
     loadEvents();
-    loadOutbox();
   };
+
+  const handleManualRefresh = () => {
+    refreshData();
+    void onRefreshWebUntisOutbox?.();
+  };
+
+  const loadEventsRef = useRef(loadEvents);
+  loadEventsRef.current = loadEvents;
+
+  const refreshDataRef = useRef(refreshData);
+  refreshDataRef.current = refreshData;
+
+  const loadAccountRef = useRef(loadAccount);
+  loadAccountRef.current = loadAccount;
 
   useEffect(() => {
     loadStatus();
-    loadAccount();
-  }, []);
+    if (!hasShellAccountStatus) {
+      loadAccount();
+    }
+  }, [hasShellAccountStatus]);
 
   useEffect(() => {
     refreshData();
   }, [timetableMode, refDate, selectedDate, selectedClassId]);
+
+  // Reload timetable, absences, and events when the shell connects or disconnects the WebUntis account.
+  useEffect(() => {
+    const handleAccountChanged = () => {
+      if (!hasShellAccountStatus) {
+        void loadAccountRef.current();
+      }
+      refreshDataRef.current();
+    };
+    window.addEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, handleAccountChanged);
+    return () => {
+      window.removeEventListener(WEBUNTIS_ACCOUNT_CHANGED_EVENT, handleAccountChanged);
+    };
+  }, [hasShellAccountStatus]);
+
+  // Reload class-register events whenever shell outbox failedCount or pendingCount decreases.
+  const prevOutboxCountsRef = useRef<{ failedCount: number; pendingCount: number } | null>(null);
+  useEffect(() => {
+    if (!outbox) {
+      prevOutboxCountsRef.current = null;
+      return;
+    }
+    const prev = prevOutboxCountsRef.current;
+    prevOutboxCountsRef.current = {
+      failedCount: outbox.failedCount,
+      pendingCount: outbox.pendingCount,
+    };
+    if (
+      prev &&
+      (outbox.failedCount < prev.failedCount || outbox.pendingCount < prev.pendingCount)
+    ) {
+      void loadEventsRef.current();
+    }
+  }, [outbox?.failedCount, outbox?.pendingCount, outbox]);
 
   // Week navigation
   const handleShiftWeek = (weeks: number) => {
@@ -833,7 +814,7 @@ export function WebUntisView({
           {/* Top Actions: Personal Account Wizard & Refresh */}
           <div className="flex flex-wrap items-center gap-2">
             <button
-              onClick={() => setIsConnectModalOpen(true)}
+              onClick={() => onOpenWebUntisConnect?.()}
               className={`px-3 py-1.5 rounded-xl text-sm font-bold border transition flex items-center gap-2 shadow-sm ${
                 accountStatus?.connected
                   ? 'bg-emerald-500/10 text-positive border-emerald-500/30 hover:bg-emerald-500/20'
@@ -860,7 +841,7 @@ export function WebUntisView({
               label="Daten aus WebUntis neu laden"
               tooltip
               variant="secondary"
-              onClick={refreshData}
+              onClick={handleManualRefresh}
               disabled={loadingLessons || loadingAbsences || loadingEvents}
               className="bg-surface-2 hover:bg-surface-3 text-on-surface-variant border-hairline-strong"
             >
@@ -1050,7 +1031,7 @@ export function WebUntisView({
             </div>
           </div>
           <button
-            onClick={() => setIsConnectModalOpen(true)}
+            onClick={() => onOpenWebUntisConnect?.()}
             className="px-4 py-2 rounded-xl bg-linear-to-r from-sky-500 to-indigo-600 hover:from-sky-400 hover:to-indigo-500 text-on-accent font-bold text-sm flex items-center gap-2 shrink-0 shadow-md transition"
           >
             <Sparkles className="w-3.5 h-3.5" />
@@ -1059,47 +1040,18 @@ export function WebUntisView({
         </div>
       )}
 
-      {/* Outbox queue banner (pending/failed SMILE -> WebUntis class-register mirrors) */}
-      {outbox && (outbox.failedCount > 0 || outbox.pendingCount > 0) && (
+      {/* Pending-only outbox banner (failed items are surfaced by the shell AppBanners) */}
+      {outbox && outbox.failedCount === 0 && outbox.pendingCount > 0 && (
         <StatusBanner
-          tone={outbox.failedCount > 0 ? 'error' : 'info'}
-          liveMode={outbox.failedCount > 0 ? 'assertive' : 'polite'}
-          action={
-            accountStatus?.connected && outbox.failedCount > 0 ? (
-              <button
-                type="button"
-                onClick={handleRetryOutbox}
-                disabled={retryingOutbox}
-                className="focus-ring px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-critical font-bold flex items-center gap-1.5 shrink-0 transition disabled:opacity-50"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${retryingOutbox ? 'animate-spin' : ''}`} aria-hidden="true" />
-                <span>{retryingOutbox ? 'Sende erneut...' : 'Erneut senden'}</span>
-              </button>
-            ) : undefined
-          }
-          className={`p-3 flex-wrap ${
-            outbox.failedCount > 0
-              ? 'bg-rose-500/10 border-rose-500/30 text-critical'
-              : 'bg-sky-500/10 border-sky-500/30 text-info'
-          }`}
+          tone="info"
+          liveMode="polite"
+          className="p-3 flex-wrap bg-sky-500/10 border-sky-500/30 text-info"
         >
           <div className="space-y-0.5">
             <p className="font-semibold flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>
-                WebUntis-Synchronisation: {outbox.failedCount > 0 ? `${outbox.failedCount} fehlgeschlagen` : ''}
-                {outbox.failedCount > 0 && outbox.pendingCount > 0 ? ', ' : ''}
-                {outbox.pendingCount > 0 ? `${outbox.pendingCount} ausstehend` : ''}
-              </span>
+              <span>WebUntis-Synchronisation: {outbox.pendingCount} ausstehend</span>
             </p>
-            {outboxRetryNotice && (
-              <p className="text-2xs">{outboxRetryNotice}</p>
-            )}
-            {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError && (
-              <p className="text-2xs">
-                Letzter Fehler: {outbox.items.find((i) => i.status === 'failed' && i.lastError)?.lastError}
-              </p>
-            )}
           </div>
         </StatusBanner>
       )}
@@ -2030,23 +1982,6 @@ export function WebUntisView({
             </div>
           ))}
         </div>
-      )}
-
-      {/* MODAL: WebUntis Personal Account Connect Wizard */}
-      {isConnectModalOpen && (
-        <WebUntisConnectModal
-          isOpen={isConnectModalOpen}
-          onClose={() => setIsConnectModalOpen(false)}
-          accountStatus={accountStatus}
-          onSuccess={() => {
-            loadAccount();
-            refreshData();
-          }}
-          onDisconnected={() => {
-            loadAccount();
-            refreshData();
-          }}
-        />
       )}
 
       {/* MODAL: Neuer Klassenbucheintrag */}

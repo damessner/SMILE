@@ -2,8 +2,8 @@ import React from 'react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { WebUntisConnectModal } from './WebUntisConnectModal';
 import { ConfirmProvider } from '../../components/ConfirmDialog';
+import { WebUntisConnectModal } from './WebUntisConnectModal';
 import * as api from '../../services/api';
 
 vi.mock('../../services/api', () => ({
@@ -12,14 +12,8 @@ vi.mock('../../services/api', () => ({
   setWebUntisAutoSyncCards: vi.fn(),
 }));
 
-function renderWithConfirm(ui: React.ReactElement) {
-  const result = render(<ConfirmProvider>{ui}</ConfirmProvider>);
-  return {
-    ...result,
-    rerender: (nextUi: React.ReactElement) =>
-      result.rerender(<ConfirmProvider>{nextUi}</ConfirmProvider>),
-  };
-}
+const renderWithConfirm = (ui: React.ReactElement) =>
+  render(ui, { wrapper: ConfirmProvider });
 
 const CONNECTED_ACCOUNT_STATUS: api.WebUntisAccountStatus = {
   connected: true,
@@ -197,6 +191,8 @@ describe('WebUntisConnectModal', () => {
       expect(onDisconnected).toHaveBeenCalledTimes(1);
       expect(onClose).toHaveBeenCalledTimes(1);
     });
+    expect(confirmSpy).not.toHaveBeenCalled();
+    confirmSpy.mockRestore();
   });
 
   it('cancels disconnect via alertdialog Cancel button and restores focus without closing modal', async () => {

@@ -709,6 +709,10 @@ export function App() {
           onSubmitPupil={handleSubmitPupil}
           onReopenPupil={handleReopenEvaluation}
           onBatchUpdate={handleBatchUpdate}
+          webUntisOutbox={webUntis.outbox}
+          webUntisAccountStatus={webUntis.accountStatus}
+          onOpenWebUntisConnect={() => modals.setWebUntisConnectOpen(true)}
+          onRefreshWebUntisOutbox={() => void webUntis.refresh()}
         />
       </main>
 

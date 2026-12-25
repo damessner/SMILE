@@ -6,6 +6,7 @@ import { EmptyState } from '../../components/ui/EmptyState';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';
+import type { WebUntisAccountStatus, WebUntisOutboxResponse } from '../../services/api';
 import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/types';
 import { Schulalltag } from '../../components/Schulalltag';
 import type { AppModals } from '../hooks/useAppModals';
@@ -68,6 +69,10 @@ export interface MainContentProps {
   onSubmitPupil: BeobachtungsGridProps['onSubmitPupil'];
   onReopenPupil: BeobachtungsGridProps['onReopenPupil'];
   onBatchUpdate: BeobachtungsGridProps['onBatchUpdate'];
+  webUntisOutbox?: WebUntisOutboxResponse | null;
+  webUntisAccountStatus?: WebUntisAccountStatus | null;
+  onOpenWebUntisConnect?: () => void;
+  onRefreshWebUntisOutbox?: () => void | Promise<unknown>;
 }
 
 /** Routes the main area: statistics, Schulalltag, the observation grid, or a state message. */
@@ -108,6 +113,10 @@ export function MainContent({
   onSubmitPupil,
   onReopenPupil,
   onBatchUpdate,
+  webUntisOutbox,
+  webUntisAccountStatus,
+  onOpenWebUntisConnect,
+  onRefreshWebUntisOutbox,
 }: MainContentProps) {
   const { setTeacherReportModalOpen } = modals;
 
@@ -162,6 +171,12 @@ export function MainContent({
             onSelectClass={onSelectClass}
             currentUser={currentUser}
             pupils={pupils}
+            outbox={webUntisOutbox}
+            accountStatus={webUntisAccountStatus}
+            onOpenWebUntisConnect={
+              onOpenWebUntisConnect ?? (() => modals.setWebUntisConnectOpen(true))
+            }
+            onRefreshWebUntisOutbox={onRefreshWebUntisOutbox}
           />
         </Suspense>
       </ChunkErrorBoundary>
