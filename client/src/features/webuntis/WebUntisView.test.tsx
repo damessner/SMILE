@@ -1365,7 +1365,7 @@ describe('WebUntisView', () => {
       expect(api.getWebUntisEvents).not.toHaveBeenCalled();
 
       // Visiting absences afterwards refetches because account change invalidated cached keys
-      fireEvent.click(screen.getByRole('tab', { name: /Abwesenheiten/i }));
+      fireEvent.click(await screen.findByRole('tab', { name: /Abwesenheiten/i }));
       await waitFor(() => {
         expect(api.getWebUntisAbsences).toHaveBeenCalledTimes(1);
       });
