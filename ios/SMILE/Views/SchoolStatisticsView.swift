@@ -518,7 +518,7 @@ struct SchoolStatisticsView: View {
                                     pupilFilter == filter ? SmileColors.blue : SmileColors.overlaySubtle,
                                     in: Capsule()
                                 )
-                                .foregroundStyle(pupilFilter == filter ? .white : SmileColors.textPrimary)
+                                .foregroundStyle(pupilFilter == filter ? Color.white : SmileColors.textPrimary)
                         }
                     }
                 }
