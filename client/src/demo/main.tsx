@@ -12,18 +12,12 @@ import { ErrorBoundary } from '../components/ErrorBoundary';
 import { ToastProvider } from '../components/Toast';
 import { ConfirmProvider } from '../components/ConfirmDialog';
 import { ThemeProvider, applyStoredTheme } from '../components/ThemeToggle';
-import { whatsNewStorageKey } from '../lib/releases';
 import { registerVitePreloadErrorHandler } from '../lib/vitePreloadError';
 
 import '../index.css';
 
 applyStoredTheme();
 registerVitePreloadErrorHandler();
-try {
-  localStorage.setItem(whatsNewStorageKey('med'), 'true');
-} catch {
-  // private mode: the WhatsNew dialog may pop once, harmless in a demo
-}
 
 const params = new URLSearchParams(window.location.search);
 

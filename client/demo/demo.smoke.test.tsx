@@ -12,17 +12,12 @@ import { App } from '../src/App';
 import { ToastProvider } from '../src/components/Toast';
 import { ConfirmProvider } from '../src/components/ConfirmDialog';
 import { ThemeProvider } from '../src/components/ThemeToggle';
-import { whatsNewStorageKey } from '../src/lib/releases';
-import { markOnboardingTourSeen } from '../src/lib/onboarding';
-import { DEMO_USER } from '../src/demo/mockApi';
 
 afterEach(() => cleanup());
 
 function renderApp() {
   window.history.replaceState({}, '', '/');
   localStorage.clear();
-  localStorage.setItem(whatsNewStorageKey(DEMO_USER.username), 'true');
-  markOnboardingTourSeen(DEMO_USER.username);
   return render(
     <ThemeProvider>
       <ToastProvider>

@@ -1,10 +1,8 @@
 /**
- * Release notes for the "Was ist neu?" notice and the help menu (?) under
- * "Versionsverlauf".
+ * Release notes for the help menu (?) under "Hilfe & Versionsverlauf".
  *
  * Maintenance: add the new release at the TOP of RELEASES. The newest entry is
- * the current version (`LATEST_RELEASE`); every teacher who has not yet seen it
- * gets a one-time notice after login. Older entries are a curated summary of
+ * the current version (`LATEST_RELEASE`). Older entries are a curated summary of
  * the git history.
  */
 
@@ -163,15 +161,8 @@ export const RELEASES: Release[] = [
   },
 ];
 
-/** The most recent release: what the one-time "Was ist neu?" notice shows. */
+/** The most recent release displayed as current in the release history modal. */
 export const LATEST_RELEASE: Release = RELEASES[0]!;
-
-export {
-  CURRENT_APP_VERSION,
-  hasSeenLatestRelease,
-  markLatestReleaseSeen,
-  whatsNewStorageKey,
-} from './appVersion';
 
 /** Formats an ISO release date for the German UI (e.g. 12.11.2026). */
 export function formatReleaseDate(isoDate: string): string {

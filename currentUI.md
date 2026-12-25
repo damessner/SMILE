@@ -126,7 +126,7 @@ Quellen: `client/src/components/LoginModal.tsx`, `AppModals.tsx`
   - Weiße Logopille mit großem `/smile-logo.svg` (`h-12`), Titel/Untertitel `MS Weissenbach · Beobachtung & Konferenz`.
   - Zwei abgerundete Eingabefelder (`py-3.5 rounded-xl bg-slate-800/80`) für Benutzername und Passwort sowie voller Anmelde-Button.
 - **Passwortwechsel (`ForcePasswordChange`):** Erzwingt beim ersten Login oder nach Reset die Vergabe eines neuen Passworts, bevor die Hauptoberfläche erscheint.
-- **Updates & Hilfe (`WhatsNewDialog`, `ReleaseHistoryModal`):** Einmaliger Changelog-Dialog nach Releases sowie manuell über das `?`-Icon im Header aufrufbar.
+- **Hilfe & Versionsverlauf (`ReleaseHistoryModal`):** Manuell über das `?`-Icon im Header (bzw. das Kontomenü auf Mobilgeräten) aufrufbar; zeigt Hilfe-/Support-Links, alle Releases und den Einstieg in die Einführungstour.
 - **Interaktive Tour (`OnboardingTour`):** Nutzt `.tour-spot` (`box-shadow: 0 0 0 9999px rgb(2 6 23 / 0.82)`), um einzelne UI-Elemente hervorzuheben.
 
 ---

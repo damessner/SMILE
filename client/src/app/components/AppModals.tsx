@@ -43,9 +43,6 @@ const OnboardingTour = lazyWithRetry(() =>
 const ReleaseHistoryModal = lazyWithRetry(() =>
   import('../../components/ReleaseNotes').then((m) => ({ default: m.ReleaseHistoryModal })),
 );
-const WhatsNewDialog = lazyWithRetry(() =>
-  import('../../components/ReleaseNotes').then((m) => ({ default: m.WhatsNewDialog })),
-);
 const NotificationSettingsModal = lazyWithRetry(() =>
   import('../../components/NotificationSettingsModal').then((m) => ({
     default: m.NotificationSettingsModal,
@@ -139,8 +136,6 @@ export function AppModals({
     setTimeoutEscalationOpen,
     onboardingOpen,
     setOnboardingOpen,
-    whatsNewOpen,
-    setWhatsNewOpen,
     releaseHistoryOpen,
     setReleaseHistoryOpen,
     notificationSettingsOpen,
@@ -161,7 +156,6 @@ export function AppModals({
     timeoutEscalationOpen,
     notificationSettingsOpen,
     behaviorTagManagerOpen,
-    whatsNewOpen,
     releaseHistoryOpen,
     onboardingOpen,
   ];
@@ -272,8 +266,7 @@ export function AppModals({
         currentUser.role !== 'pupil' &&
         currentUser.webuntisAutoSyncCards === null &&
         !autoSyncPromptDismissed &&
-        !onboardingOpen &&
-        !whatsNewOpen && (
+        !onboardingOpen && (
           <Dialog
             onClose={() => {
               if (!savingAutoSyncPrompt) setAutoSyncPromptDismissed(true);
@@ -350,18 +343,6 @@ export function AppModals({
             </div>
           </Dialog>
         )}
-
-      {/* One-time "Was ist neu?" notice for the current release */}
-      {whatsNewOpen && (
-        <WhatsNewDialog
-          currentUser={currentUser}
-          onClose={() => setWhatsNewOpen(false)}
-          onOpenHistory={() => {
-            setWhatsNewOpen(false);
-            setReleaseHistoryOpen(true);
-          }}
-        />
-      )}
 
       {/* Help menu content: full release history plus tour entry point */}
       {releaseHistoryOpen && (

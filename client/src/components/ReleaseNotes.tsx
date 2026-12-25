@@ -8,10 +8,8 @@ import {
   HelpCircle,
   History,
   Mail,
-  Sparkles,
   X,
 } from 'lucide-react';
-import type { User } from '../types';
 import { Button, Dialog } from './ui';
 import {
   LATEST_RELEASE,
@@ -87,90 +85,6 @@ const ReleaseNoteList: React.FC<{ release: Release; dense?: boolean }> = ({ rele
     })}
   </ul>
 );
-
-export interface WhatsNewDialogProps {
-  currentUser: User;
-  onClose: () => void;
-  onOpenHistory: () => void;
-}
-
-/**
- * One-time notice after a release: the newest entry of `RELEASES`.
- *
- * Visibility is decided by the caller (App): the seen flag is written the moment
- * the dialog opens, so it shows exactly once per teacher and release.
- */
-export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
-  currentUser,
-  onClose,
-  onOpenHistory,
-}) => {
-  const release = LATEST_RELEASE;
-  const displayName = currentUser.teacher?.fullName?.trim() || currentUser.username;
-
-  return (
-    <Dialog
-      onClose={onClose}
-      labelledBy="whats-new-title"
-      panelClassName="w-full max-w-xl max-h-[90vh] overflow-hidden rounded-3xl border border-hairline-strong bg-surface-1 shadow-2xl flex flex-col animate-modal-in"
-    >
-      <div className="flex items-start justify-between gap-3 border-b border-hairline bg-surface-0/60 px-5 py-4">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/15 text-caution">
-            <Sparkles className="h-5 w-5" aria-hidden="true" />
-          </div>
-          <div>
-            <h2 id="whats-new-title" className="text-lg font-black leading-tight text-on-surface">
-              Was ist neu in SMILE?
-            </h2>
-            <p className="mt-0.5 text-sm font-semibold text-on-surface-muted">
-              Version {release.version} · {formatReleaseDate(release.date)}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={onClose}
-          aria-label="Hinweis schließen"
-          className="pressable focus-ring rounded-xl p-2 text-on-surface-muted transition hover:bg-surface-2 hover:text-on-surface"
-        >
-          <X className="h-5 w-5" aria-hidden="true" />
-        </button>
-      </div>
-
-      <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
-        <p className="text-sm leading-relaxed text-on-surface-variant">
-          Hallo {displayName},
-        </p>
-        <p className="text-sm leading-relaxed text-on-surface-variant">{release.summary}</p>
-        <ReleaseNoteList release={release} />
-        <p className="text-2xs leading-relaxed text-on-surface-muted">
-          Dieser Hinweis erscheint nur einmal pro Update. Den vollständigen Versionsverlauf findest
-          du jederzeit über das Fragezeichen (?) in der Kopfzeile.
-        </p>
-      </div>
-
-      <div className="flex flex-col-reverse gap-2 border-t border-hairline bg-surface-0/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <button
-          type="button"
-          onClick={onOpenHistory}
-          className="pressable focus-ring inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-hairline-strong bg-surface-2 px-3.5 text-sm font-bold text-on-surface transition hover:bg-surface-bright"
-        >
-          <History className="h-4 w-4" aria-hidden="true" />
-          <span>Alle Änderungen ansehen</span>
-        </button>
-        <Button
-          variant="primary"
-          onClick={onClose}
-          className="px-4 font-black"
-        >
-          <span>Verstanden</span>
-          <ChevronRight className="h-4 w-4" aria-hidden="true" />
-        </Button>
-      </div>
-    </Dialog>
-  );
-};
 
 export interface ReleaseHistoryModalProps {
   onClose: () => void;

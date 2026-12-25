@@ -26,7 +26,6 @@ import type { LucideIcon } from 'lucide-react';
 import { User } from '../types';
 import { isTabVisible, type AppTab } from '../app/types';
 import { isSchoolLeadershipUser } from '../app/helpers';
-import { markOnboardingTourSeen } from '../lib/onboarding';
 import { Button, IconButton, Meter, useDialogA11y } from './ui';
 
 export interface OnboardingTourProps {
@@ -399,11 +398,8 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
   }, [currentStep, safeStepIndex]);
 
   const handleFinish = useCallback(() => {
-    if (!currentUser?.viewAs) {
-      markOnboardingTourSeen(currentUser?.username);
-    }
     onClose();
-  }, [currentUser?.username, currentUser?.viewAs, onClose]);
+  }, [onClose]);
 
   // Tab/sub-view switching and element measurement
   useEffect(() => {
