@@ -807,6 +807,7 @@ final class DemoReviewService {
         )
         cards[idx] = updated
         return updated
+    }
 
     func revokeCard(cardId: String) {
         cards.removeAll { $0.id == cardId }
