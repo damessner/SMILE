@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { PupilManagerModal } from './PupilManagerModal';
 import { ToastProvider } from './Toast';
 import { ConfirmProvider } from './ConfirmDialog';
+import * as api from '../services/api';
 import type { PupilWithData, SchoolClass } from '../types';
 
 vi.mock('../services/api', () => ({
   addPupil: vi.fn(),
+  bulkAddPupils: vi.fn(),
   updatePupil: vi.fn(),
   archivePupil: vi.fn(),
 }));
@@ -123,5 +125,97 @@ describe('PupilManagerModal inline edit and stacked ConfirmDialog accessibility'
     expect(pupilPortalRoot).not.toHaveAttribute('inert');
     expect(pupilPortalRoot).not.toHaveAttribute('aria-hidden');
     expect(archiveButtons[0]).toHaveFocus();
+  });
+});
+
+describe('PupilManagerModal Massenimport tab', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('switches to Massenimport, previews pasted names with duplicates, allows removing a row, and imports in one API call', async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.bulkAddPupils).mockResolvedValue({
+      pupils: [
+        { id: 101, classId: 1, fullName: 'Lukas Gruber', isArchived: false },
+        { id: 102, classId: 1, fullName: 'Hannah Bauer', isArchived: false },
+      ],
+      createdCount: 2,
+      skippedCount: 0,
+      skippedNames: [],
+    });
+
+    const { onPupilsChanged } = renderModal();
+
+    const bulkTab = screen.getByRole('tab', { name: 'Massenimport' });
+    await user.click(bulkTab);
+    expect(bulkTab).toHaveAttribute('aria-selected', 'true');
+
+    const textarea = screen.getByLabelText('Oder Namen einfügen (ein Name pro Zeile)');
+    fireEvent.change(textarea, {
+      target: {
+        value: 'Schülername\nLukas Gruber\nAnna Muster\nTobias Moser\nHannah Bauer\nLukas Gruber\n',
+      },
+    });
+
+    // Existing pupil duplicate + batch duplicate flagged
+    expect(screen.getByText('Bereits in Klasse 3a')).toBeInTheDocument();
+    expect(screen.getByText('Doppelt in Liste')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3 Schüler importieren' })).toBeInTheDocument();
+
+    // Remove Tobias Moser from preview
+    await user.click(screen.getByRole('button', { name: 'Tobias Moser entfernen' }));
+    expect(screen.queryByText('Tobias Moser')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2 Schüler importieren' })).toBeInTheDocument();
+
+    // Submit bulk import (skipDuplicates checked by default)
+    await user.click(screen.getByRole('button', { name: '2 Schüler importieren' }));
+
+    await waitFor(() => {
+      expect(api.bulkAddPupils).toHaveBeenCalledTimes(1);
+    });
+    expect(api.bulkAddPupils).toHaveBeenCalledWith(1, ['Lukas Gruber', 'Hannah Bauer'], true);
+    expect(onPupilsChanged).toHaveBeenCalledTimes(1);
+    expect((await screen.findAllByText(/2 Schüler importiert/i)).length).toBeGreaterThan(0);
+  });
+
+  it('imports 25 pasted names in one API call', async () => {
+    const user = userEvent.setup();
+    const names = Array.from({ length: 25 }, (_, i) => `Schüler ${i + 1}`);
+    vi.mocked(api.bulkAddPupils).mockResolvedValue({
+      pupils: names.map((fullName, i) => ({ id: 200 + i, classId: 1, fullName, isArchived: false })),
+      createdCount: 25,
+      skippedCount: 0,
+      skippedNames: [],
+    });
+
+    renderModal();
+    await user.click(screen.getByRole('tab', { name: 'Massenimport' }));
+
+    const textarea = screen.getByLabelText('Oder Namen einfügen (ein Name pro Zeile)');
+    fireEvent.change(textarea, { target: { value: names.join('\n') } });
+
+    const submitButton = screen.getByRole('button', { name: '25 Schüler importieren' });
+    await user.click(submitButton);
+
+    await waitFor(() => {
+      expect(api.bulkAddPupils).toHaveBeenCalledWith(1, names, true);
+    });
+  });
+
+  it('loads a UTF-8 CSV file with umlauts into the preview list', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    await user.click(screen.getByRole('tab', { name: 'Massenimport' }));
+
+    const csvContent = 'Vorname;Nachname\nJürgen;Österreich\nBärbel;Weiß\n';
+    const file = new File([csvContent], 'klasse3a.csv', { type: 'text/csv' });
+    const fileInput = screen.getByLabelText('CSV- oder Excel-Datei auswählen');
+
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    expect(await screen.findByText('Jürgen Österreich')).toBeInTheDocument();
+    expect(screen.getByText('Bärbel Weiß')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '2 Schüler importieren' })).toBeInTheDocument();
   });
 });

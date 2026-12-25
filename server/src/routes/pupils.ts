@@ -109,6 +109,148 @@ export const pupilRoutes: FastifyPluginAsync = async (fastify) => {
     return reply.status(201).send(newPupil);
   });
 
+  /** POST /api/pupils/bulk — add multiple pupils to a class atomically. */
+  fastify.post(
+    '/bulk',
+    {
+      preValidation: [fastify.authenticate],
+      schema: {
+        body: {
+          type: 'object',
+          required: ['classId', 'fullNames'],
+          additionalProperties: false,
+          properties: {
+            classId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
+            fullNames: {
+              type: 'array',
+              minItems: 1,
+              maxItems: 100,
+              items: { type: 'string', minLength: 1, maxLength: 200 },
+            },
+            skipDuplicates: { type: 'boolean' },
+          },
+        },
+      },
+    },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (!assertPasswordCurrent(user, reply)) return;
+
+      const {
+        classId,
+        fullNames,
+        skipDuplicates = true,
+      } = (request.body ?? {}) as {
+        classId?: number;
+        fullNames?: string[];
+        skipDuplicates?: boolean;
+      };
+
+      if (!classId || !Array.isArray(fullNames) || fullNames.length === 0) {
+        return badRequest(reply, 'Klasse und mindestens ein Schülername sind erforderlich.');
+      }
+      if (fullNames.length > 100) {
+        return badRequest(reply, 'Maximal 100 Schüler können gleichzeitig importiert werden.');
+      }
+
+      const trimmedNames: string[] = [];
+      for (const rawName of fullNames) {
+        const trimmed = typeof rawName === 'string' ? rawName.trim() : '';
+        if (!trimmed) {
+          return badRequest(reply, 'Schülernamen dürfen nicht leer sein.');
+        }
+        if (trimmed.length > 200) {
+          return badRequest(reply, 'Ein oder mehrere Namen sind zu lang (maximal 200 Zeichen).');
+        }
+        trimmedNames.push(trimmed);
+      }
+
+      const access = await getClassAccess(user, classId);
+      if (!access.exists) return reply.status(404).send({ error: 'Klasse nicht gefunden' });
+      if (!access.canManagePupils) {
+        return forbid(reply, 'Nur die Schulleitung oder der Klassenvorstand darf Schülerdaten anlegen.');
+      }
+      if (classId === LW_CLASS_ID) {
+        return badRequest(reply, 'In die Lernwerkstatt können keine Schüler aufgenommen werden.');
+      }
+
+      const { created, skippedNames } = await db.transaction(async (tx) => {
+        const toInsert: string[] = [];
+        const skipped: string[] = [];
+
+        if (skipDuplicates) {
+          const existingActive = await tx
+            .select({ fullName: pupils.fullName })
+            .from(pupils)
+            .where(and(eq(pupils.classId, classId), eq(pupils.isArchived, false)));
+
+          const seen = new Set(
+            existingActive.map((row) => row.fullName.trim().toLocaleLowerCase('de-AT')),
+          );
+
+          for (const name of trimmedNames) {
+            const key = name.toLocaleLowerCase('de-AT');
+            if (seen.has(key)) {
+              skipped.push(name);
+            } else {
+              seen.add(key);
+              toInsert.push(name);
+            }
+          }
+        } else {
+          toInsert.push(...trimmedNames);
+        }
+
+        if (toInsert.length === 0) {
+          return { created: [] as Array<typeof pupils.$inferSelect>, skippedNames: skipped };
+        }
+
+        const inserted = await tx
+          .insert(pupils)
+          .values(
+            toInsert.map((name) => ({
+              id: sql`nextval('pupil_id_seq')`,
+              classId,
+              fullName: name,
+              isArchived: false,
+            })),
+          )
+          .returning();
+
+        await tx.insert(auditLogs).values({
+          actorId: safeTeacherId(user.teacherId),
+          action: 'BULK_ADD_PUPILS',
+          entity: 'pupil',
+          entityId: String(classId),
+          payload: {
+            classId,
+            createdCount: inserted.length,
+            skippedCount: skipped.length,
+            pupilIds: inserted.map((p) => p.id),
+            fullNames: inserted.map((p) => p.fullName),
+            skippedNames: skipped,
+          },
+        });
+
+        return { created: inserted, skippedNames: skipped };
+      });
+
+      if (created.length > 0) {
+        broadcastToClass(classId, {
+          type: 'PUPIL_ROSTER_CHANGED',
+          classId,
+        });
+      }
+
+      return reply.status(201).send({
+        pupils: created,
+        createdCount: created.length,
+        skippedCount: skippedNames.length,
+        skippedNames,
+      });
+    },
+  );
+
   /** PUT /api/pupils/:id — edit name and/or move to another class. */
   fastify.put(
     '/:id',

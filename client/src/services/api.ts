@@ -349,10 +349,34 @@ export async function getClassRubric(classId: number) {
 
 // --- Pupils -----------------------------------------------------------------
 
+export interface BulkAddPupilsResponse {
+  pupils: Array<{
+    id: number;
+    classId: number;
+    fullName: string;
+    isArchived: boolean;
+  }>;
+  createdCount: number;
+  skippedCount: number;
+  skippedNames: string[];
+}
+
 export async function addPupil(classId: number, fullName: string) {
   const res = await apiFetch('/pupils', {
     method: 'POST',
     body: JSON.stringify({ classId, fullName }),
+  });
+  return unwrap(res);
+}
+
+export async function bulkAddPupils(
+  classId: number,
+  fullNames: string[],
+  skipDuplicates = true,
+): Promise<BulkAddPupilsResponse> {
+  const res = await apiFetch('/pupils/bulk', {
+    method: 'POST',
+    body: JSON.stringify({ classId, fullNames, skipDuplicates }),
   });
   return unwrap(res);
 }
