@@ -3,6 +3,8 @@
 import hashlib
 import io
 import os
+import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -99,10 +101,7 @@ class TestDeployHardening(unittest.TestCase):
             proc = subprocess.run(['bash', '-c', script], text=True, capture_output=True, check=False)
             self.assertNotEqual(proc.returncode, 0)
             self.assertFalse(os.path.exists(tarball), 'corrupted tarball must be removed')
-            self.assertFalse(
-                os.path.exists(stage_dir),
-                'container staging directory must be removed on checksum failure',
-            )
+            self.assertFalse(os.path.exists(stage_dir), 'container staging directory must be removed on checksum failure')
             self.assertFalse(
                 os.path.exists(os.path.join(releases_dir, f'.incoming-{stamp}')),
                 'incoming extraction directory must be removed on checksum failure',
@@ -207,11 +206,7 @@ class TestDeployHardening(unittest.TestCase):
 
     def test_prune_backups_sh_prunes_hyphenated_and_keeps_scheduled_dumps(self):
         proc_syntax = subprocess.run(
-            ['bash', '-n'],
-            input=deploy.PRUNE_BACKUPS_SH,
-            text=True,
-            capture_output=True,
-            check=False,
+            ['bash', '-n'], input=deploy.PRUNE_BACKUPS_SH, text=True, capture_output=True, check=False
         )
         self.assertEqual(proc_syntax.returncode, 0, proc_syntax.stderr)
 
@@ -336,16 +331,122 @@ class TestDeployHardening(unittest.TestCase):
         mock_remote.host.side_effect = fake_host
         mock_remote.ex.return_value = (0, '', '')
 
-        with (
-            patch.object(deploy, 'Remote', return_value=mock_remote),
-            self.assertRaises(deploy.DeployError),
-        ):
+        with patch.object(deploy, 'Remote', return_value=mock_remote), self.assertRaises(deploy.DeployError):
             deploy.deploy('/tmp/fake.tar.gz', stamp, 'deadbeef', 'main', False, fake_sha)
 
         cmds = [cmd for cmd, _ in host_commands]
         self.assertFalse(any('/tmp/smile-deploy.' in cmd for cmd in cmds))
         self.assertFalse(any(f'{deploy.RELEASES}/.stage-{stamp}' in cmd for cmd in cmds))
         self.assertFalse(any('/tmp/smile_update-' in cmd for cmd in cmds))
+
+    def test_timers_sh_creates_backup_env_with_mode_0600_from_first_byte(self):
+        proc_syntax = subprocess.run(
+            ['bash', '-n'],
+            input=deploy.TIMERS_SH,
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(proc_syntax.returncode, 0, proc_syntax.stderr)
+
+        real_chmod = shutil.which('chmod')
+        self.assertIsNotNone(real_chmod, 'chmod binary must be available on PATH')
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            etc_smile = os.path.join(tmpdir, 'etc', 'smile')
+            backup_env = os.path.join(etc_smile, 'backup.env')
+            shared_dir = os.path.join(tmpdir, 'opt', 'smile-shared')
+            systemd_src = os.path.join(tmpdir, 'opt', 'smile', 'scripts', 'systemd')
+            systemd_dst = os.path.join(tmpdir, 'etc', 'systemd', 'system')
+            stub_bin = os.path.join(tmpdir, 'bin')
+            hook_log = os.path.join(tmpdir, 'hook-modes.log')
+
+            for directory in (shared_dir, systemd_src, systemd_dst, stub_bin):
+                os.makedirs(directory, exist_ok=True)
+
+            with open(os.path.join(shared_dir, '.env'), 'w', encoding='utf-8') as f:
+                f.write('DATABASE_URL="postgres://smile_test:password@127.0.0.1:5432/smile_db_test"\n')
+
+            for unit in ('smile-m365-backup', 'smile-restore-drill', 'smile-independent-backup'):
+                for suffix in ('.service', '.timer'):
+                    with open(os.path.join(systemd_src, f'{unit}{suffix}'), 'w', encoding='utf-8') as f:
+                        f.write('[Unit]\nDescription=test\n')
+
+            chown_stub = os.path.join(stub_bin, 'chown')
+            with open(chown_stub, 'w', encoding='utf-8') as f:
+                f.write(
+                    '#!/usr/bin/env bash\n'
+                    'set -euo pipefail\n'
+                    'for arg in "$@"; do\n'
+                    f'  if [ "$arg" = "{backup_env}" ]; then\n'
+                    f'    mode=$(stat -c "%a" "{backup_env}")\n'
+                    f'    echo "chown:$mode" >> "{hook_log}"\n'
+                    '  fi\n'
+                    'done\n'
+                    'exit 0\n'
+                )
+            os.chmod(chown_stub, 0o755)
+
+            chmod_stub = os.path.join(stub_bin, 'chmod')
+            with open(chmod_stub, 'w', encoding='utf-8') as f:
+                f.write(
+                    '#!/usr/bin/env bash\n'
+                    'set -euo pipefail\n'
+                    'for arg in "$@"; do\n'
+                    f'  if [ "$arg" = "{backup_env}" ]; then\n'
+                    f'    mode=$(stat -c "%a" "{backup_env}")\n'
+                    f'    echo "chmod:$mode" >> "{hook_log}"\n'
+                    '  fi\n'
+                    'done\n'
+                    f'exec "{real_chmod}" "$@"\n'
+                )
+            os.chmod(chmod_stub, 0o755)
+
+            for noop_cmd in ('systemctl', 'sudo'):
+                stub_path = os.path.join(stub_bin, noop_cmd)
+                with open(stub_path, 'w', encoding='utf-8') as f:
+                    f.write('#!/usr/bin/env bash\nexit 0\n')
+                os.chmod(stub_path, 0o755)
+
+            script = deploy.TIMERS_SH
+            script = script.replace('/opt/smile-shared', shared_dir)
+            script = script.replace('/opt/smile/', os.path.join(tmpdir, 'opt', 'smile') + '/')
+            script = script.replace('/etc/systemd/system', systemd_dst)
+            script = script.replace('/etc/smile', etc_smile)
+            script = script.replace('/var/backups/smile', os.path.join(tmpdir, 'var', 'backups', 'smile'))
+
+            env = os.environ.copy()
+            env['PATH'] = f"{stub_bin}:{env.get('PATH', '')}"
+
+            proc = subprocess.run(
+                ['bash', '-c', f'umask 022\n{script}'],
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(proc.returncode, 0, f'stdout={proc.stdout}\nstderr={proc.stderr}')
+
+            self.assertTrue(os.path.exists(backup_env), 'backup.env must be created')
+            final_mode = stat.S_IMODE(os.stat(backup_env).st_mode)
+            self.assertEqual(final_mode, 0o600)
+
+            with open(backup_env, encoding='utf-8') as f:
+                env_contents = f.read()
+            self.assertIn('DATABASE_URL="postgres://smile_test:password@127.0.0.1:5432/smile_db_test"', env_contents)
+            self.assertIn('BACKUP_ENCRYPTION_PASSPHRASE="', env_contents)
+
+            with open(hook_log, encoding='utf-8') as f:
+                recorded = [line.strip() for line in f if line.strip()]
+
+            self.assertEqual(recorded, ['chown:600', 'chmod:600'])
+            for entry in recorded:
+                _, mode_str = entry.split(':', 1)
+                self.assertEqual(
+                    int(mode_str, 8) & 0o077,
+                    0,
+                    f'backup.env had group/other bits set before {entry}',
+                )
 
 
 if __name__ == '__main__':

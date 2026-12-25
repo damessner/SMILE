@@ -480,14 +480,15 @@ export const AdminAccountsModal: React.FC<Props> = ({ onClose, currentUserRole }
                           </span>
                         )}
                         {canEditEmail && !isEditingEmail && (
-                          <button
-                            type="button"
+                          <Button
+                            variant="ghost"
+                            size="xs"
                             onClick={() => startEditingEmail(account)}
-                            className="focus-ring inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs font-semibold text-accent transition hover:bg-surface-3"
+                            className="gap-1 rounded-lg text-xs font-semibold text-accent hover:bg-surface-3"
                           >
                             <Pencil className="h-3 w-3" aria-hidden="true" />
                             <span>{account.email ? 'E-Mail ändern' : 'E-Mail hinterlegen'}</span>
-                          </button>
+                          </Button>
                         )}
                       </div>
                     </div>
