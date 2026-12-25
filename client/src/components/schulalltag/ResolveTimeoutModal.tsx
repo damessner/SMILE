@@ -2,7 +2,7 @@ import type React from 'react';
 import { useRef } from 'react';
 import { Check, TriangleAlert, X } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
-import { Dialog, FormField } from '../ui';
+import { Dialog, FormField, UnsavedDraftBanner, useDirtyDismissGuard } from '../ui';
 
 const MAX_RESOLUTION_NOTE_LENGTH = 2000;
 
@@ -36,6 +36,12 @@ export const ResolveTimeoutModal: React.FC<ResolveTimeoutModalProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const isCooldown = target.kind === 'cooldown';
   const presets = isCooldown ? COOLDOWN_PRESETS : TIMEOUT_PRESETS;
+  const dismissGuard = useDirtyDismissGuard({
+    isDirty: note.trim().length > 0,
+    onClose,
+    disabled: submitting,
+    resetKey: target.id,
+  });
 
   const handlePresetClick = (preset: string) => {
     onNoteChange(preset);
@@ -51,9 +57,7 @@ export const ResolveTimeoutModal: React.FC<ResolveTimeoutModalProps> = ({
 
   return (
     <Dialog
-      onClose={() => {
-        if (!submitting) onClose();
-      }}
+      onClose={dismissGuard.requestClose}
       labelledBy="resolve-timeout-modal-title"
       align="center"
       panelClassName="bg-surface-1 border border-hairline rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden"
@@ -67,7 +71,7 @@ export const ResolveTimeoutModal: React.FC<ResolveTimeoutModalProps> = ({
             type="button"
             aria-label="Schließen"
             disabled={submitting}
-            onClick={onClose}
+            onClick={dismissGuard.requestClose}
             className="focus-ring p-1.5 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-muted hover:text-on-surface transition disabled:opacity-50"
           >
             <X className="w-4 h-4" />
@@ -149,13 +153,20 @@ export const ResolveTimeoutModal: React.FC<ResolveTimeoutModalProps> = ({
               <span>{error}</span>
             </div>
           )}
+          {dismissGuard.confirmingDiscard && (
+            <UnsavedDraftBanner
+              onCancel={dismissGuard.cancelDiscard}
+              onDiscard={dismissGuard.confirmDiscard}
+              disabled={submitting}
+            />
+          )}
         </div>
 
         <div className="px-5 sm:px-6 py-3.5 bg-surface-0/60 border-t border-hairline flex items-center justify-end gap-2.5">
           <button
             type="button"
             disabled={submitting}
-            onClick={onClose}
+            onClick={dismissGuard.requestClose}
             className="pressable focus-ring px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-3 text-on-surface-variant hover:text-on-surface text-sm font-semibold transition disabled:opacity-50"
           >
             Abbrechen

@@ -654,3 +654,69 @@ describe('PupilProfileModal CSV export and full-dossier print view', () => {
     }
   });
 });
+
+describe('PupilProfileModal dirty-dismiss guard', () => {
+  const PROFILE_WITH_STAGE = {
+    ...MOCK_PROFILE,
+    stages: [
+      {
+        level: 0,
+        title: 'Ausgangsstufe',
+        type: 'neutral' as const,
+        description: 'Unauffälliges Verhalten',
+        thresholdLabel: 'Standard',
+        defaultGrade: 'Gut',
+      },
+    ],
+  };
+
+  it('closes immediately when actionNotes is empty', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(PROFILE_WITH_STAGE as any);
+    const onClose = vi.fn();
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={onClose} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Lukas Berger');
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('guards unsaved actionNotes on Escape and Close, retains draft on Weiter bearbeiten, and closes on Entwurf verwerfen', async () => {
+    const api = await import('../services/api');
+    vi.mocked(api.getPupilBehaviorProfile).mockResolvedValueOnce(PROFILE_WITH_STAGE as any);
+    const onClose = vi.fn();
+
+    render(
+      <ToastProvider>
+        <ConfirmProvider>
+          <PupilProfileModal pupilId={7} currentUser={CURRENT_USER} onClose={onClose} />
+        </ConfirmProvider>
+      </ToastProvider>,
+    );
+
+    await screen.findByText('Lukas Berger');
+    const textarea = screen.getByLabelText(/Maßnahme zu dieser Stufe dokumentieren:/i);
+    await userEvent.type(textarea, 'Elterngespräch für Freitag vereinbart');
+
+    await userEvent.keyboard('{Escape}');
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByText('Ungespeicherte Notiz verwerfen?')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Weiter bearbeiten' }));
+    expect(screen.queryByText('Ungespeicherte Notiz verwerfen?')).toBeNull();
+    expect(textarea).toHaveValue('Elterngespräch für Freitag vereinbart');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Schließen' }));
+    expect(screen.getByText('Ungespeicherte Notiz verwerfen?')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Entwurf verwerfen' }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});

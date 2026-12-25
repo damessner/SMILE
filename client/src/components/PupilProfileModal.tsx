@@ -38,8 +38,10 @@ import {
   LiveRegion,
   SegmentedTabs,
   TabPanel,
+  UnsavedDraftBanner,
   focusSafeTarget,
   formatCountStatus,
+  useDirtyDismissGuard,
 } from './ui';
 
 export type PupilHistoryEntryType = 'green' | 'yellow' | 'red' | 'timeout' | 'cooldown';
@@ -129,6 +131,13 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   const [actionTagId, setActionTagId] = useState<string | null>(null);
   const [submittingAction, setSubmittingAction] = useState(false);
   const { tags: behaviorTags } = useBehaviorTags();
+
+  const dismissGuard = useDirtyDismissGuard({
+    isDirty: actionNotes.trim().length > 0,
+    onClose,
+    disabled: submittingAction,
+    resetKey: pupilId,
+  });
 
   const loadProfile = async () => {
     try {
@@ -385,7 +394,7 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
   return (
     <>
     <Dialog
-      onClose={onClose}
+      onClose={dismissGuard.requestClose}
       labelledBy="pupil-profile-modal-title"
       printIsolated={!showPrintModal}
       backdropClassName={
@@ -460,7 +469,8 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
               label="Schließen"
               tooltip
               variant="secondary"
-              onClick={onClose}
+              disabled={submittingAction}
+              onClick={dismissGuard.requestClose}
               className="bg-surface-2 hover:bg-critical/15 text-on-surface-muted hover:text-critical border-hairline-strong print:hidden"
             >
               <X className="w-5 h-5" />
@@ -1079,6 +1089,15 @@ export const PupilProfileModal: React.FC<PupilProfileModalProps> = ({
             </TabPanel>
           )}
         </div>
+        {dismissGuard.confirmingDiscard && (
+          <div className="shrink-0 border-t border-hairline bg-surface-1 px-4 sm:px-6 py-3 print:hidden">
+            <UnsavedDraftBanner
+              onCancel={dismissGuard.cancelDiscard}
+              onDiscard={dismissGuard.confirmDiscard}
+              disabled={submittingAction}
+            />
+          </div>
+        )}
     </Dialog>
     {showPrintModal && (
       <PupilDossierPrintModal

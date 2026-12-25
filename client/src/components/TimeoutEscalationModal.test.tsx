@@ -628,6 +628,63 @@ describe('TimeoutEscalationModal', () => {
     expect(document.getElementById('completed-escalation-reopen-12-6')).toBeInTheDocument();
   });
 
+  it('closes immediately when no escalation drafts are dirty and guards dismissal when dirtyKeys is non-empty', async () => {
+    const onCloseClean = vi.fn();
+    const { unmount } = render(<TimeoutEscalationModal onClose={onCloseClean} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('Keine offenen Time-Out-Eskalationen!')).toBeInTheDocument(),
+    );
+
+    await userEvent.keyboard('{Escape}');
+    expect(onCloseClean).toHaveBeenCalledTimes(1);
+    unmount();
+
+    const onCloseDirty = vi.fn();
+    vi.mocked(getTimeoutEscalations).mockResolvedValue({
+      pendingEscalations: [
+        {
+          id: null,
+          pupilId: 10,
+          pupilName: 'Lukas Berger',
+          classId: 3,
+          className: '2A',
+          milestoneCount: 3,
+          totalTimeouts: 3,
+          status: 'open',
+          contactAttempts: 0,
+          timeoutsHistory: [],
+        },
+      ],
+      handledEscalations: [],
+      totalPendingCount: 1,
+    });
+
+    render(<TimeoutEscalationModal onClose={onCloseDirty} />);
+    await screen.findByText('Lukas Berger');
+
+    const notesInput = screen.getByLabelText('Notizen');
+    await userEvent.type(notesInput, 'Eltern telefonisch kontaktiert');
+
+    // Escape shows inline discard banner instead of closing
+    await userEvent.keyboard('{Escape}');
+    expect(onCloseDirty).not.toHaveBeenCalled();
+    expect(screen.getByText('Ungespeicherte Änderungen verwerfen?')).toBeInTheDocument();
+
+    // Weiter bearbeiten keeps the unsaved draft
+    await userEvent.click(screen.getByRole('button', { name: 'Weiter bearbeiten' }));
+    expect(screen.queryByText('Ungespeicherte Änderungen verwerfen?')).toBeNull();
+    expect(notesInput).toHaveValue('Eltern telefonisch kontaktiert');
+
+    // Footer Schließen shows banner; Entwurf verwerfen closes modal
+    const closeButtons = screen.getAllByRole('button', { name: 'Schließen' });
+    await userEvent.click(closeButtons[closeButtons.length - 1]!);
+    expect(screen.getByText('Ungespeicherte Änderungen verwerfen?')).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Entwurf verwerfen' }));
+    expect(onCloseDirty).toHaveBeenCalledTimes(1);
+  });
+
   it('exposes aria-current="step" and sr-only status text in LifecycleStepper across open, in-progress, and completed cards', async () => {
     vi.mocked(getTimeoutEscalations).mockResolvedValue({
       pendingEscalations: [
