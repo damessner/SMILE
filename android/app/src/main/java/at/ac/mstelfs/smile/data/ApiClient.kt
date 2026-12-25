@@ -1355,12 +1355,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         return request("/statistics/overview?$params")
     }
 
-    // MARK: - School-wide Behaviour ("Alle Klassen")
-
-    suspend fun getBehaviorOverview(): BehaviorOverview {
-        if (isDemoMode.value) return demoService.getBehaviorOverview()
-        return request("/behavior/overview")
-    }
+    // MARK: - Pupil Behavior Profile
 
     suspend fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile {
         if (isDemoMode.value) return demoService.getPupilBehaviorProfile(pupilId)

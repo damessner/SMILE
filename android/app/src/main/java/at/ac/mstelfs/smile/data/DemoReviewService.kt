@@ -537,37 +537,6 @@ class DemoReviewService internal constructor(
         )
     }
 
-    fun getBehaviorOverview(): BehaviorOverview {
-        val overviewPupils = pupilSeeds.map { seed ->
-            val cls = classes.firstOrNull { it.id == seed.classId }
-            val pCards = cards.filter { it.pupilId == seed.id }
-            val pTos = timeouts.filter { it.pupilId == seed.id }
-            val active = pTos.firstOrNull { it.status == "active" }
-            val g = pCards.count { it.cardType == "green" }
-            val y = pCards.count { it.cardType == "yellow" }
-            val r = pCards.count { it.cardType == "red" }
-            val cd = pCards.count { it.cardType == "cooldown" } + pTos.count { it.kind == "cooldown" }
-            val to = pTos.count { it.kind != "cooldown" }
-            val stage = computeStage(g, y, r, to)
-            BehaviorOverviewPupil(
-                id = seed.id, fullName = seed.fullName, classId = seed.classId,
-                className = cls?.name ?: "3a", grade = cls?.grade ?: 7,
-                rank = buildPupilWithData(seed).effectiveRank().value,
-                stage = BehaviorOverviewStage(stage.currentStage, stage.stageInfo.title, stage.stageInfo.type, stage.behaviorGrade),
-                counts = BehaviorOverviewCounts(g, y, r, to, cd),
-                activeIncident = active?.let {
-                    BehaviorOverviewIncident(it.id, it.kind ?: "timeout", it.sentAt, it.taskAssignment)
-                },
-                canRecord = true,
-            )
-        }
-        return BehaviorOverview(
-            schoolWide = true,
-            classes = classes.map { StatClassOption(it.id, it.name, it.grade ?: 7) },
-            pupils = overviewPupils,
-        )
-    }
-
     fun getPupilBehaviorProfile(pupilId: Int): PupilBehaviorProfile {
         val seed = pupilSeeds.firstOrNull { it.id == pupilId } ?: pupilSeeds[0]
         val cls = classes.firstOrNull { it.id == seed.classId }
