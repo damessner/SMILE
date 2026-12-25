@@ -81,6 +81,9 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
   let verifyConfiguredTestPool: (requireEmpty: boolean) => Promise<void>;
   let runMigrations: typeof import('../db/index.js').runMigrations;
   let invalidateRubricCache: typeof import('../lib/rubric.js').invalidateRubricCache;
+  let invalidateGuardCaches: typeof import('../lib/guards.js').invalidateGuardCaches;
+  let invalidateClassAccessCache: typeof import('../lib/guards.js').invalidateClassAccessCache;
+  let invalidateLatestRoundCache: typeof import('../lib/rounds.js').invalidateLatestRoundCache;
   let schemaReady = false;
   let testRoundId: string | undefined;
   let testRubricId: string | undefined;
@@ -172,6 +175,11 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     };
     const rubricModule = await import('../lib/rubric.js');
     invalidateRubricCache = rubricModule.invalidateRubricCache;
+    const guardsModule = await import('../lib/guards.js');
+    invalidateGuardCaches = guardsModule.invalidateGuardCaches;
+    invalidateClassAccessCache = guardsModule.invalidateClassAccessCache;
+    const roundsModule = await import('../lib/rounds.js');
+    invalidateLatestRoundCache = roundsModule.invalidateLatestRoundCache;
 
     verifyConfiguredTestPool = async (requireEmpty: boolean) => {
       const client = await getPool().connect();
@@ -284,6 +292,8 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
     testCriterionId = criterion.id;
 
     invalidateRubricCache();
+    invalidateGuardCaches();
+    invalidateLatestRoundCache();
   }, 30_000);
 
   afterAll(async () => {
@@ -1484,6 +1494,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         target: schema.teachingAssignments.id,
         set: { teacherId: 101, classId: 501, subjectCode: 'M', subjectName: 'Mathematik' },
       });
+      invalidateClassAccessCache();
 
       // Earlier legitimate-write tests may already have created this exact
       // evaluation (round, pupil, class, subject). Reset it so the seeded item is
@@ -1586,6 +1597,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         await db.delete(schema.evaluationItems).where(eq(schema.evaluationItems.evaluationId, evalD.id));
         await db.delete(schema.evaluations).where(eq(schema.evaluations.id, evalD.id));
         await db.delete(schema.teachingAssignments).where(eq(schema.teachingAssignments.id, SECOND_ASSIGNMENT_ID));
+        invalidateClassAccessCache();
       }
     });
   });
@@ -1734,6 +1746,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         isLocked: true,
         createdAt: new Date(Date.now() + 10000),
       }).returning();
+      invalidateLatestRoundCache();
 
       try {
         const res = await app!.inject({
@@ -1746,6 +1759,7 @@ describe.runIf(isDbReachable)('Evaluations PostgreSQL Integration Tests', () => 
         expect(res.json().error).toBe('Kein aktiver Zeitraum');
       } finally {
         await db.delete(schema.observationRounds).where(eq(schema.observationRounds.id, newerLockedRound.id));
+        invalidateLatestRoundCache();
       }
     });
   });
