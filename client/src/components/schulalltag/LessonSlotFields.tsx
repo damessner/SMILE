@@ -62,7 +62,7 @@ export const LessonSlotFields: React.FC<LessonSlotFieldsProps> = ({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           aria-expanded={expanded}
-          className="focus-ring shrink-0 rounded-lg px-2 py-0.5 text-xs font-semibold text-accent transition hover:text-on-surface"
+          className="focus-ring shrink-0 min-h-6 rounded-lg px-2 py-1 text-xs font-semibold text-accent transition hover:text-on-surface"
         >
           {expanded ? 'Fertig' : 'Ändern'}
         </button>
