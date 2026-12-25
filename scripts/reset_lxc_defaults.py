@@ -11,10 +11,9 @@ Usage:
   python scripts/reset_lxc_defaults.py --yes
 """
 import os
+import shlex
 import sys
 import time
-
-import paramiko
 
 if sys.platform == "win32":
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
@@ -30,64 +29,96 @@ from ssh_utils import (
     load_proxmox_config,
 )
 
-config = load_proxmox_config()
-HOST = config.host
-USER = config.user
-CID = config.container_id
 
-if '--yes' not in sys.argv:
-    print(
-        "REFUSING: this truncates evaluations, cards, timeouts and audit_logs on the\n"
-        "configured LXC and resets every non-admin password. Re-run with --yes after\n"
-        "confirming PROXMOX_HOST and LXC_CONTAINER_ID point at the intended system.",
-        file=sys.stderr,
-    )
-    sys.exit(2)
-
-try:
-    ssh = connect_proxmox_ssh(config, interactive_fallback=True)
-except (SSHConfigurationError, paramiko.AuthenticationException, paramiko.SSHException):
-    raise SystemExit(
-        f"SSH authentication to {USER}@{HOST} failed. Set PROXMOX_PASSWORD or "
-        f"install the SSH key at {config.key_file}."
+def build_backup_dir_command(container_id: str) -> str:
+    return build_pct_command(
+        "exec",
+        container_id,
+        "--",
+        "bash",
+        "-c",
+        "umask 077 && mkdir -p /var/backups/smile && chown postgres:postgres /var/backups/smile && chmod 700 /var/backups/smile",
     )
 
-def run(cmd, timeout=60):
-    rc, out, err = exec_ssh_command(ssh, cmd, timeout=timeout)
-    return rc, out.strip(), err.strip()
 
-def run_lxc(script, timeout=60):
-    rc, out, err = exec_lxc_script(ssh, CID, script, timeout=timeout)
-    return rc, out.strip(), err.strip()
+def build_pg_dump_command(container_id: str, backup_file: str) -> str:
+    quoted_backup_file = shlex.quote(backup_file)
+    dump_cmd = (
+        f"umask 077 && pg_dump -Fc smile_db -f {quoted_backup_file}"
+        f" && chmod 600 {quoted_backup_file}"
+    )
+    return build_pct_command(
+        "exec",
+        container_id,
+        "--",
+        "sudo",
+        "-u",
+        "postgres",
+        "bash",
+        "-c",
+        dump_cmd,
+    )
 
-try:
-    print(f"=== SMILE LXC {CID} Reset to Default ===")
 
-    # 1. Verify container status
-    rc, out, err = run(build_pct_command("status", CID))
-    if rc != 0 or "status: running" not in out:
-        print(f"Error: Container {CID} is not running: {out} {err}")
-        sys.exit(1)
-    print(f"✓ Container {CID} is running.")
+def main() -> None:
+    import paramiko
 
-    # 2. Safety Backup
-    backup_file = f"/var/backups/smile/smile_db_pre_reset_{time.strftime('%Y%m%d_%H%M%S')}.dump"
-    print(f"Creating safety database backup inside container: {backup_file}...")
-    run(build_pct_command(
-        "exec", CID, "--", "bash", "-c",
-        "mkdir -p /var/backups/smile && chown postgres:postgres /var/backups/smile",
-    ))
-    rc, out, err = run(build_pct_command(
-        "exec", CID, "--", "sudo", "-u", "postgres", "pg_dump", "-Fc", "smile_db", "-f", backup_file,
-    ))
-    if rc != 0:
-        print(f"Error: Database backup failed: {err}")
-        sys.exit(1)
-    print(f"✓ Safety backup created: {backup_file}")
+    config = load_proxmox_config()
+    host = config.host
+    user = config.user
+    cid = config.container_id
 
-    # 3. Execute reset script inside container using Node.js and .env
-    print("Executing database reset inside container...")
-    reset_script = r"""
+    if '--yes' not in sys.argv:
+        print(
+            "REFUSING: this truncates evaluations, cards, timeouts and audit_logs on the\n"
+            "configured LXC and resets every non-admin password. Re-run with --yes after\n"
+            "confirming PROXMOX_HOST and LXC_CONTAINER_ID point at the intended system.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
+
+    try:
+        ssh = connect_proxmox_ssh(config, interactive_fallback=True)
+    except (SSHConfigurationError, paramiko.AuthenticationException, paramiko.SSHException) as exc:
+        raise SystemExit(
+            f"SSH authentication to {user}@{host} failed. Set PROXMOX_PASSWORD or "
+            f"install the SSH key at {config.key_file}."
+        ) from exc
+
+    def run(cmd, timeout=60):
+        rc, out, err = exec_ssh_command(ssh, cmd, timeout=timeout)
+        return rc, out.strip(), err.strip()
+
+    def run_lxc(script, timeout=60):
+        rc, out, err = exec_lxc_script(ssh, cid, script, timeout=timeout)
+        return rc, out.strip(), err.strip()
+
+    try:
+        print(f"=== SMILE LXC {cid} Reset to Default ===")
+
+        # 1. Verify container status
+        rc, out, err = run(build_pct_command("status", cid))
+        if rc != 0 or "status: running" not in out:
+            print(f"Error: Container {cid} is not running: {out} {err}")
+            sys.exit(1)
+        print(f"✓ Container {cid} is running.")
+
+        # 2. Safety Backup
+        backup_file = f"/var/backups/smile/smile_db_pre_reset_{time.strftime('%Y%m%d_%H%M%S')}.dump"
+        print(f"Creating safety database backup inside container: {backup_file}...")
+        rc, out, err = run(build_backup_dir_command(cid))
+        if rc != 0:
+            print(f"Error: Could not prepare backup directory: {err}")
+            sys.exit(1)
+        rc, out, err = run(build_pg_dump_command(cid, backup_file))
+        if rc != 0:
+            print(f"Error: Database backup failed: {err}")
+            sys.exit(1)
+        print(f"✓ Safety backup created: {backup_file}")
+
+        # 3. Execute reset script inside container using Node.js and .env
+        print("Executing database reset inside container...")
+        reset_script = r"""
 set -euo pipefail
 cd /opt/smile
 
@@ -168,25 +199,25 @@ async function reset() {
 reset();
 '
 """
-    rc, out, err = run_lxc(reset_script)
-    if rc != 0:
-        print(f"Error executing reset:\n{out}\n{err}")
-        sys.exit(1)
-    print(out)
+        rc, out, err = run_lxc(reset_script)
+        if rc != 0:
+            print(f"Error executing reset:\n{out}\n{err}")
+            sys.exit(1)
+        print(out)
 
-    # 4. Restart smile.service
-    print("Restarting smile.service...")
-    rc, out, err = run(build_pct_command("exec", CID, "--", "systemctl", "restart", "smile.service"))
-    if rc != 0:
-        print(f"Warning: systemctl restart returned {rc}: {err}")
+        # 4. Restart smile.service
+        print("Restarting smile.service...")
+        rc, out, err = run(build_pct_command("exec", cid, "--", "systemctl", "restart", "smile.service"))
+        if rc != 0:
+            print(f"Warning: systemctl restart returned {rc}: {err}")
 
-    time.sleep(2)
-    rc, out, err = run(build_pct_command("exec", CID, "--", "systemctl", "is-active", "smile.service"))
-    print(f"Service status: {out}")
+        time.sleep(2)
+        rc, out, err = run(build_pct_command("exec", cid, "--", "systemctl", "is-active", "smile.service"))
+        print(f"Service status: {out}")
 
-    # 5. Verification counts
-    print("\nVerifying database state...")
-    verify_script = """
+        # 5. Verification counts
+        print("\nVerifying database state...")
+        verify_script = """
 su - postgres -c 'psql -d smile_db -tAc "
 SELECT
   (SELECT count(*) FROM evaluations) AS evals,
@@ -199,20 +230,24 @@ SELECT
   (SELECT count(*) FROM school_classes) AS classes;
 "'
 """
-    rc, out, err = run_lxc(verify_script)
-    if rc == 0 and out:
-        parts = [p.strip() for p in out.split('|')]
-        if len(parts) >= 8:
-            print(f"  - Evaluations: {parts[0]}")
-            print(f"  - Final Ranks: {parts[1]}")
-            print(f"  - Behavior Cards: {parts[2]}")
-            print(f"  - Timeouts: {parts[3]}")
-            print(f"  - Logged-in Teachers: {parts[4]} (expected 0)")
-            print(f"  - Total Teacher Accounts (reset): {parts[5]}")
-            print(f"  - Preserved Pupils: {parts[6]}")
-            print(f"  - Preserved Classes: {parts[7]}")
+        rc, out, err = run_lxc(verify_script)
+        if rc == 0 and out:
+            parts = [p.strip() for p in out.split('|')]
+            if len(parts) >= 8:
+                print(f"  - Evaluations: {parts[0]}")
+                print(f"  - Final Ranks: {parts[1]}")
+                print(f"  - Behavior Cards: {parts[2]}")
+                print(f"  - Timeouts: {parts[3]}")
+                print(f"  - Logged-in Teachers: {parts[4]} (expected 0)")
+                print(f"  - Total Teacher Accounts (reset): {parts[5]}")
+                print(f"  - Preserved Pupils: {parts[6]}")
+                print(f"  - Preserved Classes: {parts[7]}")
 
-    print("\n✓ Production LXC 115 reset completed successfully!")
+        print(f"\n✓ Production LXC {cid} reset completed successfully!")
 
-finally:
-    ssh.close()
+    finally:
+        ssh.close()
+
+
+if __name__ == '__main__':
+    main()

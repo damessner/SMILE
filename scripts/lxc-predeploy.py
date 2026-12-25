@@ -56,14 +56,27 @@ SQL
 def build_pg_dump_script(stamp):
     return (
         "set -e\n"
+        "umask 077\n"
         + pg_env_prelude('/opt/smile/.env')
         + f"""mkdir -p /var/backups/smile
+chmod 700 /var/backups/smile
 f=/var/backups/smile/smile_db-{stamp}.dump
 pg_dump "$PG_URI" -Fc -f "$f"
+chmod 600 "$f"
 pg_restore --list "$f" > /dev/null && echo "  dump VALID"
 ls -la "$f"
 """
     )
+
+
+def build_snapshot_script(stamp):
+    return f"""umask 077
+mkdir -p /var/backups/smile
+chmod 700 /var/backups/smile
+tar czf /var/backups/smile/opt-smile-{stamp}.tar.gz \\
+  -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
+ls -la /var/backups/smile/
+"""
 
 
 def main():
@@ -112,11 +125,7 @@ echo "curl-exit=$(timeout 15 curl -sS -o /dev/null -w "%{http_code}" https://reg
 
         run_script(
             '6. snapshot /opt/smile for rollback',
-            f"""mkdir -p /var/backups/smile
-tar czf /var/backups/smile/opt-smile-{STAMP}.tar.gz \\
-  -C /opt smile/package.json smile/package-lock.json smile/server smile/client/dist 2>/dev/null
-ls -la /var/backups/smile/
-""",
+            build_snapshot_script(STAMP),
         )
 
     finally:
