@@ -38,6 +38,15 @@ enum APIError: LocalizedError {
     }
 }
 
+struct OutboxWriteResult: Equatable, Sendable {
+    let queuedOffline: Bool
+}
+
+struct BulkCardsWriteResult {
+    let response: BulkCardsResponse
+    let queuedOffline: Bool
+}
+
 /// Validates TLS connections against the bundled SMILE Internal Caddy Root CA (`smile-internal-ca.cer`)
 /// in addition to the system trust store — but **only for the host of the currently configured
 /// server**. For every other host the system trust store alone decides, so the school-internal
@@ -630,6 +639,7 @@ final class APIClient: ObservableObject {
         return try await request("/cards/class/\(classId)")
     }
 
+    @discardableResult
     func issueCard(
         pupilId: Int,
         classId: Int,
@@ -640,7 +650,7 @@ final class APIClient: ObservableObject {
         retroactivePeriod: Int? = nil,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> OutboxWriteResult {
         if isDemoMode {
             demoService.issueCard(
                 pupilId: pupilId,
@@ -649,7 +659,7 @@ final class APIClient: ObservableObject {
                 note: note?.trimmingCharacters(in: .whitespacesAndNewlines),
                 tagId: tagId
             )
-            return
+            return OutboxWriteResult(queuedOffline: false)
         }
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [
@@ -671,6 +681,7 @@ final class APIClient: ObservableObject {
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         do {
             _ = try await perform("/cards", method: "POST", rawBody: bodyData)
+            return OutboxWriteResult(queuedOffline: false)
         } catch APIError.networkError {
             let kind: OutboxKind = cardType == "red" ? .redCard : .card
             let label: String
@@ -690,6 +701,7 @@ final class APIClient: ObservableObject {
                 className: className,
                 detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
             )
+            return OutboxWriteResult(queuedOffline: true)
         }
     }
 
@@ -701,7 +713,7 @@ final class APIClient: ObservableObject {
         retroactiveDate: String? = nil,
         retroactivePeriod: Int? = nil,
         className: String? = nil
-    ) async throws -> BulkCardsResponse {
+    ) async throws -> BulkCardsWriteResult {
         guard cardType == "green" || cardType == "yellow" else {
             throw APIError.serverError(
                 status: 400,
@@ -710,12 +722,13 @@ final class APIClient: ObservableObject {
             )
         }
         if isDemoMode {
-            return demoService.issueBulkCards(
+            let response = demoService.issueBulkCards(
                 items: items,
                 cardType: cardType,
                 note: note,
                 tagId: tagId
             )
+            return BulkCardsWriteResult(response: response, queuedOffline: false)
         }
         let trimmedNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [
@@ -736,7 +749,8 @@ final class APIClient: ObservableObject {
         let bodyData = try JSONSerialization.data(withJSONObject: body)
         do {
             let data = try await perform("/cards/bulk", method: "POST", rawBody: bodyData)
-            return try JSONDecoder().decode(BulkCardsResponse.self, from: data)
+            let response = try JSONDecoder().decode(BulkCardsResponse.self, from: data)
+            return BulkCardsWriteResult(response: response, queuedOffline: false)
         } catch APIError.networkError {
             let colorName = cardType == "green" ? "Grüne" : "Gelbe"
             outbox.enqueue(
@@ -748,7 +762,10 @@ final class APIClient: ObservableObject {
                 className: className,
                 detail: (trimmedNote?.isEmpty == false) ? trimmedNote : nil
             )
-            return BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: [])
+            return BulkCardsWriteResult(
+                response: BulkCardsResponse(cards: [], alertTriggered: false, alertPupilIds: []),
+                queuedOffline: true
+            )
         } catch let error as APIError {
             throw error
         } catch {
@@ -756,6 +773,7 @@ final class APIClient: ObservableObject {
         }
     }
 
+    @discardableResult
     func updateCardNote(
         cardId: String,
         note: String?,
@@ -763,10 +781,10 @@ final class APIClient: ObservableObject {
         updateTag: Bool = false,
         pupilName: String? = nil,
         className: String? = nil
-    ) async throws {
+    ) async throws -> OutboxWriteResult {
         if isDemoMode {
             demoService.updateCardNote(cardId: cardId, note: note, tagId: tagId, updateTag: updateTag)
-            return
+            return OutboxWriteResult(queuedOffline: false)
         }
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         var body: [String: Any] = [
@@ -779,6 +797,7 @@ final class APIClient: ObservableObject {
         let path = "/cards/\(cardId)/note"
         do {
             _ = try await perform(path, method: "PUT", rawBody: bodyData)
+            return OutboxWriteResult(queuedOffline: false)
         } catch APIError.networkError {
             outbox.enqueue(
                 kind: .cardNoteEdit,
@@ -790,6 +809,7 @@ final class APIClient: ObservableObject {
                 className: className,
                 detail: (trimmed?.isEmpty == false) ? trimmed : nil
             )
+            return OutboxWriteResult(queuedOffline: true)
         }
     }
 

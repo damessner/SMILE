@@ -52,6 +52,13 @@ sealed class ApiException(message: String) : Exception(message) {
     class DecodingError(detail: String) : ApiException("Antwort des Servers konnte nicht verarbeitet werden ($detail).")
 }
 
+data class OutboxWriteResult(val queuedOffline: Boolean)
+
+data class BulkCardsWriteResult(
+    val response: BulkCardsResponse,
+    val queuedOffline: Boolean,
+)
+
 /**
  * Read-only API contract used by tab ViewModels so loaders can be unit-tested
  * with fake implementations without Android Context or real network sockets.
@@ -711,16 +718,17 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         retroactivePeriod: Int? = null,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): OutboxWriteResult {
         if (isDemoMode.value) {
             demoService.issueCard(pupilId, classId, cardType, note?.trim(), tagId)
-            return
+            return OutboxWriteResult(queuedOffline = false)
         }
         try {
             sendIssueCardRequest(
                 pupilId, classId, cardType, note, tagId,
                 retroactiveDate, retroactivePeriod,
             )
+            return OutboxWriteResult(queuedOffline = false)
         } catch (e: ApiException.NetworkError) {
             val cardLabel = when (cardType) {
                 "red" -> "Rote Karte"
@@ -745,6 +753,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                     retroactivePeriod = retroactivePeriod,
                 ),
             )
+            return OutboxWriteResult(queuedOffline = true)
         }
     }
 
@@ -781,7 +790,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         retroactiveDate: String? = null,
         retroactivePeriod: Int? = null,
         className: String? = null,
-    ): BulkCardsResponse {
+    ): BulkCardsWriteResult {
         if (cardType != "green" && cardType != "yellow") {
             throw ApiException.ServerError(
                 400,
@@ -790,13 +799,17 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
             )
         }
         if (isDemoMode.value) {
-            return demoService.issueBulkCards(items, cardType, note, tagId)
+            return BulkCardsWriteResult(
+                response = demoService.issueBulkCards(items, cardType, note, tagId),
+                queuedOffline = false,
+            )
         }
         try {
-            return sendIssueBulkCardsRequest(
+            val response = sendIssueBulkCardsRequest(
                 items, cardType, note, tagId,
                 retroactiveDate, retroactivePeriod,
             )
+            return BulkCardsWriteResult(response = response, queuedOffline = false)
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.BulkCard,
@@ -814,7 +827,10 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                     retroactivePeriod = retroactivePeriod,
                 ),
             )
-            return BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList())
+            return BulkCardsWriteResult(
+                response = BulkCardsResponse(cards = emptyList(), alertTriggered = false, alertPupilIds = emptyList()),
+                queuedOffline = true,
+            )
         }
     }
 
@@ -889,13 +905,14 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
         includeTagId: Boolean = false,
         pupilName: String? = null,
         className: String? = null,
-    ) {
+    ): OutboxWriteResult {
         if (isDemoMode.value) {
             demoService.updateCardNote(cardId, note, tagId, includeTagId)
-            return
+            return OutboxWriteResult(queuedOffline = false)
         }
         try {
             sendUpdateCardNoteRequest(cardId, note, tagId, includeTagId)
+            return OutboxWriteResult(queuedOffline = false)
         } catch (e: ApiException.NetworkError) {
             outbox.enqueue(
                 kind = OutboxMutationKind.CardNoteEdit,
@@ -911,6 +928,7 @@ class ApiClient(private val appContext: Context) : SmileApi, EscalationsApi {
                     includeTagId = includeTagId,
                 ),
             )
+            return OutboxWriteResult(queuedOffline = true)
         }
     }
 
