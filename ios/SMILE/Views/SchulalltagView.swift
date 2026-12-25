@@ -68,7 +68,8 @@ struct SchulalltagView: View {
     @State private var timetable: TimetableResponse?
 
     @State private var searchQuery = ""
-    @State private var selectedRankFilter: AssessmentRank? = nil
+    @State private var selectedFilter: SchulalltagPupilFilter = .all
+    @AppStorage(PupilSortMode.storageKey) private var sortModeRawValue: String = PupilSortMode.name.rawValue
     @State private var hideAbsent = false
     @State private var absenceClockTick = Date()
     @State private var isLoading = false
@@ -206,12 +207,39 @@ struct SchulalltagView: View {
         AbsenceEvaluator.buildActiveAbsenceMap(from: classAbsences, at: absenceClockTick)
     }
 
+    private var sortMode: PupilSortMode {
+        PupilSortMode(storageValue: sortModeRawValue)
+    }
+
+    private var hasActiveFilters: Bool {
+        !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ||
+            selectedFilter != .all ||
+            hideAbsent
+    }
+
+    private var filterCounts: PupilFilterCounts {
+        computePupilFilterCounts(
+            pupils: pupils,
+            rowSummaries: rowSummaries,
+            subjectCode: displayedSubjectCode
+        )
+    }
+
     private var baseFilteredPupils: [PupilWithData] {
-        pupils.filter { p in
-            let matchesSearch = searchQuery.isEmpty || p.fullName.localizedCaseInsensitiveContains(searchQuery)
-            let matchesRank = selectedRankFilter == nil || p.effectiveRank(forSubject: displayedSubjectCode) == selectedRankFilter
-            return matchesSearch && matchesRank
-        }
+        filterAndSortPupils(
+            pupils: pupils,
+            rowSummaries: rowSummaries,
+            subjectCode: displayedSubjectCode,
+            searchQuery: searchQuery,
+            filter: selectedFilter,
+            sortMode: sortMode
+        )
+    }
+
+    private func resetFilters() {
+        searchQuery = ""
+        selectedFilter = .all
+        hideAbsent = false
     }
 
     private var absentPupilCount: Int {
@@ -267,11 +295,24 @@ struct SchulalltagView: View {
                 ProgressView("Schülerliste wird geladen…")
                 Spacer()
             } else if filteredPupils.isEmpty {
-                ContentUnavailableView(
-                    "Keine Schüler*innen gefunden",
-                    systemImage: "person.slash",
-                    description: Text("Passen Sie die Suche oder den Rang-Filter an.")
-                )
+                ContentUnavailableView {
+                    Label("Keine Schüler*innen gefunden", systemImage: "person.slash")
+                } description: {
+                    Text(
+                        hasActiveFilters
+                            ? "Keine Treffer für die aktuellen Filter oder die Suche."
+                            : "In dieser Klasse sind aktuell keine Schüler*innen vorhanden."
+                    )
+                } actions: {
+                    if hasActiveFilters {
+                        Button("Filter zurücksetzen") {
+                            Haptics.impact(.light)
+                            resetFilters()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .frame(minHeight: 44)
+                    }
+                }
             } else {
                 List {
                     Section {
@@ -306,6 +347,14 @@ struct SchulalltagView: View {
                                         selectedPupilIds = Set(selectableIds)
                                         wholeClassSelectionActive = true
                                     }
+                                }
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.blue)
+                                .textCase(nil)
+                            } else if hasActiveFilters {
+                                Button("Filter zurücksetzen") {
+                                    Haptics.impact(.light)
+                                    resetFilters()
                                 }
                                 .font(.caption.weight(.bold))
                                 .foregroundStyle(.blue)
@@ -483,10 +532,12 @@ struct SchulalltagView: View {
             }
         }
         .onChange(of: selectedClassId) { _, newId in
-            // Switching classes always clears active multi-select, hide-absent toggle,
-            // and stale absence records so teachers never see stale class state.
+            // Switching classes always clears active multi-select, transient class filters,
+            // and stale absence records while keeping the persisted sort preference.
             onSelectedClassChanged(newId)
             exitSelectionMode()
+            selectedFilter = .all
+            searchQuery = ""
             hideAbsent = false
             classAbsences = []
             absencesStatus = newId != nil ? .loading : .idle
@@ -539,43 +590,83 @@ struct SchulalltagView: View {
                 )
             }
 
-            // Class Picker & Rank Filters
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    Menu {
-                        ForEach(classes) { cls in
-                            Button {
-                                selectedClassId = cls.id
-                            } label: {
-                                HStack {
-                                    Text("Klasse \(cls.name)")
-                                    if cls.id == selectedClassId {
-                                        Image(systemName: "checkmark")
-                                    }
+            // Primary Control Row: Class Picker & Sort Menu
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(classes) { cls in
+                        Button {
+                            selectedClassId = cls.id
+                        } label: {
+                            HStack {
+                                Text("Klasse \(cls.name)")
+                                if cls.id == selectedClassId {
+                                    Image(systemName: "checkmark")
                                 }
                             }
                         }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "graduationcap.fill")
-                            Text("Klasse \(currentClass?.name ?? "–")")
-                                .fontWeight(.bold)
-                            Image(systemName: "chevron.down")
-                                .font(.caption2)
-                        }
-                        .font(.subheadline)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 7)
-                        .background(Color.blue.opacity(0.22), in: Capsule())
-                        .foregroundStyle(.white)
                     }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "graduationcap.fill")
+                        Text("Klasse \(currentClass?.name ?? "–")")
+                            .fontWeight(.bold)
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.blue.opacity(0.22), in: Capsule())
+                    .foregroundStyle(.white)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
 
-                    Divider().frame(height: 20)
+                Menu {
+                    ForEach(PupilSortMode.allCases) { mode in
+                        Button {
+                            Haptics.impact(.light)
+                            sortModeRawValue = mode.rawValue
+                        } label: {
+                            HStack {
+                                Text(mode.label)
+                                if mode == sortMode {
+                                    Image(systemName: "checkmark")
+                                }
+                            }
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.arrow.down")
+                            .font(.caption.weight(.semibold))
+                        Text(sortMode.shortLabel)
+                            .font(.caption.weight(.semibold))
+                            .lineLimit(1)
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(Color.white.opacity(0.09), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .stroke(Color.blue.opacity(0.45), lineWidth: 1)
+                    )
+                    .foregroundStyle(Color(red: 0.68, green: 0.78, blue: 1.0))
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Sortierung: \(sortMode.label)")
 
-                    rankFilterChip(title: "Alle", rank: nil)
-                    rankFilterChip(title: "Meister", rank: .meister)
-                    rankFilterChip(title: "Geselle", rank: .geselle)
-                    rankFilterChip(title: "Lehrling", rank: .lehrling)
+                Spacer(minLength: 0)
+            }
+
+            // Counted Status & Rank Filter Chip Strip
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    ForEach(SchulalltagPupilFilter.allCases) { filter in
+                        filterChip(for: filter, count: filterCounts.count(for: filter))
+                    }
 
                     if absentPupilCount > 0 {
                         hideAbsentChip
@@ -590,26 +681,59 @@ struct SchulalltagView: View {
         .background(Color(red: 0.05, green: 0.07, blue: 0.12))
     }
 
-    private func rankFilterChip(title: String, rank: AssessmentRank?) -> some View {
-        let isSelected = selectedRankFilter == rank
+    private func filterChip(for filter: SchulalltagPupilFilter, count: Int) -> some View {
+        let isSelected = selectedFilter == filter
+        let accent = filter.dotColor ?? .white
+        let fillColor: Color = {
+            if !isSelected {
+                return Color.white.opacity(0.06)
+            }
+            return filter == .all ? Color.white.opacity(0.18) : accent.opacity(0.22)
+        }()
+        let borderColor: Color = {
+            if !isSelected {
+                return Color.white.opacity(0.14)
+            }
+            return filter == .all ? Color.white.opacity(0.35) : accent
+        }()
+
+        let labelColor: Color = isSelected ? (filter == .all ? .white : accent) : .secondary
+        let countColor: Color = isSelected ? (filter == .all ? .white : accent) : .white
+
         return Button {
             Haptics.impact(.light)
-            selectedRankFilter = isSelected ? nil : rank
+            if filter == .all {
+                selectedFilter = .all
+            } else {
+                selectedFilter = isSelected ? .all : filter
+            }
         } label: {
-            HStack(spacing: 5) {
-                if let rank = rank {
+            HStack(spacing: 6) {
+                if let dotColor = filter.dotColor {
                     Circle()
-                        .fill(rank.color)
+                        .fill(dotColor)
                         .frame(width: 7, height: 7)
                 }
-                Text(title)
+                Text(filter.label)
                     .font(.caption.weight(.semibold))
+                Text("\(count)")
+                    .font(.caption.weight(.bold))
+                    .monospacedDigit()
+                    .foregroundStyle(countColor)
             }
-            .padding(.horizontal, 11)
-            .padding(.vertical, 6)
-            .background(isSelected ? Color.white.opacity(0.18) : Color.white.opacity(0.06), in: Capsule())
-            .foregroundStyle(isSelected ? .white : .secondary)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 7)
+            .background(fillColor, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(borderColor, lineWidth: 1)
+            )
+            .foregroundStyle(labelColor)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
+        .accessibilityLabel("\(filter.label), \(count)")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private var hideAbsentChip: some View {
@@ -622,15 +746,18 @@ struct SchulalltagView: View {
                     .font(.caption2.weight(.semibold))
                 Text("\(absentPupilCount) abwesend · \(hideAbsent ? "Anzeigen" : "Ausblenden")")
                     .font(.caption.weight(.semibold))
+                    .monospacedDigit()
             }
             .padding(.horizontal, 11)
-            .padding(.vertical, 6)
+            .padding(.vertical, 7)
             .background(hideAbsent ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
             .overlay(
                 Capsule()
                     .stroke(Color.white.opacity(hideAbsent ? 0.35 : 0.22), lineWidth: 1)
             )
             .foregroundStyle(hideAbsent ? .white : .secondary)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
         }
     }
 
