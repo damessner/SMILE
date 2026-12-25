@@ -256,6 +256,12 @@ function resolveStatus(item: EscalationItem, fallback: EscalationStatus): Escala
   return item.status ?? fallback;
 }
 
+const LIFECYCLE_STEP_STATUS_LABELS: Record<'done' | 'active' | 'idle', string> = {
+  done: 'Abgeschlossen',
+  active: 'Aktueller Schritt',
+  idle: 'Ausstehend',
+};
+
 const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: EscalationStatus }> = ({
   item,
   fallbackStatus,
@@ -281,8 +287,14 @@ const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: Escalat
         : state === 'active'
           ? 'text-accent'
           : 'text-on-surface-muted';
+    const baseStatusLabel = LIFECYCLE_STEP_STATUS_LABELS[state];
+    const statusLabel =
+      state === 'done' && label === baseStatusLabel ? 'Erledigt' : baseStatusLabel;
     return (
-      <li className={`flex items-center gap-1.5 text-2xs font-medium ${colorClass}`}>
+      <li
+        aria-current={state === 'active' ? 'step' : undefined}
+        className={`flex items-center gap-1.5 text-2xs font-medium ${colorClass}`}
+      >
         {state === 'done' ? (
           <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
         ) : state === 'active' ? (
@@ -291,6 +303,7 @@ const LifecycleStepper: React.FC<{ item: EscalationItem; fallbackStatus: Escalat
           <Circle className="w-4 h-4 shrink-0" aria-hidden="true" />
         )}
         <span>{label}</span>
+        <span className="sr-only">: {statusLabel}</span>
       </li>
     );
   };
