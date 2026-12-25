@@ -1236,4 +1236,45 @@ final class APIClient: ObservableObject {
         if isDemoMode { return demoService.getPupilBehaviorProfile(pupilId: pupilId) }
         return try await request("/pupils/\(pupilId)/behavior-profile")
     }
+
+    func savePupilBehaviorAction(
+        pupilId: Int,
+        stageLevel: Int,
+        stageTitle: String,
+        notes: String? = nil,
+        tagId: String? = nil,
+        status: String = "completed"
+    ) async throws {
+        if isDemoMode {
+            demoService.savePupilBehaviorAction(
+                pupilId: pupilId,
+                stageLevel: stageLevel,
+                stageTitle: stageTitle,
+                notes: notes,
+                tagId: tagId,
+                status: status
+            )
+            return
+        }
+        var body: [String: Any] = [
+            "stageLevel": stageLevel,
+            "stageTitle": stageTitle,
+            "status": status
+        ]
+        if let trimmedNotes = notes?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedNotes.isEmpty {
+            body["notes"] = String(trimmedNotes.prefix(1000))
+        }
+        if let trimmedTagId = tagId?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmedTagId.isEmpty {
+            body["tagId"] = trimmedTagId
+        }
+        _ = try await perform("/pupils/\(pupilId)/behavior-actions", method: "POST", body: body)
+    }
+
+    func deletePupilBehaviorAction(pupilId: Int, actionId: String) async throws {
+        if isDemoMode {
+            demoService.deletePupilBehaviorAction(pupilId: pupilId, actionId: actionId)
+            return
+        }
+        _ = try await perform("/pupils/\(pupilId)/behavior-actions/\(actionId)", method: "DELETE")
+    }
 }

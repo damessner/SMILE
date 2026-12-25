@@ -505,6 +505,9 @@ data class PupilBehaviorActionItem(
     @SerialName("stage_title") val stageTitle: String,
     val status: String,
     @SerialName("action_date") val actionDate: String? = null,
+    @SerialName("teacher_id") val teacherId: Int? = null,
+    @SerialName("tag_id") val tagId: String? = null,
+    @SerialName("tag_label") val tagLabel: String? = null,
     val notes: String? = null,
     @SerialName("teacher_short") val teacherShort: String? = null,
     @SerialName("teacher_name") val teacherName: String? = null,
@@ -523,6 +526,7 @@ data class PupilBehaviorProfileSummary(
 @Serializable
 data class PupilBehaviorProfile(
     val pupil: PupilBehaviorProfileSummary,
+    val stages: List<BehaviorStageInfo>? = null,
     val calculation: PupilStageCalculation,
     val actions: List<PupilBehaviorActionItem>? = null,
 )

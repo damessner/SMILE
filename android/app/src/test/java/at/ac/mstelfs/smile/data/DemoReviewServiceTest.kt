@@ -204,6 +204,48 @@ class DemoReviewServiceTest {
     }
 
     @Test
+    fun behaviorTagsIncludeStageActionAndProfileIncludesStages() {
+        val demo = DemoReviewService()
+        val stageActionTags = demo.getBehaviorTags("stage_action")
+        assertTrue(stageActionTags.isNotEmpty())
+        assertTrue(stageActionTags.all { it.targetType == "stage_action" && it.isActive })
+
+        val profile = demo.getPupilBehaviorProfile(101)
+        val stages = profile.stages.orEmpty()
+        assertTrue(stages.isNotEmpty())
+        assertTrue(stages.any { it.level == 1 })
+    }
+
+    @Test
+    fun saveAndDeletePupilBehaviorActionMutatesProfile() {
+        val demo = DemoReviewService()
+        val stageTag = demo.getBehaviorTags("stage_action").first()
+        val before = demo.getPupilBehaviorProfile(101).actions.orEmpty()
+
+        demo.savePupilBehaviorAction(
+            pupilId = 101,
+            stageLevel = 2,
+            stageTitle = "Stufe 2 – Gelbe Karte",
+            notes = "Eltern wurden informiert",
+            tagId = stageTag.id,
+        )
+
+        val afterAdd = demo.getPupilBehaviorProfile(101).actions.orEmpty()
+        assertEquals(before.size + 1, afterAdd.size)
+        val created = afterAdd.first()
+        assertEquals(2, created.stageLevel)
+        assertEquals(stageTag.id, created.tagId)
+        assertEquals(stageTag.label, created.tagLabel)
+        assertEquals("Eltern wurden informiert", created.notes)
+        assertEquals(1, created.teacherId)
+
+        demo.deletePupilBehaviorAction(pupilId = 101, actionId = created.id)
+        val afterDelete = demo.getPupilBehaviorProfile(101).actions.orEmpty()
+        assertEquals(before.size, afterDelete.size)
+        assertTrue(afterDelete.none { it.id == created.id })
+    }
+
+    @Test
     fun timeoutEscalationsFixturesSupportFullLifecycleAndAcknowledge() {
         val demo = DemoReviewService()
         val initial = demo.getTimeoutEscalations()

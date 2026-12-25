@@ -410,6 +410,8 @@ struct SchulalltagView: View {
                 cards: classCards.filter { $0.pupil_id == pupil.id && $0.card_type != "cooldown" },
                 timeouts: classTimeouts.filter { $0.pupil_id == pupil.id },
                 isReadOnly: isReadOnly,
+                currentUser: user,
+                isKv: currentClass?.isKv == true,
                 behaviorTags: behaviorTags,
                 onRevokeCard: { cardId in
                     guard !isReadOnly else { return }
@@ -1930,6 +1932,13 @@ struct BulkCardConfirmSheet: View {
 
 // MARK: - Pupil Card & Timeout History Sheet
 
+private enum PupilHistoryTab: String, CaseIterable, Identifiable {
+    case measures
+    case history
+
+    var id: String { rawValue }
+}
+
 struct PupilHistorySheet: View {
     @Environment(\.dismiss) private var dismiss
     @EnvironmentObject var api: APIClient
@@ -1937,291 +1946,136 @@ struct PupilHistorySheet: View {
     let cards: [ClassCardItem]
     let timeouts: [TimeoutIncident]
     var isReadOnly: Bool = false
+    var currentUser: User? = nil
+    var isKv: Bool = false
     let behaviorTags: [BehaviorTag]
     let onRevokeCard: (String) -> Void
     let onUpdateCardNote: (String, String?, String?) -> Void
     let onDeleteTimeout: (String) -> Void
 
+    @State private var selectedTab: PupilHistoryTab = .measures
     @State private var behaviorProfile: PupilBehaviorProfile?
+    @State private var isLoadingProfile = false
+    @State private var profileErrorMessage: String?
+
+    // Measure composer & deletion state
+    @State private var selectedStageLevel: Int?
+    @State private var actionTagId: String? = nil
+    @State private var actionNotes: String = ""
+    @State private var isSubmittingAction = false
+    @State private var actionErrorMessage: String? = nil
+    @State private var actionPendingDelete: PupilBehaviorActionItem? = nil
+    @State private var isDeletingAction = false
+
+    // History filter state
+    @State private var filterExpanded = false
+    @State private var historyFilter = PupilHistoryFilterState()
+
+    // Existing card & timeout state
     @State private var cardToRevoke: ClassCardItem?
     @State private var editingCardId: String? = nil
     @State private var editingNote: String = ""
     @State private var editingTagId: String? = nil
     @State private var timeoutPendingDelete: TimeoutIncident? = nil
 
+    private var isArchived: Bool {
+        pupil.isArchived == true
+    }
+
+    private var canRecordMeasure: Bool {
+        PupilHistoryLogic.canRecordMeasure(
+            user: currentUser ?? api.currentUser,
+            isReadOnly: isReadOnly,
+            isArchived: isArchived
+        )
+    }
+
+    private var stageActionTags: [BehaviorTag] {
+        behaviorTags
+            .filter { $0.isActive && $0.targetType == "stage_action" }
+            .sorted { $0.sortOrder < $1.sortOrder }
+    }
+
+    private var availableStages: [BehaviorStageInfo] {
+        if let stages = behaviorProfile?.stages, !stages.isEmpty {
+            return stages
+        }
+        if let currentInfo = behaviorProfile?.calculation.stageInfo {
+            return [currentInfo]
+        }
+        return []
+    }
+
+    private var selectedStage: BehaviorStageInfo? {
+        if let level = selectedStageLevel,
+           let match = availableStages.first(where: { $0.level == level }) {
+            return match
+        }
+        if let currentLevel = behaviorProfile?.calculation.currentStage,
+           let match = availableStages.first(where: { $0.level == currentLevel }) {
+            return match
+        }
+        return availableStages.first
+    }
+
+    private var availableHistoryTags: [PupilHistoryTagOption] {
+        PupilHistoryLogic.availableHistoryTags(cards: cards, timeouts: timeouts)
+    }
+
+    private var filteredHistory: FilteredPupilHistory {
+        PupilHistoryLogic.filterHistory(cards: cards, timeouts: timeouts, filter: historyFilter)
+    }
+
+    private var actionsCount: Int {
+        behaviorProfile?.actions?.count ?? 0
+    }
+
+    private var totalHistoryCount: Int {
+        cards.count + timeouts.count
+    }
+
     var body: some View {
         NavigationStack {
-            List {
-                if let profile = behaviorProfile {
-                    Section("Verhaltensstufe & Maßnahmen") {
-                        VStack(alignment: .leading, spacing: 6) {
-                            HStack {
-                                Text("Stufe \(profile.calculation.currentStage): \(profile.calculation.stageInfo.title)")
-                                    .font(.subheadline.weight(.bold))
-                                Spacer()
-                                Text(profile.pupil.currentRank)
-                                    .font(.caption.weight(.bold))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color.blue.opacity(0.2), in: Capsule())
-                            }
-                            Text("Verhaltensnote: \(profile.calculation.behaviorGrade)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let actions = profile.actions, !actions.isEmpty {
-                            ForEach(actions) { action in
-                                VStack(alignment: .leading, spacing: 3) {
-                                    HStack {
-                                        Text("Stufe \(action.stage_level): \(action.stage_title)")
-                                            .font(.caption.weight(.bold))
-                                        Spacer()
-                                        Text(action.teacher_short ?? "")
-                                            .font(.caption2)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if let notes = action.notes, !notes.isEmpty {
-                                        Text(notes)
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if let dateStr = action.action_date ?? action.created_at {
-                                        Text(formatISO(dateStr))
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
-                            }
-                        } else {
-                            Text("Noch keine pädagogischen Maßnahmen dokumentiert.")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                    }
-                }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Persistent Summary Header
+                    summaryCard
 
-                Section("Karten (\(cards.count))") {
-                    if cards.isEmpty {
-                        Text("Noch keine Karten vergeben.")
-                            .foregroundStyle(.secondary)
+                    // Two-Segment Tab Bar
+                    segmentedTabBar
+
+                    if selectedTab == .measures {
+                        measuresTabContent
                     } else {
-                        ForEach(cards) { card in
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack(alignment: .top, spacing: 10) {
-                                    Circle()
-                                        .fill(cardColor(card.card_type))
-                                        .frame(width: 10, height: 10)
-                                        .padding(.top, 5)
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        HStack {
-                                            Text(cardLabel(card.card_type))
-                                                .font(.subheadline.weight(.bold))
-                                            if let tagLabel = card.tagLabel, !tagLabel.isEmpty {
-                                                Text(tagLabel)
-                                                    .font(.caption2.weight(.semibold))
-                                                    .padding(.horizontal, 7)
-                                                    .padding(.vertical, 2)
-                                                    .background(cardColor(card.card_type).opacity(0.18), in: Capsule())
-                                                    .foregroundStyle(cardColor(card.card_type))
-                                            }
-                                            Spacer()
-                                            Text(card.teacher_short ?? "")
-                                                .font(.caption.weight(.semibold))
-                                                .foregroundStyle(.secondary)
-                                            if !isReadOnly {
-                                                Button {
-                                                    if editingCardId == card.id {
-                                                        editingCardId = nil
-                                                    } else {
-                                                        editingCardId = card.id
-                                                        editingNote = card.note ?? ""
-                                                        editingTagId = card.tag_id
-                                                    }
-                                                } label: {
-                                                    Image(systemName: editingCardId == card.id ? "xmark.circle.fill" : "pencil")
-                                                        .font(.caption)
-                                                        .foregroundStyle(.blue)
-                                                }
-                                                .buttonStyle(.plain)
-                                                .accessibilityLabel("Notiz bearbeiten")
-                                            }
-                                        }
-                                        if let note = card.note, !note.isEmpty {
-                                            Text(note)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                        Text(formatISO(card.created_at))
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
-
-                                if editingCardId == card.id && !isReadOnly {
-                                    let matchingTags = behaviorTags.filter {
-                                        $0.targetType == card.card_type || $0.targetType == "all"
-                                    }
-                                    VStack(alignment: .leading, spacing: 8) {
-                                        if !matchingTags.isEmpty {
-                                            ScrollView(.horizontal, showsIndicators: false) {
-                                                HStack(spacing: 6) {
-                                                    ForEach(matchingTags) { tag in
-                                                        let selected = editingTagId == tag.id
-                                                        Button {
-                                                            editingTagId = selected ? nil : tag.id
-                                                        } label: {
-                                                            Text(tag.label)
-                                                                .font(.caption2.weight(.semibold))
-                                                                .padding(.horizontal, 8)
-                                                                .padding(.vertical, 4)
-                                                                .background(
-                                                                    selected ? cardColor(card.card_type).opacity(0.25) : Color.white.opacity(0.08),
-                                                                    in: Capsule()
-                                                                )
-                                                                .foregroundStyle(selected ? cardColor(card.card_type) : .secondary)
-                                                        }
-                                                        .buttonStyle(.plain)
-                                                    }
-                                                }
-                                            }
-                                        }
-
-                                        TextField("Notiz bearbeiten…", text: $editingNote, axis: .vertical)
-                                            .font(.caption)
-                                            .lineLimit(2...4)
-                                            .padding(8)
-                                            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
-
-                                        HStack {
-                                            Spacer()
-                                            Button("Abbrechen") {
-                                                editingCardId = nil
-                                            }
-                                            .font(.caption)
-                                            .buttonStyle(.bordered)
-
-                                            Button("Speichern") {
-                                                onUpdateCardNote(card.id, editingNote, editingTagId)
-                                                editingCardId = nil
-                                            }
-                                            .font(.caption.weight(.bold))
-                                            .buttonStyle(.borderedProminent)
-                                            .disabled(
-                                                card.card_type != "cooldown" &&
-                                                editingNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                            )
-                                        }
-                                    }
-                                    .padding(.top, 4)
-                                }
-
-                                if !isReadOnly {
-                                    Button(role: .destructive) {
-                                        cardToRevoke = card
-                                    } label: {
-                                        Text("Widerrufen")
-                                            .font(.caption.weight(.bold))
-                                    }
-                                    .buttonStyle(.borderless)
-                                }
-                            }
-                            .swipeActions(edge: .trailing) {
-                                if !isReadOnly {
-                                    Button(role: .destructive) {
-                                        cardToRevoke = card
-                                    } label: {
-                                        Label("Widerrufen", systemImage: "arrow.uturn.backward")
-                                    }
-                                }
-                            }
-                        }
+                        historyTabContent
                     }
                 }
-
-                Section("Lernwerkstatt: Time-Out & Cool-Down (\(timeouts.count))") {
-                    if timeouts.isEmpty {
-                        Text("Keine Lernwerkstatt-Einträge.")
-                            .foregroundStyle(.secondary)
-                    } else {
-                        ForEach(timeouts) { item in
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack {
-                                    Text(item.isCooldown ? "❄️ Cool-Down" : "⏱️ Time-Out")
-                                        .font(.subheadline.weight(.bold))
-                                        .foregroundStyle(item.isCooldown ? .cyan : .orange)
-                                    Spacer()
-                                    Text(item.statusBadgeLabel)
-                                        .font(.caption2.weight(.bold))
-                                        .foregroundStyle(
-                                            item.isNoShow
-                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
-                                                : item.statusBadgeColor
-                                        )
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 2)
-                                        .background(
-                                            item.isNoShow
-                                                ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.72)
-                                                : item.statusBadgeColor.opacity(0.2),
-                                            in: Capsule()
-                                        )
-                                    if !isReadOnly {
-                                        Button(role: .destructive) {
-                                            timeoutPendingDelete = item
-                                        } label: {
-                                            Image(systemName: "trash")
-                                                .font(.caption)
-                                                .foregroundStyle(.red)
-                                        }
-                                        .buttonStyle(.plain)
-                                        .accessibilityLabel("Eintrag löschen")
-                                    }
-                                }
-                                if let tagLabel = item.tag_label, !tagLabel.isEmpty {
-                                    BehaviorTagChip(label: tagLabel, color: item.isCooldown ? .cyan : .orange)
-                                }
-                                if !item.task_assignment.isEmpty && item.task_assignment != item.tag_label {
-                                    Text(item.task_assignment)
-                                        .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                }
-                                if let note = item.resolution_note?.trimmingCharacters(in: .whitespacesAndNewlines),
-                                   !note.isEmpty {
-                                    Text("Notiz: \(note)")
-                                        .font(.caption2)
-                                        .foregroundStyle(
-                                            item.isNoShow
-                                                ? Color(red: 1.0, green: 0.71, blue: 0.67)
-                                                : Color.secondary
-                                        )
-                                }
-                                Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
-                            }
-                            .swipeActions(edge: .trailing) {
-                                if !isReadOnly {
-                                    Button(role: .destructive) {
-                                        timeoutPendingDelete = item
-                                    } label: {
-                                        Label("Löschen", systemImage: "trash")
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
             }
+            .background(Color(red: 0.043, green: 0.075, blue: 0.149).ignoresSafeArea())
             .navigationTitle(pupil.fullName)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    VStack(spacing: 1) {
+                        Text(pupil.fullName)
+                            .font(.headline)
+                            .lineLimit(1)
+                        if let className = behaviorProfile?.pupil.className, !className.isEmpty {
+                            Text("Klasse \(className)")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Fertig") { dismiss() }
+                        .fontWeight(.semibold)
                 }
             }
             .task(id: pupil.id) {
-                behaviorProfile = try? await api.getPupilBehaviorProfile(pupilId: pupil.id)
+                await loadProfile(resetStageSelection: true)
             }
             .confirmationDialog(
                 "Karte widerrufen?",
@@ -2261,6 +2115,852 @@ struct PupilHistorySheet: View {
             } message: { item in
                 Text("Möchten Sie den \(item.isCooldown ? "Cool-Down" : "Time-Out")-Eintrag wirklich unwiderruflich löschen?")
             }
+            .alert(
+                "Maßnahme löschen?",
+                isPresented: Binding(
+                    get: { actionPendingDelete != nil },
+                    set: { if !$0 { actionPendingDelete = nil } }
+                ),
+                presenting: actionPendingDelete
+            ) { action in
+                Button("Abbrechen", role: .cancel) {
+                    actionPendingDelete = nil
+                }
+                Button("Löschen", role: .destructive) {
+                    let target = action
+                    actionPendingDelete = nil
+                    Task { await deleteAction(target) }
+                }
+            } message: { action in
+                Text("Möchten Sie den Eintrag „\(action.stage_title)“ wirklich löschen?")
+            }
+        }
+    }
+
+    // MARK: - Persistent Summary Card
+
+    @ViewBuilder
+    private var summaryCard: some View {
+        if let profile = behaviorProfile {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text("Stufe \(formatStageLevel(profile.calculation.currentStage)): \(profile.calculation.stageInfo.title)")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                    Spacer()
+                    Text(profile.pupil.currentRank)
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(Color(red: 0.678, green: 0.776, blue: 1.0))
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 3)
+                        .background(Color.blue.opacity(0.2), in: Capsule())
+                        .overlay(Capsule().stroke(Color.blue.opacity(0.35), lineWidth: 1))
+                }
+                Text("Verhaltensnote: \(profile.calculation.behaviorGrade)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        } else if isLoadingProfile {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Lade Verhaltensprofil…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+        } else if let err = profileErrorMessage {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(err)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                Button("Erneut laden") {
+                    Task { await loadProfile(resetStageSelection: true) }
+                }
+                .font(.caption.weight(.semibold))
+                .buttonStyle(.bordered)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    // MARK: - Segmented Tab Control
+
+    private var segmentedTabBar: some View {
+        HStack(spacing: 4) {
+            segmentButton(
+                title: "Maßnahmen (\(actionsCount))",
+                tab: .measures
+            )
+            segmentButton(
+                title: "Historie (\(totalHistoryCount))",
+                tab: .history
+            )
+        }
+        .padding(4)
+        .background(Color(red: 0.075, green: 0.106, blue: 0.18), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    private func segmentButton(title: String, tab: PupilHistoryTab) -> some View {
+        let active = selectedTab == tab
+        return Button {
+            selectedTab = tab
+        } label: {
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity, minHeight: 38)
+                .background(
+                    active ? Color(red: 0.302, green: 0.557, blue: 1.0) : Color.clear,
+                    in: RoundedRectangle(cornerRadius: 9)
+                )
+                .foregroundStyle(active ? Color(red: 0.0, green: 0.157, blue: 0.365) : .secondary)
+        }
+        .buttonStyle(.plain)
+    }
+
+    // MARK: - Maßnahmen Tab
+
+    @ViewBuilder
+    private var measuresTabContent: some View {
+        if canRecordMeasure, let stage = selectedStage {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Neue Maßnahme dokumentieren")
+                    .font(.subheadline.weight(.semibold))
+
+                // Stage picker dropdown
+                Menu {
+                    ForEach(availableStages) { item in
+                        Button {
+                            selectedStageLevel = item.level
+                        } label: {
+                            Text("Stufe \(formatStageLevel(item.level)) · \(item.title)")
+                        }
+                    }
+                } label: {
+                    HStack {
+                        Text("Stufe \(formatStageLevel(stage.level)) · \(stage.title)")
+                            .font(.subheadline)
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 12)
+                    .frame(minHeight: 44)
+                    .background(Color(red: 0.075, green: 0.106, blue: 0.18), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                }
+
+                // Optional stage_action tag chips
+                if !stageActionTags.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(stageActionTags) { tag in
+                                let selected = actionTagId == tag.id
+                                Button {
+                                    actionTagId = selected ? nil : tag.id
+                                } label: {
+                                    Text(tag.label)
+                                        .font(.caption.weight(.semibold))
+                                        .padding(.horizontal, 12)
+                                        .frame(minHeight: 36)
+                                        .background(
+                                            selected ? Color.blue.opacity(0.22) : Color(red: 0.075, green: 0.106, blue: 0.18),
+                                            in: RoundedRectangle(cornerRadius: 8)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8)
+                                                .stroke(selected ? Color.blue.opacity(0.55) : Color.white.opacity(0.14), lineWidth: 1)
+                                        )
+                                        .foregroundStyle(selected ? Color(red: 0.678, green: 0.776, blue: 1.0) : .secondary)
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+                }
+
+                // Optional note input (max 1000 chars)
+                VStack(alignment: .trailing, spacing: 4) {
+                    TextField("Notiz / Protokoll (optional)…", text: $actionNotes, axis: .vertical)
+                        .font(.subheadline)
+                        .lineLimit(2...5)
+                        .padding(10)
+                        .background(Color(red: 0.075, green: 0.106, blue: 0.18), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.14), lineWidth: 1))
+                        .onChange(of: actionNotes) { _, newValue in
+                            if newValue.count > 1000 {
+                                actionNotes = String(newValue.prefix(1000))
+                            }
+                        }
+                    if actionNotes.count >= 800 {
+                        Text("\(actionNotes.count)/1000")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let err = actionErrorMessage {
+                    Text(err)
+                        .font(.caption)
+                        .foregroundStyle(.red)
+                }
+
+                Button {
+                    Task { await submitAction(stage: stage) }
+                } label: {
+                    HStack(spacing: 8) {
+                        if isSubmittingAction {
+                            ProgressView()
+                                .tint(Color(red: 0.0, green: 0.157, blue: 0.365))
+                        }
+                        Text("Maßnahme festhalten")
+                            .font(.subheadline.weight(.semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(Color(red: 0.302, green: 0.557, blue: 1.0), in: RoundedRectangle(cornerRadius: 8))
+                    .foregroundStyle(Color(red: 0.0, green: 0.157, blue: 0.365))
+                }
+                .buttonStyle(.plain)
+                .disabled(isSubmittingAction)
+            }
+            .padding(14)
+            .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+        } else if let err = actionErrorMessage {
+            Text(err)
+                .font(.caption)
+                .foregroundStyle(.red)
+                .padding(.horizontal, 4)
+        }
+
+        // Documented measures list
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Dokumentierte Maßnahmen")
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 2)
+
+            let actions = behaviorProfile?.actions ?? []
+            if actions.isEmpty {
+                Text("Noch keine pädagogischen Maßnahmen dokumentiert.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+            } else {
+                ForEach(actions) { action in
+                    measureCard(action)
+                }
+            }
+        }
+    }
+
+    private func measureCard(_ action: PupilBehaviorActionItem) -> some View {
+        let canDelete = PupilHistoryLogic.canDeleteMeasure(
+            user: currentUser ?? api.currentUser,
+            action: action,
+            isReadOnly: isReadOnly,
+            isArchived: isArchived,
+            isKv: isKv
+        )
+        let badgeColor: Color = action.stage_level > 0 ? .green : (action.stage_level < 0 ? .red : .secondary)
+
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Stufe \(formatStageLevel(action.stage_level))")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(badgeColor)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .background(badgeColor.opacity(0.16), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(badgeColor.opacity(0.3), lineWidth: 1))
+
+                Text(action.stage_title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+
+                if let tagLabel = action.tag_label, !tagLabel.isEmpty {
+                    Text(tagLabel)
+                        .font(.caption2.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 2)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                }
+            }
+
+            if let notes = action.notes, !notes.isEmpty {
+                Text(notes)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+
+            HStack {
+                let author = action.teacher_short ?? "Lehrkraft"
+                let dateText = (action.action_date ?? action.created_at).map { formatISO($0) } ?? ""
+                Text(dateText.isEmpty ? author : "\(author) · \(dateText)")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                if canDelete {
+                    Button(role: .destructive) {
+                        actionPendingDelete = action
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.subheadline)
+                            .foregroundStyle(.red.opacity(0.85))
+                            .frame(minWidth: 36, minHeight: 36)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isDeletingAction)
+                    .accessibilityLabel("Maßnahme löschen")
+                }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    // MARK: - Historie Tab
+
+    @ViewBuilder
+    private var historyTabContent: some View {
+        historyFilterBar
+
+        let filtered = filteredHistory
+
+        // Cards section
+        VStack(alignment: .leading, spacing: 10) {
+            let cardsHeading = historyFilter.hasActiveFilters
+                ? "Karten (\(filtered.cards.count) / \(cards.count))"
+                : "Karten (\(cards.count))"
+            Text(cardsHeading)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 2)
+
+            if filtered.cards.isEmpty {
+                Text(cards.isEmpty ? "Noch keine Karten vergeben." : "Keine Karten entsprechen den aktiven Filtern.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                ForEach(filtered.cards) { card in
+                    historyCardRow(card)
+                }
+            }
+        }
+
+        // Timeouts section
+        VStack(alignment: .leading, spacing: 10) {
+            let timeoutsHeading = historyFilter.hasActiveFilters
+                ? "Lernwerkstatt: Time-Out & Cool-Down (\(filtered.timeouts.count) / \(timeouts.count))"
+                : "Lernwerkstatt: Time-Out & Cool-Down (\(timeouts.count))"
+            Text(timeoutsHeading)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 2)
+
+            if filtered.timeouts.isEmpty {
+                Text(timeouts.isEmpty ? "Keine Lernwerkstatt-Einträge." : "Keine Lernwerkstatt-Einträge entsprechen den aktiven Filtern.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+            } else {
+                ForEach(filtered.timeouts) { item in
+                    historyTimeoutRow(item)
+                }
+            }
+        }
+    }
+
+    private var historyFilterBar: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.18)) {
+                        filterExpanded.toggle()
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "line.3.horizontal.decrease.circle")
+                            .font(.subheadline)
+                            .foregroundStyle(.blue)
+                        Text("Filter")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.primary)
+                        if historyFilter.activeFilterCount > 0 {
+                            Text("\(historyFilter.activeFilterCount)")
+                                .font(.caption2.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.blue, in: Capsule())
+                        }
+                        Spacer()
+                        Image(systemName: filterExpanded ? "chevron.up" : "chevron.down")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .frame(minHeight: 36)
+                }
+                .buttonStyle(.plain)
+
+                if historyFilter.hasActiveFilters {
+                    Button("Filter zurücksetzen") {
+                        historyFilter.reset()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.blue)
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if filterExpanded {
+                // Multi-select type chips
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        let allActive = historyFilter.types.isEmpty
+                        Button {
+                            historyFilter.types.removeAll()
+                        } label: {
+                            Text("Alle")
+                                .font(.caption.weight(.semibold))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(allActive ? Color.blue.opacity(0.25) : Color.white.opacity(0.06), in: Capsule())
+                                .overlay(Capsule().stroke(allActive ? Color.blue.opacity(0.5) : Color.white.opacity(0.12), lineWidth: 1))
+                                .foregroundStyle(allActive ? Color.blue : .secondary)
+                        }
+                        .buttonStyle(.plain)
+
+                        ForEach(PupilHistoryEntryType.allCases) { entryType in
+                            let selected = historyFilter.types.contains(entryType)
+                            let accent = historyTypeColor(entryType)
+                            Button {
+                                historyFilter.toggleType(entryType)
+                            } label: {
+                                Text(entryType.label)
+                                    .font(.caption.weight(.semibold))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(selected ? accent.opacity(0.22) : Color.white.opacity(0.06), in: Capsule())
+                                    .overlay(Capsule().stroke(selected ? accent.opacity(0.55) : Color.white.opacity(0.12), lineWidth: 1))
+                                    .foregroundStyle(selected ? accent : .secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+
+                // Start & end date pickers
+                HStack(spacing: 8) {
+                    dateFilterPill(
+                        label: "Von",
+                        date: $historyFilter.startDate
+                    )
+                    dateFilterPill(
+                        label: "Bis",
+                        date: $historyFilter.endDate
+                    )
+                }
+
+                // Tag picker
+                Menu {
+                    Button("Alle Tags") {
+                        historyFilter.tagId = ""
+                    }
+                    ForEach(availableHistoryTags) { tag in
+                        Button(tag.label) {
+                            historyFilter.tagId = tag.id
+                        }
+                    }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "tag")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        let selectedLabel = availableHistoryTags.first(where: { $0.id == historyFilter.tagId })?.label ?? "Alle Tags"
+                        Text(selectedLabel)
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(historyFilter.tagId.isEmpty ? .secondary : .primary)
+                            .lineLimit(1)
+                        Spacer()
+                        Image(systemName: "chevron.down")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(minHeight: 38)
+                    .background(Color(red: 0.075, green: 0.106, blue: 0.18), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+                }
+
+                // Keyword search
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Notiz, Tag, Kürzel suchen…", text: $historyFilter.query)
+                        .font(.caption)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                    if !historyFilter.query.isEmpty {
+                        Button {
+                            historyFilter.query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 38)
+                .background(Color(red: 0.075, green: 0.106, blue: 0.18), in: RoundedRectangle(cornerRadius: 8))
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+
+                if historyFilter.hasActiveFilters {
+                    Button {
+                        historyFilter.reset()
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "arrow.counterclockwise")
+                                .font(.caption)
+                            Text("Filter zurücksetzen")
+                                .font(.caption.weight(.semibold))
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 36)
+                        .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                        .foregroundStyle(.primary)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .padding(12)
+        .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    @ViewBuilder
+    private func dateFilterPill(label: String, date: Binding<Date?>) -> some View {
+        HStack(spacing: 6) {
+            if let current = date.wrappedValue {
+                DatePicker(
+                    label,
+                    selection: Binding(
+                        get: { current },
+                        set: { date.wrappedValue = $0 }
+                    ),
+                    displayedComponents: .date
+                )
+                .labelsHidden()
+                .datePickerStyle(.compact)
+                Button {
+                    date.wrappedValue = nil
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(label)-Datum löschen")
+            } else {
+                Button {
+                    date.wrappedValue = Date()
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "calendar")
+                            .font(.caption)
+                        Text("\(label): Beliebig")
+                            .font(.caption)
+                    }
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 36)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, minHeight: 38)
+        .background(Color(red: 0.075, green: 0.106, blue: 0.18), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    private func historyCardRow(_ card: ClassCardItem) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 10) {
+                Circle()
+                    .fill(cardColor(card.card_type))
+                    .frame(width: 10, height: 10)
+                    .padding(.top, 5)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(cardLabel(card.card_type))
+                            .font(.subheadline.weight(.bold))
+                        if let tagLabel = card.tagLabel, !tagLabel.isEmpty {
+                            Text(tagLabel)
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(cardColor(card.card_type).opacity(0.18), in: Capsule())
+                                .foregroundStyle(cardColor(card.card_type))
+                        }
+                        Spacer()
+                        Text(card.teacher_short ?? "")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        if !isReadOnly {
+                            Button {
+                                if editingCardId == card.id {
+                                    editingCardId = nil
+                                } else {
+                                    editingCardId = card.id
+                                    editingNote = card.note ?? ""
+                                    editingTagId = card.tag_id
+                                }
+                            } label: {
+                                Image(systemName: editingCardId == card.id ? "xmark.circle.fill" : "pencil")
+                                    .font(.caption)
+                                    .foregroundStyle(.blue)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Notiz bearbeiten")
+                        }
+                    }
+                    if let note = card.note, !note.isEmpty {
+                        Text(note)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(formatISO(card.created_at))
+                        .font(.caption2)
+                        .foregroundStyle(.tertiary)
+                }
+            }
+
+            if editingCardId == card.id && !isReadOnly {
+                let matchingTags = behaviorTags.filter {
+                    $0.targetType == card.card_type || $0.targetType == "all"
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    if !matchingTags.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 6) {
+                                ForEach(matchingTags) { tag in
+                                    let selected = editingTagId == tag.id
+                                    Button {
+                                        editingTagId = selected ? nil : tag.id
+                                    } label: {
+                                        Text(tag.label)
+                                            .font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 4)
+                                            .background(
+                                                selected ? cardColor(card.card_type).opacity(0.25) : Color.white.opacity(0.08),
+                                                in: Capsule()
+                                            )
+                                            .foregroundStyle(selected ? cardColor(card.card_type) : .secondary)
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                        }
+                    }
+
+                    TextField("Notiz bearbeiten…", text: $editingNote, axis: .vertical)
+                        .font(.caption)
+                        .lineLimit(2...4)
+                        .padding(8)
+                        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+
+                    HStack {
+                        Spacer()
+                        Button("Abbrechen") {
+                            editingCardId = nil
+                        }
+                        .font(.caption)
+                        .buttonStyle(.bordered)
+
+                        Button("Speichern") {
+                            onUpdateCardNote(card.id, editingNote, editingTagId)
+                            editingCardId = nil
+                        }
+                        .font(.caption.weight(.bold))
+                        .buttonStyle(.borderedProminent)
+                        .disabled(
+                            card.card_type != "cooldown" &&
+                            editingNote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                        )
+                    }
+                }
+                .padding(.top, 4)
+            }
+
+            if !isReadOnly {
+                Button(role: .destructive) {
+                    cardToRevoke = card
+                } label: {
+                    Text("Widerrufen")
+                        .font(.caption.weight(.bold))
+                }
+                .buttonStyle(.borderless)
+            }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    private func historyTimeoutRow(_ item: TimeoutIncident) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(item.isCooldown ? "❄️ Cool-Down" : "⏱️ Time-Out")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(item.isCooldown ? .cyan : .orange)
+                Spacer()
+                Text(item.statusBadgeLabel)
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(
+                        item.isNoShow
+                            ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                            : item.statusBadgeColor
+                    )
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(
+                        item.isNoShow
+                            ? Color(red: 0.58, green: 0.0, blue: 0.04).opacity(0.72)
+                            : item.statusBadgeColor.opacity(0.2),
+                        in: Capsule()
+                    )
+                if !isReadOnly {
+                    Button(role: .destructive) {
+                        timeoutPendingDelete = item
+                    } label: {
+                        Image(systemName: "trash")
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Eintrag löschen")
+                }
+            }
+            if let tagLabel = item.tag_label, !tagLabel.isEmpty {
+                BehaviorTagChip(label: tagLabel, color: item.isCooldown ? .cyan : .orange)
+            }
+            if !item.task_assignment.isEmpty && item.task_assignment != item.tag_label {
+                Text(item.task_assignment)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            if let note = item.resolution_note?.trimmingCharacters(in: .whitespacesAndNewlines),
+               !note.isEmpty {
+                Text("Notiz: \(note)")
+                    .font(.caption2)
+                    .foregroundStyle(
+                        item.isNoShow
+                            ? Color(red: 1.0, green: 0.71, blue: 0.67)
+                            : Color.secondary
+                    )
+            }
+            Text("\(item.sent_by_short ?? "") · \(formatISO(item.sent_at))")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(red: 0.09, green: 0.122, blue: 0.2), in: RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.white.opacity(0.12), lineWidth: 1))
+    }
+
+    // MARK: - Actions & Helpers
+
+    private func loadProfile(resetStageSelection: Bool) async {
+        isLoadingProfile = true
+        profileErrorMessage = nil
+        defer { isLoadingProfile = false }
+        do {
+            let loaded = try await api.getPupilBehaviorProfile(pupilId: pupil.id)
+            behaviorProfile = loaded
+            if resetStageSelection || selectedStageLevel == nil {
+                selectedStageLevel = loaded.calculation.currentStage
+            }
+        } catch {
+            profileErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func submitAction(stage: BehaviorStageInfo) async {
+        isSubmittingAction = true
+        actionErrorMessage = nil
+        defer { isSubmittingAction = false }
+        do {
+            try await api.savePupilBehaviorAction(
+                pupilId: pupil.id,
+                stageLevel: stage.level,
+                stageTitle: stage.title,
+                notes: actionNotes,
+                tagId: actionTagId,
+                status: "completed"
+            )
+            Haptics.notify(.success)
+            actionNotes = ""
+            actionTagId = nil
+            await loadProfile(resetStageSelection: false)
+        } catch {
+            Haptics.notify(.error)
+            actionErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func deleteAction(_ action: PupilBehaviorActionItem) async {
+        isDeletingAction = true
+        actionErrorMessage = nil
+        defer { isDeletingAction = false }
+        do {
+            try await api.deletePupilBehaviorAction(pupilId: pupil.id, actionId: action.id)
+            Haptics.notify(.success)
+            await loadProfile(resetStageSelection: false)
+        } catch {
+            Haptics.notify(.error)
+            actionErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func formatStageLevel(_ level: Int) -> String {
+        level > 0 ? "+\(level)" : "\(level)"
+    }
+
+    private func historyTypeColor(_ type: PupilHistoryEntryType) -> Color {
+        switch type {
+        case .green: return .green
+        case .yellow: return .yellow
+        case .red: return .red
+        case .timeout: return .orange
+        case .cooldown: return .cyan
         }
     }
 

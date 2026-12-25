@@ -30,10 +30,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Circle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventBusy
+import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Schedule
@@ -79,10 +84,12 @@ import at.ac.mstelfs.smile.data.AbsenceEvaluator
 import at.ac.mstelfs.smile.data.ActivePupilAbsence
 import at.ac.mstelfs.smile.data.ApiClient
 import at.ac.mstelfs.smile.data.AssessmentRank
+import at.ac.mstelfs.smile.data.BehaviorStageInfo
 import at.ac.mstelfs.smile.data.BehaviorTag
 import at.ac.mstelfs.smile.data.BulkCardTarget
 import at.ac.mstelfs.smile.data.ClassAbsencesStatus
 import at.ac.mstelfs.smile.data.ClassCardItem
+import at.ac.mstelfs.smile.data.PupilBehaviorActionItem
 import at.ac.mstelfs.smile.data.PupilBehaviorProfile
 import at.ac.mstelfs.smile.data.PupilWithData
 import at.ac.mstelfs.smile.data.SchoolClass
@@ -100,6 +107,7 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 // MARK: - Rank & card colors (mirror the iOS palette)
 
@@ -743,6 +751,8 @@ fun SchulalltagScreen(
                 cards = classCards.filter { it.pupilId == pupil.id && it.cardType != "cooldown" },
                 timeouts = classTimeouts.filter { it.pupilId == pupil.id },
                 isReadOnly = isReadOnly,
+                currentUser = user,
+                isKv = classes.firstOrNull { it.id == selectedClassId }?.isKv == true,
                 allBehaviorTags = behaviorTags,
                 onRevokeCard = { cardId ->
                     if (!isReadOnly) {
@@ -1791,6 +1801,8 @@ private fun BulkCardConfirmContent(
 
 // MARK: - Pupil history sheet
 
+private enum class PupilHistoryTab { Measures, History }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun PupilHistoryContent(
@@ -1799,6 +1811,8 @@ private fun PupilHistoryContent(
     cards: List<ClassCardItem>,
     timeouts: List<TimeoutIncident>,
     isReadOnly: Boolean,
+    currentUser: User,
+    isKv: Boolean,
     allBehaviorTags: List<BehaviorTag>,
     onRevokeCard: (String) -> Unit,
     onCardUpdated: () -> Unit,
@@ -1807,7 +1821,29 @@ private fun PupilHistoryContent(
 ) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
+    val dateFormatter = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy") }
+
+    var selectedTab by remember { mutableStateOf(PupilHistoryTab.Measures) }
     var behaviorProfile by remember { mutableStateOf<PupilBehaviorProfile?>(null) }
+    var isLoadingProfile by remember { mutableStateOf(true) }
+    var profileError by remember { mutableStateOf<String?>(null) }
+
+    // Measure composer & delete state
+    var selectedStageLevel by remember { mutableStateOf<Int?>(null) }
+    var stageMenuExpanded by remember { mutableStateOf(false) }
+    var actionTagId by remember { mutableStateOf<String?>(null) }
+    var actionNotes by remember { mutableStateOf("") }
+    var isSubmittingAction by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    var actionToDelete by remember { mutableStateOf<PupilBehaviorActionItem?>(null) }
+    var isDeletingAction by remember { mutableStateOf(false) }
+
+    // History filter state
+    var filterExpanded by remember { mutableStateOf(false) }
+    var historyFilter by remember { mutableStateOf(PupilHistoryFilterState()) }
+    var tagMenuExpanded by remember { mutableStateOf(false) }
+
+    // Existing card / timeout state
     var cardToRevoke by remember { mutableStateOf<ClassCardItem?>(null) }
     var editingCardId by remember { mutableStateOf<String?>(null) }
     var editNote by remember { mutableStateOf("") }
@@ -1815,277 +1851,1007 @@ private fun PupilHistoryContent(
     var isSavingNote by remember { mutableStateOf(false) }
     var noteError by remember { mutableStateOf<String?>(null) }
     var timeoutToDelete by remember { mutableStateOf<TimeoutIncident?>(null) }
+
+    val isArchived = pupil.isArchived == true
+    val canRecordMeasure = PupilHistoryLogic.canRecordMeasure(currentUser, isReadOnly, isArchived)
+    val stageActionTags = remember(allBehaviorTags) {
+        allBehaviorTags.filter { it.isActive && it.targetType == "stage_action" }.sortedBy { it.sortOrder }
+    }
+    val availableStages: List<BehaviorStageInfo> = remember(behaviorProfile) {
+        val stages = behaviorProfile?.stages
+        if (!stages.isNullOrEmpty()) stages
+        else listOfNotNull(behaviorProfile?.calculation?.stageInfo)
+    }
+    val selectedStage: BehaviorStageInfo? = remember(availableStages, selectedStageLevel, behaviorProfile) {
+        val level = selectedStageLevel ?: behaviorProfile?.calculation?.currentStage
+        availableStages.firstOrNull { it.level == level } ?: availableStages.firstOrNull()
+    }
+    val availableHistoryTags = remember(cards, timeouts) {
+        PupilHistoryLogic.availableHistoryTags(cards, timeouts)
+    }
+    val filteredHistory = remember(cards, timeouts, historyFilter) {
+        PupilHistoryLogic.filterHistory(cards, timeouts, historyFilter)
+    }
+
+    suspend fun loadProfile(resetStageSelection: Boolean) {
+        isLoadingProfile = true
+        profileError = null
+        try {
+            val loaded = api.getPupilBehaviorProfile(pupil.id)
+            behaviorProfile = loaded
+            if (resetStageSelection || selectedStageLevel == null) {
+                selectedStageLevel = loaded.calculation.currentStage
+            }
+        } catch (e: Exception) {
+            profileError = e.localizedMessage ?: "Das Schülerprofil konnte nicht geladen werden."
+        } finally {
+            isLoadingProfile = false
+        }
+    }
+
     LaunchedEffect(pupil.id) {
-        behaviorProfile = try { api.getPupilBehaviorProfile(pupil.id) } catch (_: Exception) { null }
+        loadProfile(resetStageSelection = true)
+    }
+
+    fun formatStageLevel(level: Int): String = if (level > 0) "+$level" else "$level"
+
+    fun historyTypeColor(type: PupilHistoryEntryType): Color = when (type) {
+        PupilHistoryEntryType.Green -> Green
+        PupilHistoryEntryType.Yellow -> Yellow
+        PupilHistoryEntryType.Red -> Red
+        PupilHistoryEntryType.Timeout -> Orange
+        PupilHistoryEntryType.Cooldown -> Cyan
+    }
+
+    fun showDatePicker(initial: LocalDate?, onPicked: (LocalDate) -> Unit) {
+        val base = initial ?: LocalDate.now()
+        android.app.DatePickerDialog(
+            view.context,
+            { _, year, month, day ->
+                onPicked(LocalDate.of(year, month + 1, day))
+            },
+            base.year,
+            base.monthValue - 1,
+            base.dayOfMonth,
+        ).show()
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(20.dp)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(pupil.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        // Top header
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column {
+                Text(pupil.fullName, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                val className = behaviorProfile?.pupil?.className
+                if (!className.isNullOrBlank()) {
+                    Text("Klasse $className", fontSize = 12.sp, color = Color.White.copy(alpha = 0.65f))
+                }
+            }
             TextButton(onClick = onDismiss) { Text("Fertig", fontWeight = FontWeight.Bold) }
         }
 
-        behaviorProfile?.let { profile ->
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(SmileSurfaceRow, RoundedCornerShape(14.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text("Verhaltensstufe & Maßnahmen", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+        // Persistent summary header
+        when {
+            behaviorProfile != null -> {
+                val profile = behaviorProfile!!
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            "Stufe ${formatStageLevel(profile.calculation.currentStage)}: ${profile.calculation.stageInfo.title}",
+                            color = Color.White,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            profile.pupil.currentRank,
+                            color = Color(0xFFADC6FF),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .background(Color(0xFF4D8EFF).copy(alpha = 0.2f), CircleShape)
+                                .border(1.dp, Color(0xFFADC6FF).copy(alpha = 0.35f), CircleShape)
+                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                        )
+                    }
                     Text(
-                        "Stufe ${profile.calculation.currentStage}: ${profile.calculation.stageInfo.title}",
-                        color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        profile.pupil.currentRank,
-                        color = Color(0xFF60A5FA), fontSize = 11.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier.background(Color(0xFF3B82F6).copy(alpha = 0.2f), CircleShape).padding(horizontal = 8.dp, vertical = 3.dp),
+                        "Verhaltensnote: ${profile.calculation.behaviorGrade}",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 12.sp,
                     )
                 }
-                Text("Verhaltensnote: ${profile.calculation.behaviorGrade}", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                val actions = profile.actions.orEmpty()
-                if (actions.isEmpty()) {
-                    Text("Noch keine pädagogischen Maßnahmen dokumentiert.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                } else {
-                    actions.forEach { a ->
-                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text("Stufe ${a.stageLevel}: ${a.stageTitle}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                Text(a.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 10.sp)
-                            }
-                            if (!a.notes.isNullOrEmpty()) {
-                                Text(a.notes, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                            }
-                            (a.actionDate ?: a.createdAt)?.let {
-                                Text(formatIso(it), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
-                            }
-                        }
+            }
+            isLoadingProfile -> {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text("Lade Verhaltensprofil…", color = Color.White.copy(alpha = 0.7f), fontSize = 12.sp)
+                }
+            }
+            profileError != null -> {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(profileError ?: "", color = Color(0xFFF87171), fontSize = 12.sp)
+                    OutlinedButton(onClick = { scope.launch { loadProfile(resetStageSelection = true) } }) {
+                        Text("Erneut laden", fontSize = 12.sp)
                     }
                 }
             }
         }
 
-        // Cards
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Karten (${cards.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-            if (cards.isEmpty()) {
-                Text("Noch keine Karten vergeben.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-            } else {
-                cards.forEach { card ->
-                    val isEditing = editingCardId == card.id
-                    val cardTags = allBehaviorTags.filter { it.isActive && it.targetType == card.cardType }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
-                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                    Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                                if (!card.tagLabel.isNullOrBlank()) {
-                                    Text(
-                                        card.tagLabel,
-                                        color = cardColor(card.cardType),
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        modifier = Modifier
-                                            .background(cardColor(card.cardType).copy(alpha = 0.16f), CircleShape)
-                                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
-                                }
-                                if (!card.note.isNullOrEmpty()) {
-                                    Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-                                }
-                                Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
-                            }
-                            if (!isReadOnly) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = {
-                                            if (isEditing) {
-                                                editingCardId = null
-                                                noteError = null
-                                            } else {
-                                                editingCardId = card.id
-                                                editNote = card.note ?: ""
-                                                editTagId = card.tagId
-                                                noteError = null
-                                            }
-                                        },
-                                    ) {
-                                        Icon(Icons.Default.Edit, contentDescription = "Notiz bearbeiten", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
-                                    }
-                                    TextButton(onClick = { cardToRevoke = card }) {
-                                        Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-
-                        if (isEditing && !isReadOnly) {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (cardTags.isNotEmpty()) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        cardTags.forEach { tag ->
-                                            val tagSelected = editTagId == tag.id
-                                            Text(
-                                                tag.label,
-                                                color = if (tagSelected) cardColor(card.cardType) else Color.White.copy(alpha = 0.75f),
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                modifier = Modifier
-                                                    .background(
-                                                        if (tagSelected) cardColor(card.cardType).copy(alpha = 0.2f) else SmileSurfaceCard,
-                                                        CircleShape,
-                                                    )
-                                                    .clickable { editTagId = if (tagSelected) null else tag.id }
-                                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                            )
-                                        }
-                                    }
-                                }
-                                OutlinedTextField(
-                                    value = editNote,
-                                    onValueChange = { editNote = it },
-                                    placeholder = { Text("Notiz bearbeiten…", fontSize = 12.sp) },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    minLines = 2,
-                                    maxLines = 4,
-                                )
-                                noteError?.let { Text(it, color = Color(0xFFF87171), fontSize = 11.sp) }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    TextButton(onClick = { editingCardId = null; noteError = null }) {
-                                        Text("Abbrechen", fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        enabled = !isSavingNote && (card.cardType == "cooldown" || editNote.trim().isNotEmpty()),
-                                        onClick = {
-                                            isSavingNote = true
-                                            noteError = null
-                                            scope.launch {
-                                                try {
-                                                    api.updateCardNote(
-                                                        cardId = card.id,
-                                                        note = editNote,
-                                                        tagId = editTagId,
-                                                        includeTagId = true,
-                                                    )
-                                                    Haptics.run { view.notify(true) }
-                                                    editingCardId = null
-                                                    onCardUpdated()
-                                                } catch (e: Exception) {
-                                                    Haptics.run { view.notify(false) }
-                                                    noteError = e.localizedMessage
-                                                } finally {
-                                                    isSavingNote = false
-                                                }
-                                            }
-                                        },
-                                    ) {
-                                        Text("Speichern", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
+        // Two-segment tab bar
+        val actionsCount = behaviorProfile?.actions?.size ?: 0
+        val totalHistoryCount = cards.size + timeouts.size
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(SmileBackground, RoundedCornerShape(12.dp))
+                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                .padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            listOf(
+                PupilHistoryTab.Measures to "Maßnahmen ($actionsCount)",
+                PupilHistoryTab.History to "Historie ($totalHistoryCount)",
+            ).forEach { (tab, label) ->
+                val active = selectedTab == tab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(if (active) Color(0xFF4D8EFF) else Color.Transparent)
+                        .clickable { selectedTab = tab }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        label,
+                        color = if (active) Color(0xFF00285D) else Color.White.copy(alpha = 0.75f),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         }
 
-        // Timeouts
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Lernwerkstatt: Time-Out & Cool-Down (${timeouts.size})", fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
-            if (timeouts.isEmpty()) {
-                Text("Keine Lernwerkstatt-Einträge.", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
-            } else {
-                timeouts.forEach { item ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
+        if (selectedTab == PupilHistoryTab.Measures) {
+            // Inline measure composer card
+            if (canRecordMeasure && selectedStage != null) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        "Neue Maßnahme dokumentieren",
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+
+                    // Stage selector dropdown
+                    Box(modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SmileBackground)
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .clickable { stageMenuExpanded = true }
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out",
-                                color = if (item.isCooldown) Cyan else Orange,
-                                fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                "Stufe ${formatStageLevel(selectedStage.level)} · ${selectedStage.title}",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                modifier = Modifier.weight(1f),
                             )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                val statusColor = timeoutStatusColor(item)
-                                val statusLabel = timeoutStatusLabel(item)
-                                Text(
-                                    statusLabel,
-                                    color = if (item.isNoShow) Color(0xFFFFB4AB) else statusColor,
-                                    fontSize = 10.sp, fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .background(
-                                            if (item.isNoShow) Color(0xFF93000A).copy(alpha = 0.72f)
-                                            else statusColor.copy(alpha = 0.2f),
-                                            CircleShape,
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 2.dp),
+                            Icon(
+                                Icons.Default.ExpandMore,
+                                contentDescription = "Stufe wählen",
+                                tint = Color.White.copy(alpha = 0.7f),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = stageMenuExpanded,
+                            onDismissRequest = { stageMenuExpanded = false },
+                        ) {
+                            availableStages.forEach { st ->
+                                DropdownMenuItem(
+                                    text = { Text("Stufe ${formatStageLevel(st.level)} · ${st.title}") },
+                                    onClick = {
+                                        selectedStageLevel = st.level
+                                        stageMenuExpanded = false
+                                    },
                                 )
-                                IconButton(
-                                    onClick = { timeoutToDelete = item },
-                                    modifier = Modifier.size(28.dp),
+                            }
+                        }
+                    }
+
+                    // Optional stage_action tag chips
+                    if (stageActionTags.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            stageActionTags.forEach { tag ->
+                                val selected = actionTagId == tag.id
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(
+                                            if (selected) Color(0xFF4D8EFF).copy(alpha = 0.22f) else SmileBackground
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (selected) Color(0xFFADC6FF).copy(alpha = 0.5f) else Color.White.copy(alpha = 0.14f),
+                                            RoundedCornerShape(8.dp),
+                                        )
+                                        .clickable { actionTagId = if (selected) null else tag.id }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
                                 ) {
-                                    Icon(
-                                        Icons.Default.Delete,
-                                        contentDescription = "Eintrag löschen",
-                                        tint = Color(0xFFF87171),
-                                        modifier = Modifier.size(16.dp),
+                                    Text(
+                                        tag.label,
+                                        color = if (selected) Color(0xFFADC6FF) else Color.White.copy(alpha = 0.75f),
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
                                     )
                                 }
                             }
                         }
-                        if (!item.tagLabel.isNullOrEmpty()) {
-                            BehaviorTagChip(label = item.tagLabel, color = if (item.isCooldown) Cyan else Orange)
+                    }
+
+                    // Optional note field (max 1000 chars)
+                    OutlinedTextField(
+                        value = actionNotes,
+                        onValueChange = { if (it.length <= 1000) actionNotes = it },
+                        placeholder = { Text("Notiz / Protokoll (optional)…", fontSize = 13.sp) },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 5,
+                        supportingText = if (actionNotes.length >= 800) {
+                            { Text("${actionNotes.length}/1000", fontSize = 11.sp) }
+                        } else null,
+                    )
+
+                    actionError?.let { err ->
+                        Text(err, color = Color(0xFFF87171), fontSize = 12.sp)
+                    }
+
+                    Button(
+                        onClick = {
+                            val stage = selectedStage
+                            isSubmittingAction = true
+                            actionError = null
+                            scope.launch {
+                                try {
+                                    api.savePupilBehaviorAction(
+                                        pupilId = pupil.id,
+                                        stageLevel = stage.level,
+                                        stageTitle = stage.title,
+                                        notes = actionNotes,
+                                        tagId = actionTagId,
+                                        status = "completed",
+                                    )
+                                    Haptics.run { view.notify(true) }
+                                    actionNotes = ""
+                                    actionTagId = null
+                                    loadProfile(resetStageSelection = false)
+                                } catch (e: Exception) {
+                                    Haptics.run { view.notify(false) }
+                                    actionError = e.localizedMessage ?: "Fehler beim Dokumentieren der Maßnahme."
+                                } finally {
+                                    isSubmittingAction = false
+                                }
+                            }
+                        },
+                        enabled = !isSubmittingAction,
+                        modifier = Modifier.fillMaxWidth().height(44.dp),
+                        shape = RoundedCornerShape(8.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Color(0xFF4D8EFF),
+                            contentColor = Color(0xFF00285D),
+                        ),
+                    ) {
+                        if (isSubmittingAction) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color(0xFF00285D),
+                            )
+                        } else {
+                            Text("Maßnahme festhalten", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                         }
-                        if (item.taskAssignment.isNotEmpty() && item.taskAssignment != item.tagLabel) {
-                            Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    }
+                }
+            } else if (actionError != null) {
+                Text(actionError ?: "", color = Color(0xFFF87171), fontSize = 12.sp)
+            }
+
+            // Documented measures list
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Dokumentierte Maßnahmen", fontWeight = FontWeight.SemiBold, color = Color.White, fontSize = 14.sp)
+                val actions = behaviorProfile?.actions.orEmpty()
+                if (actions.isEmpty()) {
+                    Text(
+                        "Noch keine pädagogischen Maßnahmen dokumentiert.",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                    )
+                } else {
+                    actions.forEach { action ->
+                        val canDelete = PupilHistoryLogic.canDeleteMeasure(
+                            user = currentUser,
+                            action = action,
+                            isReadOnly = isReadOnly,
+                            isArchived = isArchived,
+                            isKv = isKv,
+                        )
+                        val badgeColor = when {
+                            action.stageLevel > 0 -> Green
+                            action.stageLevel < 0 -> Red
+                            else -> Color.White.copy(alpha = 0.7f)
                         }
-                        if (!item.resolutionNote.isNullOrBlank()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Text(
+                                    "Stufe ${formatStageLevel(action.stageLevel)}",
+                                    color = badgeColor,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier
+                                        .background(badgeColor.copy(alpha = 0.16f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, badgeColor.copy(alpha = 0.3f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                                Text(
+                                    action.stageTitle,
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                if (!action.tagLabel.isNullOrBlank()) {
+                                    Text(
+                                        action.tagLabel,
+                                        color = Color.White.copy(alpha = 0.75f),
+                                        fontSize = 11.sp,
+                                        modifier = Modifier
+                                            .background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(6.dp))
+                                            .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    )
+                                }
+                            }
+                            if (!action.notes.isNullOrBlank()) {
+                                Text(action.notes, color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                val author = action.teacherShort ?: "Lehrkraft"
+                                val dateStr = (action.actionDate ?: action.createdAt)?.let { formatIso(it) } ?: ""
+                                Text(
+                                    if (dateStr.isEmpty()) author else "$author · $dateStr",
+                                    color = Color.White.copy(alpha = 0.5f),
+                                    fontSize = 11.sp,
+                                )
+                                if (canDelete) {
+                                    IconButton(
+                                        onClick = { actionToDelete = action },
+                                        enabled = !isDeletingAction,
+                                        modifier = Modifier.size(36.dp),
+                                    ) {
+                                        Icon(
+                                            Icons.Default.Delete,
+                                            contentDescription = "Maßnahme löschen",
+                                            tint = Color(0xFFF87171),
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            // Historie tab: Collapsible 5-filter bar
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(12.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { filterExpanded = !filterExpanded },
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.FilterList,
+                            contentDescription = null,
+                            tint = Color(0xFF60A5FA),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text("Filter", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                        if (historyFilter.activeFilterCount > 0) {
                             Text(
-                                "Notiz: ${item.resolutionNote}",
-                                color = if (item.isNoShow) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.65f),
+                                "${historyFilter.activeFilterCount}",
+                                color = Color.White,
                                 fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .background(Color(0xFF3B82F6), CircleShape)
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
                             )
                         }
-                        Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (historyFilter.hasActiveFilters) {
+                            TextButton(
+                                onClick = { historyFilter = historyFilter.reset() },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                            ) {
+                                Text("Filter zurücksetzen", fontSize = 12.sp, color = Color(0xFF60A5FA))
+                            }
+                        }
+                        Icon(
+                            if (filterExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (filterExpanded) "Filter zuklappen" else "Filter aufklappen",
+                            tint = Color.White.copy(alpha = 0.7f),
+                        )
+                    }
+                }
+
+                if (filterExpanded) {
+                    // Multi-select type chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        val allSelected = historyFilter.types.isEmpty()
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (allSelected) Color(0xFF3B82F6).copy(alpha = 0.25f) else SmileBackground)
+                                .border(
+                                    1.dp,
+                                    if (allSelected) Color(0xFF60A5FA).copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                    CircleShape,
+                                )
+                                .clickable { historyFilter = historyFilter.copy(types = emptySet()) }
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text(
+                                "Alle",
+                                color = if (allSelected) Color(0xFF93C5FD) else Color.White.copy(alpha = 0.75f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        PupilHistoryEntryType.entries.forEach { entryType ->
+                            val selected = entryType in historyFilter.types
+                            val accent = historyTypeColor(entryType)
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (selected) accent.copy(alpha = 0.22f) else SmileBackground)
+                                    .border(
+                                        1.dp,
+                                        if (selected) accent.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.14f),
+                                        CircleShape,
+                                    )
+                                    .clickable { historyFilter = historyFilter.toggleType(entryType) }
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    entryType.label,
+                                    color = if (selected) accent else Color.White.copy(alpha = 0.75f),
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+
+                    // Start & End date pickers
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SmileBackground)
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    showDatePicker(historyFilter.startDate) { picked ->
+                                        historyFilter = historyFilter.copy(startDate = picked)
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                                Text(
+                                    historyFilter.startDate?.format(dateFormatter) ?: "Von",
+                                    color = if (historyFilter.startDate != null) Color.White else Color.White.copy(alpha = 0.6f),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            if (historyFilter.startDate != null) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Startdatum löschen",
+                                    tint = Color.White.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { historyFilter = historyFilter.copy(startDate = null) },
+                                )
+                            }
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SmileBackground)
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    showDatePicker(historyFilter.endDate) { picked ->
+                                        historyFilter = historyFilter.copy(endDate = picked)
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Icon(Icons.Default.DateRange, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                                Text(
+                                    historyFilter.endDate?.format(dateFormatter) ?: "Bis",
+                                    color = if (historyFilter.endDate != null) Color.White else Color.White.copy(alpha = 0.6f),
+                                    fontSize = 12.sp,
+                                )
+                            }
+                            if (historyFilter.endDate != null) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "Enddatum löschen",
+                                    tint = Color.White.copy(alpha = 0.6f),
+                                    modifier = Modifier
+                                        .size(16.dp)
+                                        .clickable { historyFilter = historyFilter.copy(endDate = null) },
+                                )
+                            }
+                        }
+                    }
+
+                    // Tag picker dropdown
+                    Box(modifier = Modifier.fillMaxWidth()) {
+                        val selectedTagLabel = availableHistoryTags.firstOrNull { it.id == historyFilter.tagId }?.label ?: "Alle Tags"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(SmileBackground)
+                                .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .clickable { tagMenuExpanded = true }
+                                .padding(horizontal = 10.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                selectedTagLabel,
+                                color = if (historyFilter.tagId.isEmpty()) Color.White.copy(alpha = 0.65f) else Color.White,
+                                fontSize = 12.sp,
+                            )
+                            Icon(Icons.Default.ExpandMore, contentDescription = null, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(18.dp))
+                        }
+                        DropdownMenu(
+                            expanded = tagMenuExpanded,
+                            onDismissRequest = { tagMenuExpanded = false },
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text("Alle Tags") },
+                                onClick = {
+                                    historyFilter = historyFilter.copy(tagId = "")
+                                    tagMenuExpanded = false
+                                },
+                            )
+                            availableHistoryTags.forEach { option ->
+                                DropdownMenuItem(
+                                    text = { Text(option.label) },
+                                    onClick = {
+                                        historyFilter = historyFilter.copy(tagId = option.id)
+                                        tagMenuExpanded = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    // Keyword search
+                    OutlinedTextField(
+                        value = historyFilter.query,
+                        onValueChange = { historyFilter = historyFilter.copy(query = it) },
+                        placeholder = { Text("Notiz, Tag, Kürzel suchen…", fontSize = 12.sp) },
+                        leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (historyFilter.query.isNotEmpty()) {
+                            {
+                                IconButton(onClick = { historyFilter = historyFilter.copy(query = "") }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Suche löschen", modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        } else null,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    if (historyFilter.hasActiveFilters) {
+                        OutlinedButton(
+                            onClick = { historyFilter = historyFilter.reset() },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text("Filter zurücksetzen", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+
+            // Cards
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val cardsTitle = if (historyFilter.hasActiveFilters) {
+                    "Karten (${filteredHistory.cards.size} / ${cards.size})"
+                } else {
+                    "Karten (${cards.size})"
+                }
+                Text(cardsTitle, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                if (filteredHistory.cards.isEmpty()) {
+                    Text(
+                        if (cards.isEmpty()) "Noch keine Karten vergeben." else "Keine Karten entsprechen den aktiven Filtern.",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    filteredHistory.cards.forEach { card ->
+                        val isEditing = editingCardId == card.id
+                        val cardTags = allBehaviorTags.filter { it.isActive && it.targetType == card.cardType }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Box(modifier = Modifier.padding(top = 5.dp).size(10.dp).background(cardColor(card.cardType), CircleShape))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(cardLabel(card.cardType), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                        Text(card.teacherShort ?: "", color = Color.White.copy(alpha = 0.5f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    if (!card.tagLabel.isNullOrBlank()) {
+                                        Text(
+                                            card.tagLabel,
+                                            color = cardColor(card.cardType),
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier
+                                                .background(cardColor(card.cardType).copy(alpha = 0.16f), CircleShape)
+                                                .padding(horizontal = 8.dp, vertical = 2.dp),
+                                        )
+                                    }
+                                    if (!card.note.isNullOrEmpty()) {
+                                        Text(card.note, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                                    }
+                                    Text(formatIso(card.createdAt), color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                                }
+                                if (!isReadOnly) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(
+                                            onClick = {
+                                                if (isEditing) {
+                                                    editingCardId = null
+                                                    noteError = null
+                                                } else {
+                                                    editingCardId = card.id
+                                                    editNote = card.note ?: ""
+                                                    editTagId = card.tagId
+                                                    noteError = null
+                                                }
+                                            },
+                                        ) {
+                                            Icon(Icons.Default.Edit, contentDescription = "Notiz bearbeiten", tint = Color(0xFF60A5FA), modifier = Modifier.size(18.dp))
+                                        }
+                                        TextButton(onClick = { cardToRevoke = card }) {
+                                            Text("Widerrufen", color = Color(0xFFF87171), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (isEditing && !isReadOnly) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (cardTags.isNotEmpty()) {
+                                        FlowRow(
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            cardTags.forEach { tag ->
+                                                val tagSelected = editTagId == tag.id
+                                                Text(
+                                                    tag.label,
+                                                    color = if (tagSelected) cardColor(card.cardType) else Color.White.copy(alpha = 0.75f),
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    modifier = Modifier
+                                                        .background(
+                                                            if (tagSelected) cardColor(card.cardType).copy(alpha = 0.2f) else SmileSurfaceCard,
+                                                            CircleShape,
+                                                        )
+                                                        .clickable { editTagId = if (tagSelected) null else tag.id }
+                                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                                )
+                                            }
+                                        }
+                                    }
+                                    OutlinedTextField(
+                                        value = editNote,
+                                        onValueChange = { editNote = it },
+                                        placeholder = { Text("Notiz bearbeiten…", fontSize = 12.sp) },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        minLines = 2,
+                                        maxLines = 4,
+                                    )
+                                    noteError?.let { Text(it, color = Color(0xFFF87171), fontSize = 11.sp) }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                    ) {
+                                        TextButton(onClick = { editingCardId = null; noteError = null }) {
+                                            Text("Abbrechen", fontSize = 12.sp)
+                                        }
+                                        Button(
+                                            enabled = !isSavingNote && (card.cardType == "cooldown" || editNote.trim().isNotEmpty()),
+                                            onClick = {
+                                                isSavingNote = true
+                                                noteError = null
+                                                scope.launch {
+                                                    try {
+                                                        api.updateCardNote(
+                                                            cardId = card.id,
+                                                            note = editNote,
+                                                            tagId = editTagId,
+                                                            includeTagId = true,
+                                                        )
+                                                        Haptics.run { view.notify(true) }
+                                                        editingCardId = null
+                                                        onCardUpdated()
+                                                    } catch (e: Exception) {
+                                                        Haptics.run { view.notify(false) }
+                                                        noteError = e.localizedMessage
+                                                    } finally {
+                                                        isSavingNote = false
+                                                    }
+                                                }
+                                            },
+                                        ) {
+                                            Text("Speichern", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Timeouts
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val timeoutsTitle = if (historyFilter.hasActiveFilters) {
+                    "Lernwerkstatt: Time-Out & Cool-Down (${filteredHistory.timeouts.size} / ${timeouts.size})"
+                } else {
+                    "Lernwerkstatt: Time-Out & Cool-Down (${timeouts.size})"
+                }
+                Text(timeoutsTitle, fontWeight = FontWeight.Bold, color = Color.White, fontSize = 14.sp)
+                if (filteredHistory.timeouts.isEmpty()) {
+                    Text(
+                        if (timeouts.isEmpty()) "Keine Lernwerkstatt-Einträge." else "Keine Lernwerkstatt-Einträge entsprechen den aktiven Filtern.",
+                        color = Color.White.copy(alpha = 0.6f),
+                        fontSize = 12.sp,
+                    )
+                } else {
+                    filteredHistory.timeouts.forEach { item ->
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(SmileSurfaceRow, RoundedCornerShape(12.dp))
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (item.isCooldown) "❄️ Cool-Down" else "⏱️ Time-Out",
+                                    color = if (item.isCooldown) Cyan else Orange,
+                                    fontWeight = FontWeight.Bold, fontSize = 14.sp,
+                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val statusColor = timeoutStatusColor(item)
+                                    val statusLabel = timeoutStatusLabel(item)
+                                    Text(
+                                        statusLabel,
+                                        color = if (item.isNoShow) Color(0xFFFFB4AB) else statusColor,
+                                        fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .background(
+                                                if (item.isNoShow) Color(0xFF93000A).copy(alpha = 0.72f)
+                                                else statusColor.copy(alpha = 0.2f),
+                                                CircleShape,
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                    )
+                                    if (!isReadOnly) {
+                                        IconButton(
+                                            onClick = { timeoutToDelete = item },
+                                            modifier = Modifier.size(28.dp),
+                                        ) {
+                                            Icon(
+                                                Icons.Default.Delete,
+                                                contentDescription = "Eintrag löschen",
+                                                tint = Color(0xFFF87171),
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (!item.tagLabel.isNullOrEmpty()) {
+                                BehaviorTagChip(label = item.tagLabel, color = if (item.isCooldown) Cyan else Orange)
+                            }
+                            if (item.taskAssignment.isNotEmpty() && item.taskAssignment != item.tagLabel) {
+                                Text(item.taskAssignment, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                            }
+                            if (!item.resolutionNote.isNullOrBlank()) {
+                                Text(
+                                    "Notiz: ${item.resolutionNote}",
+                                    color = if (item.isNoShow) Color(0xFFFFB4AB) else Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp,
+                                )
+                            }
+                            Text("${item.sentByShort ?: ""} · ${formatIso(item.sentAt)}", color = Color.White.copy(alpha = 0.4f), fontSize = 10.sp)
+                        }
                     }
                 }
             }
         }
+    }
+
+    actionToDelete?.let { pendingAction ->
+        AlertDialog(
+            onDismissRequest = { actionToDelete = null },
+            containerColor = SmileSurfaceCard,
+            title = { Text("Maßnahme löschen?", color = Color.White, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    "Möchten Sie den Eintrag „${pendingAction.stageTitle}“ wirklich löschen?",
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val target = pendingAction
+                        actionToDelete = null
+                        isDeletingAction = true
+                        actionError = null
+                        scope.launch {
+                            try {
+                                api.deletePupilBehaviorAction(pupil.id, target.id)
+                                Haptics.run { view.notify(true) }
+                                loadProfile(resetStageSelection = false)
+                            } catch (e: Exception) {
+                                Haptics.run { view.notify(false) }
+                                actionError = e.localizedMessage ?: "Fehler beim Löschen der Maßnahme."
+                            } finally {
+                                isDeletingAction = false
+                            }
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Red, contentColor = Color.White),
+                ) {
+                    Text("Löschen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { actionToDelete = null }) {
+                    Text("Abbrechen")
+                }
+            },
+        )
     }
 
     cardToRevoke?.let { card ->

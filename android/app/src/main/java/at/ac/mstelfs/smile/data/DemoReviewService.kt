@@ -39,6 +39,11 @@ class DemoReviewService internal constructor(
             BehaviorTag(id = "demo-tag-t3", targetType = "timeout", label = "Konflikt in der Klasse", isActive = true, sortOrder = 3),
             BehaviorTag(id = "demo-tag-c1", targetType = "cooldown", label = "Kurze Auszeit benötigt", isActive = true, sortOrder = 1),
             BehaviorTag(id = "demo-tag-c2", targetType = "cooldown", label = "Überforderung / Unruhe", isActive = true, sortOrder = 2),
+            BehaviorTag(id = "demo-tag-sa1", targetType = "stage_action", label = "Reflexionsgespräch", isActive = true, sortOrder = 1),
+            BehaviorTag(id = "demo-tag-sa2", targetType = "stage_action", label = "Mitteilungsheft-Eintrag", isActive = true, sortOrder = 2),
+            BehaviorTag(id = "demo-tag-sa3", targetType = "stage_action", label = "Elterngespräch", isActive = true, sortOrder = 3),
+            BehaviorTag(id = "demo-tag-sa4", targetType = "stage_action", label = "Verhaltensvereinbarung", isActive = true, sortOrder = 4),
+            BehaviorTag(id = "demo-tag-sa5", targetType = "stage_action", label = "Lob / Auszeichnung", isActive = true, sortOrder = 5),
         )
     }
 
@@ -84,8 +89,22 @@ class DemoReviewService internal constructor(
     private val cards = mutableListOf<ClassCardItem>()
     private val timeouts = mutableListOf<TimeoutIncident>()
     private val evaluations = mutableListOf<Evaluation>()
+    private val behaviorActionsByPupil = mutableMapOf<Int, MutableList<PupilBehaviorActionItem>>()
     private val escalations = mutableListOf<TimeoutEscalationItem>()
     private var nextIdCounter = 100
+
+    private val demoStages = listOf(
+        BehaviorStageInfo(4, "Schriftliche Lobmitteilung", "green", "Schriftliche Würdigung im Mitteilungsheft.", "4 Grüne Karten", "Sehr gut"),
+        BehaviorStageInfo(3, "Anerkennung vor der Klasse", "green", "Öffentliches Lob vor der Klasse.", "3 Grüne Karten", "Sehr gut"),
+        BehaviorStageInfo(2, "Gespräch Lehrkraft + Schüler/in", "green", "Positives Vieraugengespräch.", "2 Grüne Karten", "Sehr gut"),
+        BehaviorStageInfo(1, "Lob", "green", "Direktes verbales Lob im Unterricht.", "1 Grüne Karte", "Gut"),
+        BehaviorStageInfo(0, "Regulärer Schulalltag (Neutrale Basis)", "neutral", "Zuverlässiges Regelverhalten.", "Regulärer Status", "Gut"),
+        BehaviorStageInfo(-1, "Ermahnung und Zurechtweisung", "red", "Mündliche Verwarnung.", "1 Gelbe Karte", "Gut"),
+        BehaviorStageInfo(-2, "Gespräch Lehrkraft + Schüler/in", "red", "Klärendes Einzelgespräch.", "2 Gelbe Karten", "Zufriedenstellend"),
+        BehaviorStageInfo(-3, "Eintrag ins Mitteilungsheft", "red", "Dokumentierte Benachrichtigung der Eltern.", "3 Gelbe Karten", "Zufriedenstellend"),
+        BehaviorStageInfo(-4, "Gespräch Lehrkraft + Eltern + Schüler/in", "red", "Einberufung eines Elterngesprächs.", "4 Gelbe Karten", "Zufriedenstellend"),
+        BehaviorStageInfo(-5, "Wiedergutmachung, Aufträge f.d. Gemeinschaft", "red", "Pädagogischer Arbeitsauftrag oder Dienst.", "1 Rote Karte oder 1 Time-Out", "Wenig zufriedenstellend"),
+    )
 
     init {
         reset()
@@ -143,6 +162,26 @@ class DemoReviewService internal constructor(
                 Evaluation("demo-e-201-d", "demo-r1", 201, 2, "D", 1, "Meister", null, null, true, emptyList()),
             )
         )
+
+        behaviorActionsByPupil.clear()
+        for (seed in pupilSeeds) {
+            behaviorActionsByPupil[seed.id] = mutableListOf(
+                PupilBehaviorActionItem(
+                    id = "demo-act-seed-${seed.id}",
+                    stageLevel = if (seed.id == 102) -1 else 1,
+                    stageTitle = if (seed.id == 102) "Ermahnung und Zurechtweisung" else "Lob",
+                    status = "completed",
+                    actionDate = yesterday,
+                    teacherId = 1,
+                    tagId = if (seed.id == 102) "demo-tag-sa1" else "demo-tag-sa5",
+                    tagLabel = if (seed.id == 102) "Reflexionsgespräch" else "Lob / Auszeichnung",
+                    notes = "Beispiel-Maßnahme im Demo-Modus",
+                    teacherShort = "MES",
+                    teacherName = "Demo Lehrperson",
+                    createdAt = yesterday,
+                )
+            )
+        }
 
         escalations.clear()
         escalations.addAll(
@@ -583,21 +622,44 @@ class DemoReviewService internal constructor(
 
         return PupilBehaviorProfile(
             pupil = PupilBehaviorProfileSummary(seed.id, seed.fullName, seed.classId, cls?.name ?: "3a", effective),
+            stages = demoStages,
             calculation = calculation,
-            actions = listOf(
-                PupilBehaviorActionItem(
-                    id = "demo-act-${seed.id}",
-                    stageLevel = calculation.currentStage,
-                    stageTitle = calculation.stageInfo.title,
-                    status = "documented",
-                    actionDate = "2026-11-15",
-                    notes = "Beispiel-Maßnahme im Demo-Modus",
-                    teacherShort = "MES",
-                    teacherName = "Demo Lehrperson",
-                    createdAt = isoString(Instant.now()),
-                )
-            ),
+            actions = behaviorActionsByPupil[seed.id]?.toList().orEmpty(),
         )
+    }
+
+    fun savePupilBehaviorAction(
+        pupilId: Int,
+        stageLevel: Int,
+        stageTitle: String,
+        notes: String? = null,
+        tagId: String? = null,
+        status: String = "completed",
+    ) {
+        nextIdCounter += 1
+        val resolvedTag = tagId?.let { id -> behaviorTags.firstOrNull { it.id == id } }
+        val cleanNotes = notes?.trim()?.takeIf { it.isNotEmpty() }?.take(1000)
+        val now = isoString(Instant.now())
+        val item = PupilBehaviorActionItem(
+            id = "demo-act-$nextIdCounter",
+            stageLevel = stageLevel,
+            stageTitle = stageTitle,
+            status = status,
+            actionDate = now,
+            teacherId = demoUser.teacherId ?: 1,
+            tagId = resolvedTag?.id,
+            tagLabel = resolvedTag?.label,
+            notes = cleanNotes,
+            teacherShort = demoUser.shortBadge,
+            teacherName = demoUser.displayName,
+            createdAt = now,
+        )
+        val list = behaviorActionsByPupil.getOrPut(pupilId) { mutableListOf() }
+        list.add(0, item)
+    }
+
+    fun deletePupilBehaviorAction(pupilId: Int, actionId: String) {
+        behaviorActionsByPupil[pupilId]?.removeAll { it.id == actionId }
     }
 
     // MARK: - Mutations
