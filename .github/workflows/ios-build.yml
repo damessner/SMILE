@@ -99,28 +99,65 @@ jobs:
           iphone_udid, iphone_name, runtime = selected
           print(f"Selected iPhone simulator: {iphone_name} ({iphone_udid}) [{runtime}]")
 
-          subprocess.run(
-              [
-                  "xcodebuild",
-                  "test",
-                  "-project",
-                  "SMILE.xcodeproj",
-                  "-scheme",
-                  "SMILE",
-                  "-destination",
-                  f"id={iphone_udid}",
-                  "-configuration",
-                  "Debug",
-                  "-derivedDataPath",
-                  "build/DerivedData",
-                  "-only-testing:SMILETests",
-                  "CODE_SIGNING_ALLOWED=NO",
-                  "CODE_SIGNING_REQUIRED=NO",
-                  "CODE_SIGN_IDENTITY=",
-                  "CODE_SIGN_STYLE=Automatic",
-              ],
-              check=True,
+          cmd = [
+              "xcodebuild",
+              "test",
+              "-project",
+              "SMILE.xcodeproj",
+              "-scheme",
+              "SMILE",
+              "-destination",
+              f"id={iphone_udid}",
+              "-configuration",
+              "Debug",
+              "-derivedDataPath",
+              "build/DerivedData",
+              "-only-testing:SMILETests",
+              "CODE_SIGNING_ALLOWED=YES",
+              "CODE_SIGNING_REQUIRED=NO",
+              "CODE_SIGN_IDENTITY=-",
+              "CODE_SIGN_STYLE=Automatic",
+              "DEVELOPMENT_TEAM=",
+          ]
+          proc = subprocess.Popen(
+              cmd,
+              stdout=subprocess.PIPE,
+              stderr=subprocess.STDOUT,
+              text=True,
+              errors="replace",
           )
+          diagnostic_lines = []
+          tail_lines = []
+          assert proc.stdout is not None
+          for line in proc.stdout:
+              print(line, end="", flush=True)
+              stripped = line.strip()
+              if stripped:
+                  tail_lines.append(stripped)
+                  if len(tail_lines) > 25:
+                      tail_lines.pop(0)
+                  lower = stripped.lower()
+                  if any(
+                      marker in lower
+                      for marker in (
+                          "error:",
+                          "failed (",
+                          "failing tests:",
+                          "** test failed **",
+                          "xctest",
+                          "failed to",
+                          "crash",
+                          "fatal error",
+                      )
+                  ):
+                      diagnostic_lines.append(stripped)
+          returncode = proc.wait()
+          if returncode != 0:
+              summary_lines = diagnostic_lines[-10:] if diagnostic_lines else tail_lines[-10:]
+              for msg in summary_lines:
+                  safe_msg = msg.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error::{safe_msg}", flush=True)
+              raise SystemExit(returncode)
           PY
 
       - name: Build for iOS Simulator (Typecheck & Compile Verification)
