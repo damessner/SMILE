@@ -289,7 +289,7 @@ final class PupilHistoryLogicTests: XCTestCase {
 
     @MainActor
     func testDemoReviewServiceMeasureMutationsAndStages() {
-        let demo = DemoReviewService.shared
+        let demo = DemoReviewService()
         demo.reset()
 
         let stageTags = demo.getBehaviorTags(targetType: "stage_action")
