@@ -697,6 +697,9 @@ struct SchulalltagView: View {
             return filter == .all ? Color.white.opacity(0.35) : accent
         }()
 
+        let labelColor: Color = isSelected ? (filter == .all ? .white : accent) : .secondary
+        let countColor: Color = isSelected ? (filter == .all ? .white : accent) : .white
+
         return Button {
             Haptics.impact(.light)
             if filter == .all {
@@ -716,7 +719,7 @@ struct SchulalltagView: View {
                 Text("\(count)")
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(isSelected ? (filter == .all ? .white : accent) : .white)
+                    .foregroundStyle(countColor)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 7)
@@ -725,7 +728,7 @@ struct SchulalltagView: View {
                 Capsule()
                     .stroke(borderColor, lineWidth: 1)
             )
-            .foregroundStyle(isSelected ? (filter == .all ? .white : accent) : .secondary)
+            .foregroundStyle(labelColor)
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
