@@ -43,10 +43,14 @@ import {
   InfoPopover,
   LiveRegion,
   Meter,
+  ScrollableRegion,
   Skeleton,
   SortableHeader,
   StackedBar,
+  focusSafeTarget,
   formatCountStatus,
+  useFocusHandoff,
+  useFocusOnChange,
   type ChipTone,
 } from './ui';
 import { withViewTransition } from '../lib/viewTransition';
@@ -952,6 +956,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
   const drawerGenerationRef = useRef(0);
   const drawerExportGenerationRef = useRef(0);
   const drawerAbortControllerRef = useRef<AbortController | null>(null);
+  const drilldownTriggerRef = useRef<HTMLElement | null>(null);
+  const shouldRestoreDrilldownFocusRef = useRef(false);
+  const drilldownHeadingRef = useRef<HTMLHeadingElement>(null);
+  const statisticsHeadingRef = useRef<HTMLHeadingElement>(null);
+  const filterToolbarRef = useRef<HTMLDivElement>(null);
+  const drawerListRef = useRef<HTMLDivElement>(null);
+  const drawerLoadMoreButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerItemRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const pendingDrawerLoadMoreFocusRef = useRef<{ firstNewItemKey: string | null } | null>(null);
+  const handoffToDrawerList = useFocusHandoff(drawerListRef);
 
   // Default: pupils with the most positive feedback first — the positive is the
   // headline of this view, incidents are one click away via the column headers.
@@ -1063,6 +1077,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
       const controller = new AbortController();
       drawerAbortControllerRef.current = controller;
       const generation = ++drawerGenerationRef.current;
+      const wasLoadMoreFocused =
+        append && document.activeElement === drawerLoadMoreButtonRef.current;
       if (append) setDrawerLoadingMore(true);
       else setDrawerLoading(true);
       setDrawerError(null);
@@ -1081,11 +1097,18 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           signal: controller.signal,
         });
         if (controller.signal.aborted || generation !== drawerGenerationRef.current) return;
+        if (wasLoadMoreFocused) {
+          const firstNew = res.items[0];
+          pendingDrawerLoadMoreFocusRef.current = {
+            firstNewItemKey: firstNew ? `${firstNew.source}-${firstNew.id}` : null,
+          };
+        }
         setDrawerItems((prev) => (append ? [...prev, ...res.items] : res.items));
         setDrawerTotal(res.total);
         setDrawerHasMore(res.hasMore);
       } catch (e) {
         if (controller.signal.aborted || generation !== drawerGenerationRef.current) return;
+        if (append) pendingDrawerLoadMoreFocusRef.current = null;
         setDrawerError(
           e instanceof Error ? e.message : 'Die Vorfälle konnten nicht geladen werden.',
         );
@@ -1121,7 +1144,58 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
     void loadDrilldownIncidents(drilldown, 0, false);
   }, [drilldown, customRangeError, loadDrilldownIncidents]);
 
+  const isDrilldownOpen = Boolean(drilldown);
+  useFocusOnChange(isDrilldownOpen, drilldownHeadingRef);
+
+  useEffect(() => {
+    if (isDrilldownOpen || !shouldRestoreDrilldownFocusRef.current) return;
+    shouldRestoreDrilldownFocusRef.current = false;
+    const savedTrigger = drilldownTriggerRef.current;
+    drilldownTriggerRef.current = null;
+
+    if (focusSafeTarget(savedTrigger)) return;
+    const fallbackToolbarControl =
+      filterToolbarRef.current?.querySelector<HTMLElement>('button[aria-current="true"], button') ??
+      null;
+    if (focusSafeTarget(fallbackToolbarControl)) return;
+    focusSafeTarget(statisticsHeadingRef.current);
+  }, [isDrilldownOpen]);
+
+  useEffect(() => {
+    if (drawerLoadingMore || !pendingDrawerLoadMoreFocusRef.current) return;
+    const pending = pendingDrawerLoadMoreFocusRef.current;
+    pendingDrawerLoadMoreFocusRef.current = null;
+
+    const active = document.activeElement;
+    const focusDroppedOrOnButton =
+      !active ||
+      active === document.body ||
+      !active.isConnected ||
+      active === drawerLoadMoreButtonRef.current;
+    if (!focusDroppedOrOnButton) return;
+
+    if (!drawerHasMore) {
+      const firstNewEl = pending.firstNewItemKey
+        ? drawerItemRefs.current.get(pending.firstNewItemKey)
+        : null;
+      if (!focusSafeTarget(firstNewEl)) {
+        handoffToDrawerList();
+      }
+    } else if (active !== drawerLoadMoreButtonRef.current) {
+      focusSafeTarget(drawerLoadMoreButtonRef.current);
+    }
+  }, [drawerLoadingMore, drawerHasMore, handoffToDrawerList]);
+
   const updateDrilldown = (next: DrilldownFilter | null) => {
+    if (!drilldown && next) {
+      const active = document.activeElement;
+      drilldownTriggerRef.current =
+        active instanceof HTMLElement && active !== document.body ? active : null;
+      shouldRestoreDrilldownFocusRef.current = false;
+    }
+    if (!next) {
+      pendingDrawerLoadMoreFocusRef.current = null;
+    }
     shouldSyncUrlRef.current = true;
     setDrawerQuery('');
     setDrawerLoading(Boolean(next));
@@ -1798,7 +1872,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 <span className="text-accent font-bold">{SCHOOL_NAME}</span>
               </p>
               <div className="flex items-center gap-2 flex-wrap">
-                <h1 className="text-lg font-bold text-on-surface leading-tight">Schulstatistik</h1>
+                <h1
+                  ref={statisticsHeadingRef}
+                  tabIndex={-1}
+                  className="focus-ring rounded text-lg font-bold text-on-surface leading-tight"
+                >
+                  Schulstatistik
+                </h1>
                 {syncBadge && (
                   <Chip tone="green" title={`Letzter erfolgreicher WebUntis-Sync: ${syncBadge.full}`}>
                     ✓ Untis Sync: {syncBadge.label}
@@ -1848,7 +1928,12 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         <div className="pt-3 flex flex-col gap-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="overflow-x-auto no-scrollbar">
-              <div className="segmented w-max" role="group" aria-label="Zeitraumauswahl">
+              <div
+                ref={filterToolbarRef}
+                className="segmented w-max"
+                role="group"
+                aria-label="Zeitraumauswahl"
+              >
                 {PERIOD_PRESETS.map((preset) => (
                   <button
                     key={preset.key}
@@ -2495,7 +2580,13 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
         >
           <div className="p-4 border-b border-hairline flex flex-col gap-3 shrink-0">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-base font-bold text-on-surface truncate">{drilldownTitle}</h2>
+              <h2
+                ref={drilldownHeadingRef}
+                tabIndex={-1}
+                className="focus-ring rounded text-base font-bold text-on-surface truncate"
+              >
+                {drilldownTitle}
+              </h2>
               <div className="flex items-center gap-1.5 shrink-0">
                 <Button
                   variant="secondary"
@@ -2511,7 +2602,10 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                   label="Schließen"
                   size="sm"
                   variant="secondary"
-                  onClick={() => updateDrilldown(null)}
+                  onClick={() => {
+                    shouldRestoreDrilldownFocusRef.current = true;
+                    updateDrilldown(null);
+                  }}
                 >
                   <X className="w-4 h-4" />
                 </IconButton>
@@ -2578,7 +2672,11 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
 
           {/* Scrollable Incident List */}
-          <div className="p-3 flex flex-col gap-2.5 overflow-y-auto flex-1">
+          <ScrollableRegion
+            ref={drawerListRef}
+            aria-label={`Vorfallsliste: ${drilldownTitle}`}
+            className="p-3 flex flex-col gap-2.5 flex-1"
+          >
             <LiveRegion visuallyHidden debounceMs={200}>
               {drawerError
                 ? ''
@@ -2631,10 +2729,16 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                           tone: 'neutral' as ChipTone,
                         })
                       : null;
+                  const itemKey = `${item.source}-${item.id}`;
                   return (
                     <article
-                      key={`${item.source}-${item.id}`}
-                      className="p-3 rounded-xl bg-surface-0/70 border border-hairline hover:bg-surface-2/40 transition flex flex-col gap-2"
+                      key={itemKey}
+                      ref={(el) => {
+                        if (el) drawerItemRefs.current.set(itemKey, el);
+                        else drawerItemRefs.current.delete(itemKey);
+                      }}
+                      tabIndex={-1}
+                      className="focus-ring p-3 rounded-xl bg-surface-0/70 border border-hairline hover:bg-surface-2/40 transition flex flex-col gap-2"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -2714,6 +2818,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
 
                 {drawerHasMore && (
                   <Button
+                    ref={drawerLoadMoreButtonRef}
                     variant="secondary"
                     size="sm"
                     disabled={drawerLoadingMore}
@@ -2727,7 +2832,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 )}
               </>
             )}
-          </div>
+          </ScrollableRegion>
         </aside>
       )}
       </div>

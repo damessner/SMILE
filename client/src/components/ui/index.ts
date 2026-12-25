@@ -63,6 +63,7 @@ export {
   type LiveRegionPoliteness,
 } from './LiveRegion';
 export { SearchInput, type SearchInputProps } from './SearchInput';
+export { ScrollableRegion, type ScrollableRegionProps } from './ScrollableRegion';
 export {
   focusSafeTarget,
   useFocusHandoff,

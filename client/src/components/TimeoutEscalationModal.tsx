@@ -19,7 +19,14 @@ import {
   type EscalationContactChannel,
   type EscalationStatus,
 } from '../services/api';
-import { Dialog, IconButton, SegmentedTabs, StatusBanner, TabPanel } from './ui';
+import {
+  Dialog,
+  IconButton,
+  ScrollableRegion,
+  SegmentedTabs,
+  StatusBanner,
+  TabPanel,
+} from './ui';
 
 export interface TimeoutHistoryRow {
   id: string;
@@ -684,7 +691,10 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                   Keine Time-Out-Einträge im Verlauf gefunden.
                 </p>
               ) : (
-                <div className="divide-y divide-hairline max-h-52 overflow-y-auto pr-1">
+                <ScrollableRegion
+                  aria-label={`Protokoll aller bisherigen Time-Outs von ${item.pupilName}`}
+                  className="divide-y divide-hairline max-h-52 pr-1"
+                >
                   {history.map((th) => {
                     const sentIso = th.sentAt ?? th.sent_at;
                     const teacherShort = th.sentByShort ?? th.sent_by_short;
@@ -706,7 +716,7 @@ export const TimeoutEscalationModal: React.FC<TimeoutEscalationModalProps> = ({
                       </div>
                     );
                   })}
-                </div>
+                </ScrollableRegion>
               )}
             </div>
 

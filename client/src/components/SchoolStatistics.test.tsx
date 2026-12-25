@@ -2021,4 +2021,125 @@ describe('SchoolStatistics component (minimalistic factual dashboard)', () => {
       await screen.findByRole('button', { name: /Negative Vorfälle \(Gelb, Rot, Time-Out\) — Letzte 14 Tage: 1 · davor: 2/i }),
     ).toBeInTheDocument();
   });
+
+  it('moves focus to the drilldown heading on open, exposes a keyboard-focusable incident region, hands off focus when final Mehr laden unmounts, and restores focus to the trigger on Schließen', async () => {
+    const user = userEvent.setup();
+    (api.getStatisticsIncidents as any)
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 'inc-1',
+            source: 'card',
+            type: 'yellow',
+            pupilId: 2,
+            pupilName: 'Ben Problem',
+            classId: 10,
+            className: '3a',
+            teacherShort: 'MÜL',
+            tagId: null,
+            tagLabel: null,
+            note: 'Erster Vorfall',
+            timestamp: new Date(2026, 11, 10, 9, 0, 0).toISOString(),
+            weekday: 4,
+            period: 2,
+          },
+        ],
+        total: 2,
+        limit: 50,
+        offset: 0,
+        hasMore: true,
+      })
+      .mockResolvedValueOnce({
+        items: [
+          {
+            id: 'inc-2',
+            source: 'card',
+            type: 'yellow',
+            pupilId: 2,
+            pupilName: 'Ben Problem',
+            classId: 10,
+            className: '3a',
+            teacherShort: 'MÜL',
+            tagId: null,
+            tagLabel: null,
+            note: 'Zweiter Vorfall',
+            timestamp: new Date(2026, 11, 11, 10, 0, 0).toISOString(),
+            weekday: 5,
+            period: 3,
+          },
+        ],
+        total: 2,
+        limit: 50,
+        offset: 1,
+        hasMore: false,
+      });
+
+    render(<SchoolStatistics initialClassId={10} />);
+    await screen.findByText('Schulstatistik');
+
+    const yellowKpiTrigger = screen.getByRole('button', { name: /Gelbe Karten/i });
+    yellowKpiTrigger.focus();
+    await user.keyboard('{Enter}');
+
+    const aside = await screen.findByRole('complementary', { name: 'Vorfallsdetails' });
+    const heading = within(aside).getByRole('heading', { level: 2 });
+    expect(heading).toHaveAttribute('tabindex', '-1');
+    expect(document.activeElement).toBe(heading);
+
+    expect(await within(aside).findByText('Erster Vorfall')).toBeInTheDocument();
+    const scrollRegion = within(aside).getByRole('region', { name: /Vorfallsliste:/i });
+    expect(scrollRegion).toHaveAttribute('tabindex', '0');
+    expect(scrollRegion).toHaveClass('focus-ring', 'overflow-y-auto');
+
+    const loadMoreBtn = within(aside).getByRole('button', { name: /Mehr laden/i });
+    loadMoreBtn.focus();
+    await user.keyboard('{Enter}');
+
+    const secondIncident = await within(aside).findByText('Zweiter Vorfall');
+    await waitFor(() => {
+      expect(within(aside).queryByRole('button', { name: /Mehr laden/i })).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toContainElement(secondIncident);
+
+    const closeBtn = within(aside).getByRole('button', { name: 'Schließen' });
+    await user.click(closeBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Vorfallsdetails' })).not.toBeInTheDocument();
+    });
+    expect(document.activeElement).toBe(yellowKpiTrigger);
+  });
+
+  it('falls back safely to the filter toolbar when the saved drilldown trigger is disconnected before Schließen', async () => {
+    const user = userEvent.setup();
+    (api.getStatisticsIncidents as any).mockResolvedValue({
+      items: [],
+      total: 0,
+      limit: 50,
+      offset: 0,
+      hasMore: false,
+    });
+
+    render(<SchoolStatistics initialClassId={10} currentUser={mockUser} />);
+    await screen.findByText('Schulstatistik');
+
+    const yellowKpiTrigger = screen.getByRole('button', { name: /Gelbe Karten/i });
+    yellowKpiTrigger.focus();
+    await user.keyboard('{Enter}');
+
+    const aside = await screen.findByRole('complementary', { name: 'Vorfallsdetails' });
+    // Simulate the triggering element being removed from the DOM before the panel closes.
+    yellowKpiTrigger.remove();
+
+    const closeBtn = within(aside).getByRole('button', { name: 'Schließen' });
+    await user.click(closeBtn);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('complementary', { name: 'Vorfallsdetails' })).not.toBeInTheDocument();
+    });
+    const periodToolbar = screen.getByRole('group', { name: 'Zeitraumauswahl' });
+    expect(document.activeElement).not.toBe(document.body);
+    expect(periodToolbar).toContainElement(document.activeElement as HTMLElement);
+  });
 });

@@ -17,7 +17,14 @@ import {
   type TimeoutHistoryPageResponse,
   type TimeoutHistoryParams,
 } from '../../services/api';
-import { LiveRegion, SearchInput, formatCountStatus } from '../ui';
+import {
+  LiveRegion,
+  ScrollableRegion,
+  SearchInput,
+  focusSafeTarget,
+  formatCountStatus,
+  useFocusHandoff,
+} from '../ui';
 
 export type HistoryDatePreset = '48h' | '7d' | '30d' | 'school_year' | 'custom';
 export type HistoryKindFilter = 'all' | 'timeout' | 'cooldown';
@@ -157,6 +164,11 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
   const [exportNotice, setExportNotice] = useState<string | null>(null);
 
   const fetchGenerationRef = useRef(0);
+  const historyRegionRef = useRef<HTMLDivElement>(null);
+  const loadMoreButtonRef = useRef<HTMLButtonElement>(null);
+  const historyItemRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const pendingLoadMoreFocusRef = useRef<{ firstNewItemId: string | null } | null>(null);
+  const handoffToHistoryRegion = useFocusHandoff(historyRegionRef);
 
   useEffect(() => {
     const trimmed = searchInput.trim();
@@ -307,6 +319,8 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
     if (loadingMore || !hasMore || dateRangeError) return;
     const generation = fetchGenerationRef.current;
     const nextOffset = displayedItems.length;
+    const wasLoadMoreFocused = document.activeElement === loadMoreButtonRef.current;
+    const existingIds = new Set(displayedItems.map((item) => item.id));
     setLoadingMore(true);
     setFilterError(null);
 
@@ -320,6 +334,10 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       const raw = await getTimeoutHistory(params);
       if (fetchGenerationRef.current !== generation) return;
       const page = normalizeHistoryPage(raw, PAGE_SIZE, nextOffset);
+      const firstNewItem = page.items.find((item) => !existingIds.has(item.id));
+      if (wasLoadMoreFocused) {
+        pendingLoadMoreFocusRef.current = { firstNewItemId: firstNewItem?.id ?? null };
+      }
       if (hasActiveFilters) {
         setFilteredItems((prev) => appendUniqueItems(prev ?? [], page.items));
         setFilteredTotal(page.total);
@@ -336,6 +354,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
       }
     } catch (err: unknown) {
       if (fetchGenerationRef.current !== generation) return;
+      pendingLoadMoreFocusRef.current = null;
       const message =
         err instanceof Error && err.message
           ? err.message
@@ -391,6 +410,32 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
         : `${totalCount} Einträge`;
 
   const visibleError = dateRangeError ?? filterError;
+  const showPaginationFooter = !loadingFiltered && (hasMore || totalCount > displayedItems.length);
+
+  useEffect(() => {
+    if (loadingMore || !pendingLoadMoreFocusRef.current) return;
+    const pending = pendingLoadMoreFocusRef.current;
+    pendingLoadMoreFocusRef.current = null;
+
+    const active = document.activeElement;
+    const focusDroppedOrOnButton =
+      !active ||
+      active === document.body ||
+      !active.isConnected ||
+      active === loadMoreButtonRef.current;
+    if (!focusDroppedOrOnButton) return;
+
+    if (!showPaginationFooter) {
+      const firstNewEl = pending.firstNewItemId
+        ? historyItemRefs.current.get(pending.firstNewItemId)
+        : null;
+      if (!focusSafeTarget(firstNewEl)) {
+        handoffToHistoryRegion();
+      }
+    } else if (active !== loadMoreButtonRef.current) {
+      focusSafeTarget(loadMoreButtonRef.current);
+    }
+  }, [loadingMore, showPaginationFooter, handoffToHistoryRegion]);
 
   return (
     <section className="bg-surface-1 border border-hairline rounded-2xl shadow-md overflow-hidden">
@@ -562,7 +607,11 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             : 'Keine Lernwerkstatt-Einträge in den letzten 48 Stunden.'}
         </div>
       ) : (
-        <div className="divide-y divide-hairline max-h-[28rem] overflow-y-auto px-4 sm:px-5">
+        <ScrollableRegion
+          ref={historyRegionRef}
+          aria-label="Lernwerkstatt-Verlauf"
+          className="divide-y divide-hairline max-h-[28rem] px-4 sm:px-5"
+        >
           {displayedItems.map((h) => {
             const sentTime = new Date(h.sent_at).toLocaleTimeString('de-AT', {
               hour: '2-digit',
@@ -579,7 +628,15 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
             const cleanResolutionNote = h.resolution_note?.trim();
 
             return (
-              <div key={h.id} className="py-3.5 flex items-start justify-between gap-3">
+              <div
+                key={h.id}
+                ref={(el) => {
+                  if (el) historyItemRefs.current.set(h.id, el);
+                  else historyItemRefs.current.delete(h.id);
+                }}
+                tabIndex={-1}
+                className="focus-ring py-3.5 flex items-start justify-between gap-3 rounded-lg"
+              >
                 <div className="min-w-0 flex-1 space-y-1">
                   <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="font-semibold text-sm text-on-surface">{h.pupil_name}</span>
@@ -653,11 +710,11 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
               </div>
             );
           })}
-        </div>
+        </ScrollableRegion>
       )}
 
       {/* Bottom Pagination Footer */}
-      {!loadingFiltered && (hasMore || totalCount > displayedItems.length) && (
+      {showPaginationFooter && (
         <div className="px-4 sm:px-5 py-3.5 bg-surface-lowest/45 border-t border-hairline flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <span className="text-xs text-on-surface-variant tabular">
@@ -675,6 +732,7 @@ export const LernwerkstattHistoryPanel: React.FC<LernwerkstattHistoryPanelProps>
           </div>
 
           <button
+            ref={loadMoreButtonRef}
             type="button"
             onClick={() => void handleLoadMore()}
             disabled={loadingMore || Boolean(dateRangeError)}

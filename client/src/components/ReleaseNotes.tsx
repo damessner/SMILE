@@ -12,7 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import type { User } from '../types';
-import { Button, Dialog } from './ui';
+import { Button, Dialog, ScrollableRegion } from './ui';
 import {
   LATEST_RELEASE,
   RELEASES,
@@ -138,7 +138,10 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
         </button>
       </div>
 
-      <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+      <ScrollableRegion
+        aria-label={`Was ist neu in SMILE? Version ${release.version}`}
+        className="flex-1 space-y-3 px-5 py-4"
+      >
         <p className="text-sm leading-relaxed text-on-surface-variant">
           Hallo {displayName},
         </p>
@@ -148,7 +151,7 @@ export const WhatsNewDialog: React.FC<WhatsNewDialogProps> = ({
           Dieser Hinweis erscheint nur einmal pro Update. Den vollständigen Versionsverlauf findest
           du jederzeit über das Fragezeichen (?) in der Kopfzeile.
         </p>
-      </div>
+      </ScrollableRegion>
 
       <div className="flex flex-col-reverse gap-2 border-t border-hairline bg-surface-0/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
         <button
@@ -214,7 +217,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
       </button>
     </div>
 
-    <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4">
+    <ScrollableRegion aria-label="Hilfe & Versionsverlauf" className="flex-1 space-y-4 px-5 py-4">
       <section
         aria-labelledby="help-support-heading"
         className="rounded-2xl border border-hairline-strong bg-surface-0/50 p-4"
@@ -293,7 +296,7 @@ export const ReleaseHistoryModal: React.FC<ReleaseHistoryModalProps> = ({
           <ReleaseNoteList release={release} dense />
         </section>
       ))}
-    </div>
+    </ScrollableRegion>
 
     <div className="flex flex-col-reverse gap-2 border-t border-hairline bg-surface-0/60 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
       <button
