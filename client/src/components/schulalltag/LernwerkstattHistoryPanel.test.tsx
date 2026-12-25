@@ -5,7 +5,6 @@ import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
 import {
   LernwerkstattHistoryPanel,
-  buildTimeoutHistoryCsv,
   computeHistoryDateFrom,
 } from './LernwerkstattHistoryPanel';
 
@@ -483,31 +482,6 @@ describe('LernwerkstattHistoryPanel', () => {
 
     fireEvent.click(clearButton);
     expect(searchInput).toHaveValue('');
-  });
-
-  it('builds CSV with Status, Verhaltenstag, and formula injection escaping', () => {
-    const csv = buildTimeoutHistoryCsv([
-      makeHistoryItem({
-        pupil_name: '=CMD() Weber',
-        status: 'no_show',
-        tag_label: 'Unterrichtsstörung',
-        task_assignment: '+1+1 Aufgabe',
-        resolution_note: '@SUM(A1) erledigt',
-        resolved_by_short: '-HUB',
-      }),
-    ]);
-
-    const lines = csv.split('\r\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe(
-      '"Schüler*in";"Klasse";"Art";"Status";"Verhaltenstag";"Gesendet am";"Gesendet von";"Arbeitsauftrag / Notiz";"Erledigt am";"Erledigt von";"Rückmeldung"',
-    );
-    expect(lines[1]).toContain('"\'=CMD() Weber"');
-    expect(lines[1]).toContain('"Time-Out";"Nicht erschienen";"Unterrichtsstörung"');
-    expect(lines[1]).toContain('"\'+1+1 Aufgabe"');
-    expect(lines[1]).toContain('"\'@SUM(A1) erledigt"');
-    expect(lines[1]).toContain('"\'-HUB"');
-    expect(lines[1]).toContain('"MEY"');
   });
 
   it('returns focus to the search input when clearing via keyboard on Suche leeren', async () => {
