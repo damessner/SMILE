@@ -1375,7 +1375,7 @@ struct SchulalltagView: View {
             if let active = details.activeTimeouts {
                 onActiveCountChanged(active.count)
             }
-        } catch APIError.networkError {
+        } catch APIError.networkError(_) {
             self.cachedClassIds = api.cachedClassIds()
             self.lastCachedClassId = api.lastCachedClassId()
             if self.selectedClassId == classId {
@@ -1565,10 +1565,10 @@ enum SchulalltagLoader {
     ) async throws -> ClassDetailsResult {
         if includeActiveTimeouts {
             async let pupilsRes = api.getClassPupils(classId: classId)
-            async let cardsRes = fetchOptionalOnNetworkError(fallback: []) {
+            async let cardsRes = fetchOptionalOnNetworkError(fallback: [ClassCardItem]()) {
                 try await api.getClassCards(classId: classId)
             }
-            async let timeoutsRes = fetchOptionalOnNetworkError(fallback: []) {
+            async let timeoutsRes = fetchOptionalOnNetworkError(fallback: [TimeoutIncident]()) {
                 try await api.getClassTimeouts(classId: classId)
             }
             async let activeRes = try? api.getActiveTimeouts()
@@ -1591,10 +1591,10 @@ enum SchulalltagLoader {
             )
         } else {
             async let pupilsRes = api.getClassPupils(classId: classId)
-            async let cardsRes = fetchOptionalOnNetworkError(fallback: []) {
+            async let cardsRes = fetchOptionalOnNetworkError(fallback: [ClassCardItem]()) {
                 try await api.getClassCards(classId: classId)
             }
-            async let timeoutsRes = fetchOptionalOnNetworkError(fallback: []) {
+            async let timeoutsRes = fetchOptionalOnNetworkError(fallback: [TimeoutIncident]()) {
                 try await api.getClassTimeouts(classId: classId)
             }
             async let absencesRes = fetchAbsencesResult(api: api, classId: classId)
@@ -1631,10 +1631,10 @@ enum SchulalltagLoader {
         async let timetableReq = try? api.getCurrentTimetable(day: nil, period: nil)
         async let activeReq = try? api.getActiveTimeouts()
         async let pupilsRes = api.getClassPupils(classId: cid)
-        async let cardsRes = fetchOptionalOnNetworkError(fallback: []) {
+        async let cardsRes = fetchOptionalOnNetworkError(fallback: [ClassCardItem]()) {
             try await api.getClassCards(classId: cid)
         }
-        async let timeoutsRes = fetchOptionalOnNetworkError(fallback: []) {
+        async let timeoutsRes = fetchOptionalOnNetworkError(fallback: [TimeoutIncident]()) {
             try await api.getClassTimeouts(classId: cid)
         }
         async let absencesRes = fetchAbsencesResult(api: api, classId: cid)

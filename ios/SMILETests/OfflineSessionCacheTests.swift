@@ -4,21 +4,17 @@ import XCTest
 @MainActor
 final class OfflineSessionCacheTests: XCTestCase {
 
-    private var tempDir: URL!
-    private var fixedNow: Date!
+    private let fixedNow = Date(timeIntervalSince1970: 1_735_689_600) // 2025-01-01T00:00:00Z
 
-    override func setUpWithError() throws {
-        try super.setUpWithError()
-        tempDir = FileManager.default.temporaryDirectory
+    private func makeTempDir() -> URL {
+        let dir = FileManager.default.temporaryDirectory
             .appendingPathComponent("smile-offline-cache-tests-\(UUID().uuidString)", isDirectory: true)
-        fixedNow = Date(timeIntervalSince1970: 1_735_689_600) // 2025-01-01T00:00:00Z
-    }
-
-    override func tearDownWithError() throws {
-        if let tempDir, FileManager.default.fileExists(atPath: tempDir.path) {
-            try? FileManager.default.removeItem(at: tempDir)
+        addTeardownBlock {
+            if FileManager.default.fileExists(atPath: dir.path) {
+                try? FileManager.default.removeItem(at: dir)
+            }
         }
-        try super.tearDownWithError()
+        return dir
     }
 
     private func makeUser(id: String = "user-1", username: String = "teacher1") -> User {
@@ -78,10 +74,11 @@ final class OfflineSessionCacheTests: XCTestCase {
     }
 
     func testCheckSessionHydratesCachedUserOnNetworkErrorWhenCookieExists() async {
-        let cache = LocalSessionCache(rootDirectory: tempDir, nowProvider: { self.fixedNow })
+        let now = fixedNow
+        let cache = LocalSessionCache(rootDirectory: makeTempDir(), nowProvider: { now })
         let serverURL = "https://smile.ms-telfs.tsn.at"
         let user = makeUser()
-        cache.saveSession(user: user, serverURL: serverURL, now: fixedNow)
+        cache.saveSession(user: user, serverURL: serverURL, now: now)
 
         let coordinator = SessionCacheCoordinator(
             cache: cache,
@@ -92,13 +89,14 @@ final class OfflineSessionCacheTests: XCTestCase {
             throw APIError.networkError(URLError(.notConnectedToInternet))
         }
 
-        XCTAssertEqual(outcome, .offlineHydrated(user: user, cachedAt: fixedNow))
+        XCTAssertEqual(outcome, .offlineHydrated(user: user, cachedAt: now))
     }
 
     func testCheckSessionDoesNotHydrateWhenNoPersistedCookieExists() async {
-        let cache = LocalSessionCache(rootDirectory: tempDir, nowProvider: { self.fixedNow })
+        let now = fixedNow
+        let cache = LocalSessionCache(rootDirectory: makeTempDir(), nowProvider: { now })
         let serverURL = "https://smile.ms-telfs.tsn.at"
-        cache.saveSession(user: makeUser(), serverURL: serverURL, now: fixedNow)
+        cache.saveSession(user: makeUser(), serverURL: serverURL, now: now)
 
         let coordinator = SessionCacheCoordinator(
             cache: cache,
@@ -113,8 +111,9 @@ final class OfflineSessionCacheTests: XCTestCase {
     }
 
     func testCheckSessionDoesNotHydrateForDifferentServerURL() async {
-        let cache = LocalSessionCache(rootDirectory: tempDir, nowProvider: { self.fixedNow })
-        cache.saveSession(user: makeUser(), serverURL: "https://school-a.example.at", now: fixedNow)
+        let now = fixedNow
+        let cache = LocalSessionCache(rootDirectory: makeTempDir(), nowProvider: { now })
+        cache.saveSession(user: makeUser(), serverURL: "https://school-a.example.at", now: now)
 
         let coordinator = SessionCacheCoordinator(
             cache: cache,
@@ -129,11 +128,12 @@ final class OfflineSessionCacheTests: XCTestCase {
     }
 
     func testCheckSessionClearsCacheOnUnauthorized() async {
-        let cache = LocalSessionCache(rootDirectory: tempDir, nowProvider: { self.fixedNow })
+        let now = fixedNow
+        let cache = LocalSessionCache(rootDirectory: makeTempDir(), nowProvider: { now })
         let serverURL = "https://smile.ms-telfs.tsn.at"
         let user = makeUser()
-        cache.saveSession(user: user, serverURL: serverURL, now: fixedNow)
-        cache.saveClasses([makeClass(id: 10, name: "3a")], serverURL: serverURL, userId: user.id, now: fixedNow)
+        cache.saveSession(user: user, serverURL: serverURL, now: now)
+        cache.saveClasses([makeClass(id: 10, name: "3a")], serverURL: serverURL, userId: user.id, now: now)
 
         let coordinator = SessionCacheCoordinator(
             cache: cache,
@@ -141,7 +141,7 @@ final class OfflineSessionCacheTests: XCTestCase {
         )
 
         let outcome = await coordinator.checkSession(serverURL: serverURL) {
-            throw APIError.unauthorized
+            throw APIError.unauthorized("Session expired")
         }
 
         XCTAssertEqual(outcome, .unauthorized)
@@ -150,7 +150,8 @@ final class OfflineSessionCacheTests: XCTestCase {
     }
 
     func testReadSnapshotsFallbackOnNetworkErrorAndIsolateByUserAndServer() async throws {
-        let cache = LocalSessionCache(rootDirectory: tempDir, nowProvider: { self.fixedNow })
+        let now = fixedNow
+        let cache = LocalSessionCache(rootDirectory: makeTempDir(), nowProvider: { now })
         let serverURL = "https://smile.ms-telfs.tsn.at"
         let userA = makeUser(id: "user-a", username: "teacherA")
         let userB = makeUser(id: "user-b", username: "teacherB")
