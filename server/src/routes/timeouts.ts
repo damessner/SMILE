@@ -1,10 +1,19 @@
 import { Readable } from 'node:stream';
 import { setImmediate } from 'node:timers/promises';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { db, getPool } from '../db/index.js';
-import { auditLogs, behaviorCards, teachers, timeoutEscalations, timeoutIncidents } from '../db/schema.js';
+import {
+  auditLogs,
+  behaviorCards,
+  pupils,
+  schoolClasses,
+  teachers,
+  timeoutEscalations,
+  timeoutIncidents,
+  timetableLessons,
+} from '../db/schema.js';
 import { combineTagAndNote, validateBehaviorTag } from '../lib/behavior-tags.js';
 import { config } from '../config.js';
 import {
@@ -27,15 +36,15 @@ requireAuth,
 safeTeacherId,
 type Identity,
 } from '../lib/guards.js';
-import { canActOnTimeout, timeoutVisibility } from '../lib/lw-duty.js';
-import { timeoutExpiry } from '../lib/period-times.js';
+import { canActOnTimeout, isLwDutyTeacher, timeoutVisibility } from '../lib/lw-duty.js';
+import { currentPeriod, timeoutExpiry } from '../lib/period-times.js';
 import { resolveRetroactiveOccurrence } from '../lib/retroactive-timeout.js';
 import { broadcastToClass } from '../ws/live-sync.js';
 import {
   queueWebUntisClassregEvent,
   reconcileWebUntisClassregDeletion,
 } from '../lib/webuntis/sync.js';
-import { loadWebUntisActorSyncConfig } from '../lib/webuntis/actor-sync.js';
+import { loadWebUntisSenderSyncConfig } from '../lib/webuntis/actor-sync.js';
 import {
   queueClassEventNotification,
   queueTimeoutEscalationNotification,
@@ -70,11 +79,109 @@ function toIsoOrNull(value: Date | string | null | undefined): string | null {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+interface SameDayTimeoutSummary {
+  id: string;
+  pupilId: number;
+  classId: number;
+  status: string;
+  sentAt: string;
+  retroactive: boolean;
+  taskAssignment: string | null;
+  sentByTeacherId: number;
+  sentByTeacherShort: string | null;
+  sentByTeacherName: string | null;
+}
+
 class RetroactiveTimeoutAlreadyRecorded extends Error {
   constructor() {
     super('Für diese Stunde ist für diesen Schüler bereits ein Time-Out erfasst.');
     this.name = 'RetroactiveTimeoutAlreadyRecorded';
   }
+}
+
+class SameDayTimeoutAlreadyExists extends Error {
+  readonly existingIncidents: SameDayTimeoutSummary[];
+
+  constructor(existingIncidents: SameDayTimeoutSummary[]) {
+    super('Für diesen Tag ist für diese*n Schüler*in bereits ein Time-Out gemeldet.');
+    this.name = 'SameDayTimeoutAlreadyExists';
+    this.existingIncidents = existingIncidents;
+  }
+}
+
+function formatLocalDateStr(date: Date): string {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function parseLocalDayBounds(dateStr: string): { start: Date; end: Date; date: string } | null {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+  const [year, month, day] = dateStr.split('-').map(Number);
+  if (!year || !month || !day) return null;
+  const start = new Date(year, month - 1, day, 0, 0, 0, 0);
+  if (
+    start.getFullYear() !== year ||
+    start.getMonth() !== month - 1 ||
+    start.getDate() !== day
+  ) {
+    return null;
+  }
+  const end = new Date(year, month - 1, day, 23, 59, 59, 999);
+  return { start, end, date: dateStr };
+}
+
+async function loadSameDayTimeoutIncidents(
+  queryRunner: Pick<typeof db, 'select'>,
+  pupilId: number,
+  bounds: { start: Date; end: Date },
+): Promise<SameDayTimeoutSummary[]> {
+  const rows = await queryRunner
+    .select({
+      id: timeoutIncidents.id,
+      pupilId: timeoutIncidents.pupilId,
+      classId: timeoutIncidents.classId,
+      status: timeoutIncidents.status,
+      sentAt: timeoutIncidents.sentAt,
+      retroactive: timeoutIncidents.retroactive,
+      taskAssignment: timeoutIncidents.taskAssignment,
+      sentByTeacherId: timeoutIncidents.sentByTeacherId,
+      sentByTeacherShort: teachers.shortName,
+      sentByTeacherName: teachers.fullName,
+    })
+    .from(timeoutIncidents)
+    .leftJoin(teachers, eq(timeoutIncidents.sentByTeacherId, teachers.id))
+    .where(
+      and(
+        eq(timeoutIncidents.pupilId, pupilId),
+        eq(timeoutIncidents.kind, 'timeout'),
+        gte(timeoutIncidents.sentAt, bounds.start),
+        lte(timeoutIncidents.sentAt, bounds.end),
+      ),
+    )
+    .orderBy(asc(timeoutIncidents.sentAt), asc(timeoutIncidents.id));
+
+  if (!Array.isArray(rows)) return [];
+
+  return rows
+    .filter(
+      (row) =>
+        (typeof row?.id === 'string' || typeof row?.id === 'number') &&
+        typeof row?.pupilId === 'number',
+    )
+    .map((row) => ({
+      id: String(row.id),
+      pupilId: typeof row.pupilId === 'number' ? row.pupilId : pupilId,
+      classId: typeof row.classId === 'number' ? row.classId : 0,
+      status: typeof row.status === 'string' ? row.status : 'active',
+      sentAt: toIsoOrNull(row.sentAt) ?? bounds.start.toISOString(),
+      retroactive: Boolean(row.retroactive),
+      taskAssignment: row.taskAssignment ?? null,
+      sentByTeacherId: typeof row.sentByTeacherId === 'number' ? row.sentByTeacherId : 0,
+      sentByTeacherShort: row.sentByTeacherShort ?? null,
+      sentByTeacherName: row.sentByTeacherName ?? null,
+    }));
 }
 
 function isUniqueConstraintError(error: unknown, indexName: string): boolean {
@@ -399,6 +506,135 @@ function publishEscalationUpdate(params: {
 
 export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
   /**
+   * GET /api/timeouts/intake-context — pupil roster, active teachers, and today's
+   * timetable lessons for the Lernwerkstatt supervisor manual intake modal.
+   */
+  fastify.get(
+    '/intake-context',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Die Lernwerkstatt-Erfassung ist nur für Lehrkräfte verfügbar.');
+      }
+
+      const now = new Date();
+      const [isLeader, onLwDuty] = await Promise.all([
+        isSchoolLeader(user),
+        isLwDutyTeacher(user, now),
+      ]);
+      const schoolWide = mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide);
+      if (!isLeader && !onLwDuty && !schoolWide) {
+        return forbid(
+          reply,
+          'Die manuelle Lernwerkstatt-Erfassung ist nur für eingeteilte Lernwerkstatt-Aufsichten oder die Schulleitung verfügbar.',
+        );
+      }
+
+      const periodState = currentPeriod(now);
+      const [pupilRows, teacherRows, lessonRows] = await Promise.all([
+        db
+          .select({
+            id: pupils.id,
+            fullName: pupils.fullName,
+            classId: pupils.classId,
+            className: schoolClasses.name,
+          })
+          .from(pupils)
+          .innerJoin(schoolClasses, eq(pupils.classId, schoolClasses.id))
+          .where(and(eq(pupils.isArchived, false), ne(schoolClasses.id, LW_CLASS_ID)))
+          .orderBy(asc(schoolClasses.name), asc(pupils.fullName)),
+        db
+          .select({
+            id: teachers.id,
+            shortName: teachers.shortName,
+            fullName: teachers.fullName,
+          })
+          .from(teachers)
+          .where(eq(teachers.active, true))
+          .orderBy(asc(teachers.shortName), asc(teachers.fullName)),
+        db
+          .select({
+            classId: timetableLessons.classId,
+            period: timetableLessons.period,
+            teacherId: timetableLessons.teacherId,
+            teacherShort: timetableLessons.teacherShort,
+            subjectCode: timetableLessons.subjectCode,
+            subjectName: timetableLessons.subjectName,
+            room: timetableLessons.room,
+          })
+          .from(timetableLessons)
+          .where(
+            and(
+              eq(timetableLessons.dayOfWeek, periodState.dayOfWeek),
+              ne(timetableLessons.classId, LW_CLASS_ID),
+            ),
+          )
+          .orderBy(asc(timetableLessons.period), asc(timetableLessons.classId)),
+      ]);
+
+      return {
+        date: formatLocalDateStr(now),
+        dayOfWeek: periodState.dayOfWeek,
+        period: periodState.period,
+        periodInfo: periodState.periodInfo,
+        isSchoolHours: periodState.isSchoolHours,
+        canSelectSender: user.viewAs !== true && (isLeader || onLwDuty || schoolWide),
+        pupils: pupilRows,
+        teachers: teacherRows,
+        dayLessons: lessonRows,
+      };
+    },
+  );
+
+  /**
+   * GET /api/timeouts/day-incidents — list Time-Outs already logged for one pupil on
+   * a given calendar day so retroactive entries can warn and ask whether it is the same
+   * incident.
+   */
+  fastify.get(
+    '/day-incidents',
+    { preValidation: [fastify.authenticate] },
+    async (request, reply) => {
+      const user = requireAuth(request);
+      if (user.role === 'pupil') {
+        return forbid(reply, 'Kein Zugriff auf Lernwerkstatt-Daten.');
+      }
+
+      const query = (request.query ?? {}) as { pupilId?: string; date?: string };
+      const pupilId = query.pupilId ? parseIdParam(query.pupilId) : null;
+      if (!pupilId) {
+        return badRequest(reply, 'Bitte eine gültige pupilId angeben.');
+      }
+
+      const dateStr = query.date?.trim() || formatLocalDateStr(new Date());
+      const bounds = parseLocalDayBounds(dateStr);
+      if (!bounds) {
+        return badRequest(reply, 'Bitte ein gültiges Datum im Format JJJJ-MM-TT angeben.');
+      }
+
+      const pupil = await getPupil(pupilId);
+      if (!pupil) {
+        return reply.status(404).send({ error: 'Schüler nicht gefunden' });
+      }
+
+      const allowed =
+        (await canActOnTimeout(user, pupil.classId)) ||
+        mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide);
+      if (!allowed) {
+        return forbid(reply, 'Sie haben keinen Zugriff auf diese Klasse.');
+      }
+
+      const incidents = await loadSameDayTimeoutIncidents(db, pupilId, bounds);
+      return {
+        date: bounds.date,
+        pupilId,
+        incidents,
+      };
+    },
+  );
+
+  /**
    * POST /api/timeouts — send a pupil to the Lernwerkstatt.
    *
    * `taskAssignment` is required for a disciplinary `timeout` (which also files the
@@ -424,6 +660,9 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
             kind: { enum: ['timeout', 'cooldown'] },
             taskAssignment: { type: 'string', nullable: true, maxLength: 2000 },
             tagId: { type: 'string', nullable: true, maxLength: 64 },
+            sentByTeacherId: { type: 'integer', minimum: 1, maximum: MAX_POSTGRES_INTEGER },
+            arrived: { type: 'boolean' },
+            confirmDuplicateDay: { type: 'boolean' },
             retroactive: { type: 'boolean' },
             retroactiveDate: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
             retroactivePeriod: { type: 'integer', minimum: 1, maximum: 10 },
@@ -441,6 +680,9 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       kind: rawKind,
       taskAssignment,
       tagId,
+      sentByTeacherId,
+      arrived,
+      confirmDuplicateDay,
       retroactive,
       retroactiveDate,
       retroactivePeriod,
@@ -450,6 +692,9 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
       kind?: 'timeout' | 'cooldown';
       taskAssignment?: string | null;
       tagId?: string | null;
+      sentByTeacherId?: number;
+      arrived?: boolean;
+      confirmDuplicateDay?: boolean;
       retroactive?: boolean;
       retroactiveDate?: string;
       retroactivePeriod?: number;
@@ -504,7 +749,8 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
     // duty must be able to send a pupil from any class to the Lernwerkstatt. The
     // audit row below records that this was a cross-class action.
     const crossClass = !access.canRecord;
-    if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide)) {
+    const onLwDuty = crossClass ? await isLwDutyTeacher(user) : false;
+    if (crossClass && !mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide) && !onLwDuty) {
       return reply.status(403).send({
         error: 'Sie unterrichten diese Klasse nicht und dürfen dort kein Time-Out auslösen.',
       });
@@ -526,6 +772,25 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         code: 'SYSTEM_ACTOR_NOT_CONFIGURED',
       });
     }
+
+    let effectiveSentByTeacherId = actorId;
+    if (sentByTeacherId !== undefined && sentByTeacherId !== actorId) {
+      const canOverrideSender =
+        onLwDuty ||
+        (await isSchoolLeader(user)) ||
+        (await isLwDutyTeacher(user)) ||
+        mayRecordBehaviourSchoolWide(user, config.behaviourSchoolWide);
+      if (!canOverrideSender) {
+        return forbid(reply, 'Sie dürfen kein Time-Out im Namen einer anderen Lehrkraft eintragen.');
+      }
+      const targetTeacher = await getTeacher(sentByTeacherId);
+      if (!targetTeacher || !targetTeacher.active) {
+        return badRequest(reply, 'Die ausgewählte Lehrkraft wurde nicht gefunden oder ist deaktiviert.');
+      }
+      effectiveSentByTeacherId = targetTeacher.id;
+    }
+
+    const arrivedImmediately = arrived === true && !isRetroactive;
 
     const idempotencyKey = extractIdempotencyKey(request);
     const requestHash = idempotencyKey ? computeIdempotencyRequestHash(request.body) : null;
@@ -572,6 +837,15 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
           if (duplicate) {
             throw new RetroactiveTimeoutAlreadyRecorded();
           }
+          if (!isCooldown && confirmDuplicateDay !== true && retroactiveDate) {
+            const bounds = parseLocalDayBounds(retroactiveDate);
+            if (bounds) {
+              const sameDayRows = await loadSameDayTimeoutIncidents(tx, pupilId, bounds);
+              if (sameDayRows.length > 0) {
+                throw new SameDayTimeoutAlreadyExists(sameDayRows);
+              }
+            }
+          }
         }
 
         // A Time-Out is its own consequence. It does NOT create a red card:
@@ -584,7 +858,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
           .values({
             pupilId,
             classId,
-            teacherId: actorId,
+            teacherId: effectiveSentByTeacherId,
             cardType: 'cooldown',
             tagId: selectedTag?.id ?? null,
             note: cleanTask ? `[COOL-DOWN LW] ${cleanTask}` : '[COOL-DOWN LW]',
@@ -598,7 +872,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         .values({
           pupilId,
           classId,
-          sentByTeacherId: actorId,
+          sentByTeacherId: effectiveSentByTeacherId,
           taskAssignment: storedTask,
           tagId: selectedTag?.id ?? null,
           kind,
@@ -614,7 +888,10 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
                 resolutionNote: 'Nachträglich erfasst',
                 expiresAt: occurrence.periodEnd,
               }
-            : { expiresAt: timeoutExpiry() }),
+            : {
+                expiresAt: timeoutExpiry(),
+                ...(arrivedImmediately ? { arrivedAt: new Date(), checkedInBy: actorId } : {}),
+              }),
         })
         .returning();
 
@@ -645,6 +922,9 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         payload: {
           classId,
           kind,
+          enteredByTeacherId: actorId,
+          sentByTeacherId: effectiveSentByTeacherId,
+          arrivedImmediately,
           taskAssignment: storedTask,
           tagId: selectedTag?.id ?? null,
           tagLabel: selectedTag?.label ?? null,
@@ -667,6 +947,13 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         return { cooldownCard, incident, totalTimeouts, isEscalationTriggered };
       });
     } catch (error) {
+      if (error instanceof SameDayTimeoutAlreadyExists) {
+        return reply.status(409).send({
+          error: error.message,
+          code: 'TIMEOUT_SAME_DAY_EXISTS',
+          existingIncidents: error.existingIncidents,
+        });
+      }
       if (
         error instanceof RetroactiveTimeoutAlreadyRecorded ||
         isUniqueConstraintError(error, 'timeout_incidents_retroactive_slot_uidx')
@@ -685,7 +972,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         classId,
         pupilId,
         pupilName: pupil.fullName,
-        teacherId: actorId,
+        teacherId: effectiveSentByTeacherId,
         note: combinedNote,
         occurredAt: occurrence?.occurredAt,
         retroactive: isRetroactive,
@@ -702,13 +989,17 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         classId,
         pupilId,
         pupilName: pupil.fullName,
-        teacherId: actorId,
+        teacherId: effectiveSentByTeacherId,
         note: combineTagAndNote(selectedTag?.label, cleanTask),
       });
     }
     if (result.incident) {
-      const actorSync = await loadWebUntisActorSyncConfig(user.id, actorId);
-      if (actorSync.autoSyncCards) {
+      const senderSync = await loadWebUntisSenderSyncConfig(
+        effectiveSentByTeacherId,
+        user.id,
+        actorId,
+      );
+      if (senderSync.autoSyncCards) {
         queueWebUntisClassregEvent({
           pupilId,
           classId,
@@ -717,9 +1008,9 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
             ? (combineTagAndNote(selectedTag?.label, cleanTask) ?? null)
             : combinedNote,
           occurredAt: occurrence?.occurredAt,
-          teacherUserId: user.id,
-          teacherId: actorId,
-          teacherShort: actorSync.teacherShort,
+          teacherUserId: senderSync.teacherUserId,
+          teacherId: effectiveSentByTeacherId,
+          teacherShort: senderSync.teacherShort,
           pupilName: pupil.fullName,
           allowServiceAccountFallback: true,
           sourceId: result.incident.id,
@@ -731,7 +1022,7 @@ export const timeoutRoutes: FastifyPluginAsync = async (fastify) => {
         classId,
         pupilId,
         pupilName: pupil.fullName,
-        teacherId: actorId,
+        teacherId: effectiveSentByTeacherId,
         totalTimeouts: result.totalTimeouts,
         note: storedTask,
         occurredAt: occurrence?.occurredAt,
