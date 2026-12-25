@@ -177,4 +177,42 @@ describe('LernwerkstattPanel', () => {
 
     expect(screen.getByText(/Überfällig · 6 Min\./)).toBeInTheDocument();
   });
+
+  it('renders the intake action button when onOpenIntake is provided', () => {
+    const onOpenIntake = vi.fn();
+    render(
+      <LernwerkstattPanel
+        activeTimeouts={[]}
+        loadingTimeouts={false}
+        timeoutsError={null}
+        onRefresh={vi.fn()}
+        onOpenIntake={onOpenIntake}
+        onResolveTimeout={vi.fn()}
+        onCheckInTimeout={vi.fn()}
+        onNoShowTimeout={vi.fn()}
+        canDeleteTimeout={() => false}
+        onDeleteTimeout={vi.fn()}
+      />,
+    );
+
+    const btn = screen.getByRole('button', { name: /Schüler\*in eintragen/i });
+    act(() => {
+      btn.click();
+    });
+    expect(onOpenIntake).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Angekommen in green without resolve button once a pupil has arrived', () => {
+    renderPanel([
+      makeTimeoutItem({
+        arrived_at: '2026-10-12T08:03:00.000Z',
+      }),
+    ]);
+
+    const arrivedBadge = screen.getByTestId('lw-arrived-badge');
+    expect(arrivedBadge).toHaveTextContent('Angekommen');
+    expect(arrivedBadge.className).toContain('text-positive');
+    expect(screen.queryByRole('button', { name: /Arbeitsauftrag erledigt/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Angekommen/i })).toBeNull();
+  });
 });
