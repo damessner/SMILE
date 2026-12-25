@@ -5,6 +5,7 @@ import {
   Server,
   UserCheck,
   AlertCircle,
+  Check,
   CheckCircle2,
   RefreshCw,
   ShieldCheck,
@@ -16,8 +17,8 @@ import {
   setWebUntisAutoSyncCards,
   type WebUntisAccountStatus,
 } from '../../services/api';
-import { Button, Dialog, FormField, StatusBanner, ToggleGroup } from '../../components/ui';
 import { useConfirm } from '../../components/ConfirmDialog';
+import { Button, Dialog, FormField, StatusBanner, ToggleGroup } from '../../components/ui';
 
 interface WebUntisConnectModalProps {
   isOpen: boolean;
@@ -159,6 +160,13 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
     }
   };
 
+  const activePreset: 'telfs' | 'playground' | null =
+    school === TELFS_SCHOOL
+      ? 'telfs'
+      : school === PLAYGROUND_SCHOOL
+        ? 'playground'
+        : null;
+
   return (
     <Dialog
       onClose={onClose}
@@ -235,36 +243,37 @@ export const WebUntisConnectModal: React.FC<WebUntisConnectModalProps> = ({
                 <span>Schul-Server</span>
                 <span className="text-2xs text-on-surface-muted">Schnellauswahl:</span>
               </div>
-              <div
-                role="group"
+              <ToggleGroup<'telfs' | 'playground'>
                 aria-labelledby="webuntis-server-preset-label"
+                variant="custom"
+                value={activePreset}
+                onChange={handleSelectPreset}
                 className="flex gap-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => handleSelectPreset('telfs')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === TELFS_SCHOOL
-                      ? 'bg-sky-500/20 text-info border-sky-500/40'
-                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
-                  }`}
-                >
-                  <Server className="w-3 h-3" />
-                  <span>MS-Telfs (Live)</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectPreset('playground')}
-                  className={`flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5 ${
-                    school === PLAYGROUND_SCHOOL
-                      ? 'bg-amber-500/20 text-caution border-amber-500/40'
-                      : 'bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3'
-                  }`}
-                >
-                  <Server className="w-3 h-3" />
-                  <span>Spielwiese (Test)</span>
-                </button>
-              </div>
+                itemClassName="flex-1 py-1.5 px-3 rounded-lg text-sm font-semibold border transition flex items-center justify-center gap-1.5"
+                inactiveItemClassName="bg-surface-2 text-on-surface-muted border-hairline-strong hover:bg-surface-3"
+                items={[
+                  {
+                    value: 'telfs',
+                    label: 'MS-Telfs (Live)',
+                    icon: <Server className="w-3 h-3 shrink-0" aria-hidden="true" />,
+                    badge:
+                      activePreset === 'telfs' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : undefined,
+                    activeClassName: 'bg-sky-500/20 text-info border-sky-500/40',
+                  },
+                  {
+                    value: 'playground',
+                    label: 'Spielwiese (Test)',
+                    icon: <Server className="w-3 h-3 shrink-0" aria-hidden="true" />,
+                    badge:
+                      activePreset === 'playground' ? (
+                        <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                      ) : undefined,
+                    activeClassName: 'bg-amber-500/20 text-caution border-amber-500/40',
+                  },
+                ]}
+              />
             </div>
 
             {/* Server Host & School Identifier */}
