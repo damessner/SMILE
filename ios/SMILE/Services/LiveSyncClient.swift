@@ -542,7 +542,7 @@ final class LiveSyncClient: ObservableObject {
 
     private let api: APIClient
     private let deduplicator: LiveSyncDeduplicator
-    private let reconciler = TimeoutNoShowReconciler()
+    private let reconciler: TimeoutNoShowReconciler
     private let router: LiveSyncMessageRouter
 
     private var socketTask: URLSessionWebSocketTask?
@@ -560,8 +560,10 @@ final class LiveSyncClient: ObservableObject {
     private let reconnectDelaysSeconds: [Double] = [0.5, 1.0, 2.0, 4.0, 8.0, 15.0]
 
     init(api: APIClient, deduplicator: LiveSyncDeduplicator = LiveSyncDeduplicator()) {
+        let reconciler = TimeoutNoShowReconciler()
         self.api = api
         self.deduplicator = deduplicator
+        self.reconciler = reconciler
         self.router = LiveSyncMessageRouter(deduplicator: deduplicator, reconciler: reconciler)
     }
 
