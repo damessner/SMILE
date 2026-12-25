@@ -1,7 +1,8 @@
 import { Suspense, useRef, useState } from 'react';
 import { ChunkErrorBoundary } from '../../components/ChunkErrorBoundary';
 import { ModalLoadingFallback } from '../../components/ModalLoadingFallback';
-import { Button, Dialog } from '../../components/ui';
+import { Button } from '../../components/ui/Button';
+import { Dialog } from '../../components/ui/Dialog';
 import { lazyWithRetry } from '../../lib/lazyWithRetry';
 import { setWebUntisAutoSyncCards, type WebUntisAccountStatus } from '../../services/api';
 import type { PupilWithData, RubricCriterion, SchoolClass, User } from '../../types';

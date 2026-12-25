@@ -1,5 +1,6 @@
 import { Clock, GraduationCap } from 'lucide-react';
-import { Chip, StatusIndicator } from '../../components/ui';
+import { Chip } from '../../components/ui/Chip';
+import { StatusIndicator } from '../../components/ui/StatusIndicator';
 import type { SchoolClass } from '../../types';
 
 export interface ClassNavBarProps {

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { Button, Dialog } from './ui';
+import { Button } from './ui/Button';
+import { Dialog } from './ui/Dialog';
 
 export interface ModalLoadingFallbackProps {
   /** Called when the user cancels loading via the close button or Escape key. */

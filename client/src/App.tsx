@@ -30,12 +30,20 @@ import { AppHeader } from './app/components/AppHeader';
 import { MobileBottomNav } from './app/components/MobileBottomNav';
 import { ClassNavBar } from './app/components/ClassNavBar';
 import { AppBanners } from './app/components/AppBanners';
-import { WebUntisOutboxDrawer } from './app/components/WebUntisOutboxDrawer';
-import { MainContent } from './app/components/MainContent';
-import { AppModals } from './app/components/AppModals';
+import { MainContent, preloadSchulalltag } from './app/components/MainContent';
 import { ChunkErrorBoundary } from './components/ChunkErrorBoundary';
 import { ModalLoadingFallback } from './components/ModalLoadingFallback';
 import { lazyWithRetry } from './lib/lazyWithRetry';
+
+const AppModals = lazyWithRetry(() =>
+  import('./app/components/AppModals').then((m) => ({ default: m.AppModals })),
+);
+
+const WebUntisOutboxDrawer = lazyWithRetry(() =>
+  import('./app/components/WebUntisOutboxDrawer').then((m) => ({
+    default: m.WebUntisOutboxDrawer,
+  })),
+);
 
 const OfflineOutboxDrawer = lazyWithRetry(() =>
   import('./app/components/OfflineOutboxDrawer').then((m) => ({
@@ -185,6 +193,21 @@ export function App() {
     isBehaviorViewActive: activeTab === 'schulalltag',
   });
   syncSeedRef.current = live.setClassSyncState;
+
+  // Preload the Schulalltag chunk in parallel with initial class/behavior fetches
+  // once authentication succeeds on the default tab.
+  useEffect(() => {
+    if (
+      !loadingAuth &&
+      currentUser &&
+      !currentUser.mustChangePassword &&
+      activeTab === 'schulalltag'
+    ) {
+      void preloadSchulalltag().catch(() => {
+        // Preload errors are handled by lazyWithRetry + ChunkErrorBoundary on mount.
+      });
+    }
+  }, [loadingAuth, currentUser, activeTab]);
 
   // Start class cards/timeouts and active timeouts as soon as selectedClassId is known
   // rather than waiting for MainContent to exit the skeleton and mount Schulalltag.
@@ -603,26 +626,38 @@ export function App() {
         onOpenQueueDrawer={() => setOutboxDrawerOpen(true)}
       />
 
-      <WebUntisOutboxDrawer
-        isOpen={webUntisDrawerOpen}
-        items={webUntis.outbox?.items ?? []}
-        canRetryAny={
-          webUntis.outbox?.canRetryAny ?? Boolean(webUntis.accountStatus?.connected)
-        }
-        accountConnected={webUntis.accountStatus?.connected ?? false}
-        retryingAll={webUntis.retrying}
-        clearingFailed={webUntis.clearingFailed}
-        busyItemIds={webUntis.busyItemIds}
+      <ChunkErrorBoundary
+        variant="modal"
         onClose={() => setWebUntisDrawerOpen(false)}
-        onRetryItem={(id) => void webUntis.retryItem(id)}
-        onDiscardItem={(id) => void webUntis.discardItem(id)}
-        onRetryAll={() => void webUntis.retryOutbox()}
-        onClearFailed={() => void webUntis.clearFailed()}
-        onOpenConnect={() => {
-          setWebUntisDrawerOpen(false);
-          modals.setWebUntisConnectOpen(true);
-        }}
-      />
+        resetKeys={[webUntisDrawerOpen]}
+      >
+        <Suspense
+          fallback={<ModalLoadingFallback onCancel={() => setWebUntisDrawerOpen(false)} />}
+        >
+          {webUntisDrawerOpen && (
+            <WebUntisOutboxDrawer
+              isOpen={webUntisDrawerOpen}
+              items={webUntis.outbox?.items ?? []}
+              canRetryAny={
+                webUntis.outbox?.canRetryAny ?? Boolean(webUntis.accountStatus?.connected)
+              }
+              accountConnected={webUntis.accountStatus?.connected ?? false}
+              retryingAll={webUntis.retrying}
+              clearingFailed={webUntis.clearingFailed}
+              busyItemIds={webUntis.busyItemIds}
+              onClose={() => setWebUntisDrawerOpen(false)}
+              onRetryItem={(id) => void webUntis.retryItem(id)}
+              onDiscardItem={(id) => void webUntis.discardItem(id)}
+              onRetryAll={() => void webUntis.retryOutbox()}
+              onClearFailed={() => void webUntis.clearFailed()}
+              onOpenConnect={() => {
+                setWebUntisDrawerOpen(false);
+                modals.setWebUntisConnectOpen(true);
+              }}
+            />
+          )}
+        </Suspense>
+      </ChunkErrorBoundary>
 
       <ChunkErrorBoundary
         variant="modal"
@@ -726,33 +761,35 @@ export function App() {
         }}
       />
 
-      <AppModals
-        modals={modals}
-        currentUser={currentUser}
-        currentClass={currentClass}
-        classes={classes}
-        selectedClassId={selectedClassId}
-        pupils={pupils}
-        criteria={criteria}
-        roundName={roundName}
-        submissionDeadline={submissionDeadline}
-        officialConferenceDate={officialConferenceDate}
-        isAccountAdministrator={isAccountAdministrator}
-        isSystemAdministrator={isSystemAdministrator}
-        canAccessConference={canAccessConference}
-        activeTab={activeTab}
-        setActiveTab={setActiveTab}
-        schulalltagView={schulalltagView}
-        setSchulalltagView={setSchulalltagView}
-        loadClassData={loadClassData}
-        refreshPendingTimeoutCount={refreshPendingTimeoutCount}
-        onReloadSelectedClass={reloadSelectedClass}
-        webUntisAccountStatus={webUntis.accountStatus}
-        onWebUntisConnected={() => void webUntis.handleAccountConnected()}
-        onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
-        onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
-        onRecoveryEmailChanged={updateRecoveryEmail}
-      />
+      <Suspense fallback={null}>
+        <AppModals
+          modals={modals}
+          currentUser={currentUser}
+          currentClass={currentClass}
+          classes={classes}
+          selectedClassId={selectedClassId}
+          pupils={pupils}
+          criteria={criteria}
+          roundName={roundName}
+          submissionDeadline={submissionDeadline}
+          officialConferenceDate={officialConferenceDate}
+          isAccountAdministrator={isAccountAdministrator}
+          isSystemAdministrator={isSystemAdministrator}
+          canAccessConference={canAccessConference}
+          activeTab={activeTab}
+          setActiveTab={setActiveTab}
+          schulalltagView={schulalltagView}
+          setSchulalltagView={setSchulalltagView}
+          loadClassData={loadClassData}
+          refreshPendingTimeoutCount={refreshPendingTimeoutCount}
+          onReloadSelectedClass={reloadSelectedClass}
+          webUntisAccountStatus={webUntis.accountStatus}
+          onWebUntisConnected={() => void webUntis.handleAccountConnected()}
+          onWebUntisDisconnected={() => void webUntis.handleAccountDisconnected()}
+          onWebUntisAutoSyncChanged={updateWebUntisAutoSyncCards}
+          onRecoveryEmailChanged={updateRecoveryEmail}
+        />
+      </Suspense>
     </div>
   );
 }
