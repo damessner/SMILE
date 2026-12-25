@@ -456,12 +456,12 @@ final class LiveSyncClient: ObservableObject {
             let history: [TimeoutIncident]
             if let prefetched = prefetchedActiveTimeouts {
                 active = prefetched
-                history = (try? await api.getTimeoutHistory()) ?? []
+                history = await loadTimeoutHistoryIgnoringErrors()
             } else {
                 async let activeReq = api.getActiveTimeouts()
-                async let historyReq: [TimeoutIncident]? = try? api.getTimeoutHistory()
+                async let historyReq = loadTimeoutHistoryIgnoringErrors()
                 active = try await activeReq
-                history = await historyReq ?? []
+                history = await historyReq
             }
             let missed = reconciler.reconcile(
                 active: active,
@@ -477,6 +477,10 @@ final class LiveSyncClient: ObservableObject {
             // Transient network error: preserve last-known state
             return nil
         }
+    }
+
+    private func loadTimeoutHistoryIgnoringErrors() async -> [TimeoutIncident] {
+        (try? await api.getTimeoutHistory()) ?? []
     }
 
     private func openConnection() {
