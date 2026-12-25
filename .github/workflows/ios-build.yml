@@ -75,6 +75,7 @@ jobs:
         run: |
           python3 - <<'PY'
           import json
+          import re
           import subprocess
           import threading
           import time
@@ -89,19 +90,31 @@ jobs:
               )
               devices_data = json.loads(devices_raw)["devices"]
 
+              # Prefer standard iOS-X-Y runtimes (skip hardware-variant runtimes like
+              # iOS-27-2-iPhone19-4 / iPhone Duo which stall CoreSimulator on CI).
+              std_runtimes = []
+              for runtime, devs in devices_data.items():
+                  m = re.search(r"SimRuntime\.iOS-(\d+)-(\d+)$", runtime)
+                  if m:
+                      std_runtimes.append(((int(m.group(1)), int(m.group(2))), runtime, devs))
+              std_runtimes.sort(key=lambda item: item[0], reverse=True)
+
               candidates = []
-              for runtime, devs in sorted(devices_data.items(), reverse=True):
-                  if "iOS" not in runtime:
-                      continue
-                  for d in devs:
-                      if d.get("isAvailable") and d.get("name", "").startswith("iPhone"):
-                          candidates.append((d["udid"], d["name"], runtime, d.get("state")))
-                          break
+              for _, runtime, devs in std_runtimes:
+                  iphones = [
+                      d for d in devs
+                      if d.get("isAvailable")
+                      and d.get("name", "").startswith("iPhone")
+                      and "Duo" not in d.get("name", "")
+                  ]
+                  if iphones:
+                      d = iphones[0]
+                      candidates.append((d["udid"], d["name"], runtime, d.get("state")))
 
               if not candidates:
-                  raise RuntimeError("No available iPhone simulator found")
+                  raise RuntimeError(f"No standard available iPhone simulator found in {list(devices_data.keys())}")
 
-              print("Available iPhone simulator candidates:", candidates, flush=True)
+              print("Available standard iPhone simulator candidates:", candidates, flush=True)
 
               selected = None
               boot_errors = []
@@ -113,10 +126,10 @@ jobs:
                           ["xcrun", "simctl", "boot", udid],
                           capture_output=True,
                           text=True,
-                          timeout=45,
+                          timeout=60,
                       )
                   except subprocess.TimeoutExpired:
-                      msg = f"{name}[{runtime}] simctl boot timed out (45s)"
+                      msg = f"{name}[{runtime}] simctl boot timed out (60s)"
                       print(msg, flush=True)
                       boot_errors.append(msg)
                       continue
@@ -130,12 +143,12 @@ jobs:
                       subprocess.run(
                           ["xcrun", "simctl", "bootstatus", udid, "-b"],
                           check=True,
-                          timeout=60,
+                          timeout=180,
                       )
                       selected = (udid, name, runtime)
                       break
                   except subprocess.TimeoutExpired:
-                      msg = f"{name}[{runtime}] bootstatus timed out (60s)"
+                      msg = f"{name}[{runtime}] bootstatus timed out (180s)"
                       print(msg, flush=True)
                       boot_errors.append(msg)
                       try:
