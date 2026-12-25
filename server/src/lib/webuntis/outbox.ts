@@ -398,19 +398,22 @@ export async function processWebUntisOutbox(
   }
 
   if (failureUpdates.length > 0) {
-    await Promise.all(
+    const valueRows = sql.join(
       failureUpdates.map((failure) =>
-        db
-          .update(webuntisSyncOutbox)
-          .set({
-            status: failure.canRetry ? 'pending' : 'failed',
-            lastError: failure.lastError,
-            nextAttemptAt: failure.nextAttemptAt,
-            updatedAt: completedAt,
-          })
-          .where(eq(webuntisSyncOutbox.id, failure.id)),
+        sql`(${failure.id}::uuid, ${failure.canRetry ? 'pending' : 'failed'}::text, ${failure.lastError}::text, ${failure.nextAttemptAt.toISOString()}::timestamp)`,
       ),
+      sql`, `,
     );
+    await db.execute(sql`
+      UPDATE ${webuntisSyncOutbox} AS target
+      SET
+        status = batch.status,
+        last_error = batch.last_error,
+        next_attempt_at = batch.next_attempt_at,
+        updated_at = ${completedAt.toISOString()}::timestamp
+      FROM (VALUES ${valueRows}) AS batch(id, status, last_error, next_attempt_at)
+      WHERE target.id = batch.id
+    `);
     for (const failure of failureUpdates) {
       if (failure.canRetry) result.retried += 1;
       else result.failed += 1;

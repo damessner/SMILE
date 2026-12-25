@@ -192,4 +192,13 @@ describe('schema is owned by the committed migrations', () => {
     );
     expect(schemaSource).toContain("requestHash: text('request_hash')");
   });
+
+  it('migration history and schema.ts both declare webuntis_sync_outbox_active_user_created_idx', () => {
+    expect(migrationSql).toMatch(
+      /CREATE\s+INDEX\s+(IF\s+NOT\s+EXISTS\s+)?"?webuntis_sync_outbox_active_user_created_idx"?\s+ON\s+"?webuntis_sync_outbox"?\s*\(\s*"?user_id"?\s*,\s*"?created_at"?\s+DESC\s*\)\s+WHERE\s+status\s+IN\s*\(\s*'pending'\s*,\s*'processing'\s*,\s*'failed'\s*\)/i,
+    );
+    expect(schemaSource).toMatch(
+      /index\('webuntis_sync_outbox_active_user_created_idx'\)\s*\.on\(\s*t\.userId,\s*t\.createdAt\.desc\(\),?\s*\)\s*\.where\(sql`status IN \('pending', 'processing', 'failed'\)`\)/,
+    );
+  });
 });
