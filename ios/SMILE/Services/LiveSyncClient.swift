@@ -436,7 +436,7 @@ final class LiveSyncClient: ObservableObject {
         guard user.viewAs != true, !api.isDemoMode else { return }
         do {
             let active = try await api.getActiveTimeouts()
-            let history = (try? await api.getTimeoutHistory()) ?? []
+            let history: [TimeoutIncident] = (try? await api.getTimeoutHistory()) ?? []
             let missed = reconciler.reconcile(
                 active: active,
                 history: history,
