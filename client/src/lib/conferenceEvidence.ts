@@ -5,7 +5,6 @@
  */
 
 import type { AssessmentRank } from './pupilItems';
-import { activeRubricItemCount, activeRankThresholds } from './rubricConfig';
 
 /**
  * The one ladder of rank colours.
@@ -77,63 +76,4 @@ export interface SubjectEvidenceItem {
   positiveCount: number;
   totalRated?: number;
   teacherShort?: string;
-}
-
-function formatCount(s: SubjectEvidenceItem, itemCount: number): string {
-  if (s.positiveCount > itemCount) {
-    // Duplicate item keys can push a count past the rubric maximum. The bar
-    // still clamps for layout; the label must not hide the underlying error.
-    return `${s.positiveCount}/${itemCount} – Datenfehler (max. ${itemCount})`;
-  }
-  const partial =
-    typeof s.totalRated === 'number' && s.totalRated < itemCount
-      ? ` (${s.totalRated} bewertet)`
-      : '';
-  return `${s.positiveCount}/${itemCount}${partial}`;
-}
-
-export function formatSubjectEvidence(
-  evidence: SubjectEvidenceItem[] | undefined | null,
-  itemCount: number = activeRubricItemCount(),
-): string {
-  if (!evidence || evidence.length === 0) return 'keine Bewertung';
-  return evidence.map((s) => `${s.subjectCode} ${formatCount(s, itemCount)}`).join(' · ');
-}
-
-export function computeSubjectEvidenceBars(
-  evidence: SubjectEvidenceItem[] | undefined | null,
-  itemCount: number = activeRubricItemCount(),
-): Array<{
-  key: string;
-  subjectCode: string;
-  subjectName?: string;
-  percent: number;
-  title: string;
-  fillColor: string;
-}> {
-  if (!evidence || evidence.length === 0) return [];
-  const { meister, geselle } = activeRankThresholds();
-  return evidence.map((s) => {
-    // The bar is filled from this subject's own positive count, so a pupil
-    // confirmed as Meister does not paint a weak Mathe amber. The boundaries
-    // are the delivered rank thresholds, and a subject nobody rated stays
-    // neutral: "not assessed" is not a low score.
-    const fillColor = s.totalRated === 0
-      ? getRankVisuals(null).barColor
-      : getRankVisuals(
-          s.positiveCount >= meister
-            ? 'Meister'
-            : s.positiveCount >= geselle
-              ? 'Geselle'
-              : 'Lehrling',
-        ).barColor;
-    return {
-      key: `${s.subjectCode}-${s.teacherShort || ''}`,
-      subjectCode: s.subjectCode,
-      subjectName: s.subjectName,
-      percent: Math.min(100, Math.round((s.positiveCount / itemCount) * 100)),
-      title: `${s.subjectName || s.subjectCode}: ${formatCount(s, itemCount)} positiv`,
-      fillColor,
-    };
-  });
 }
