@@ -438,4 +438,36 @@ describe('offlineOutbox', () => {
     expect(offlineOutbox.getPendingCount()).toBe(2);
     expect(offlineOutbox.getFailedCount()).toBe(0);
   });
+
+  it('replays stage_action mutations via POST with Idempotency-Key header', async () => {
+    const entry = offlineOutbox.enqueue({
+      kind: 'stage_action',
+      label: 'Maßnahme „Elterngespräch“ für Lukas Berger',
+      pupilName: 'Lukas Berger',
+      className: '3a',
+      path: '/pupils/7/actions',
+      payload: {
+        stageLevel: 2,
+        stageTitle: 'Elterngespräch',
+        notes: 'Telefonat geführt',
+        status: 'completed',
+      },
+    });
+
+    const result = await offlineOutbox.flush();
+    expect(result.sentCount).toBe(1);
+    expect(apiJsonMock).toHaveBeenCalledWith(
+      '/pupils/7/actions',
+      expect.objectContaining({
+        method: 'POST',
+        headers: { 'Idempotency-Key': entry.id },
+        body: JSON.stringify({
+          stageLevel: 2,
+          stageTitle: 'Elterngespräch',
+          notes: 'Telefonat geführt',
+          status: 'completed',
+        }),
+      }),
+    );
+  });
 });

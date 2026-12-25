@@ -20,6 +20,7 @@ export type OutboxMutationKind =
   | 'cooldown'
   | 'timeout_resolve'
   | 'timeout_delete'
+  | 'stage_action'
   | 'rating';
 
 export type OutboxEntryStatus = 'pending' | 'sending' | 'failed';
@@ -298,6 +299,7 @@ async function executeDescriptor(entry: OutboxEntry): Promise<unknown> {
     case 'bulk_card':
     case 'timeout':
     case 'cooldown':
+    case 'stage_action':
     case 'rating':
       return apiJson(entry.path, {
         method: 'POST',
