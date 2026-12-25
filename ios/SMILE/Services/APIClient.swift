@@ -886,7 +886,7 @@ final class APIClient: ObservableObject {
         let trimmed = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         let nonEmptyNote = (trimmed?.isEmpty == false) ? trimmed : nil
         var body: [String: Any] = [
-            "note": nonEmptyNote ?? NSNull()
+            "note": nonEmptyNote != nil ? nonEmptyNote! : NSNull()
         ]
         if updateTag {
             body["tagId"] = (tagId?.isEmpty == false) ? tagId! : NSNull()
