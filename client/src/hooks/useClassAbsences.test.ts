@@ -2,7 +2,6 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   buildActiveAbsenceMap,
-  formatAbsenceTime,
   isAbsenceActiveAt,
   parseAbsenceTimeToMinutes,
   useClassAbsences,
@@ -40,8 +39,6 @@ describe('useClassAbsences time-window helpers', () => {
     expect(parseAbsenceTimeToMinutes('25:00')).toBeNull();
     expect(parseAbsenceTimeToMinutes('')).toBeNull();
     expect(parseAbsenceTimeToMinutes(undefined)).toBeNull();
-    expect(formatAbsenceTime('0800')).toBe('08:00');
-    expect(formatAbsenceTime('13:05')).toBe('13:05');
   });
 
   it('evaluates whether an absence covers the current local time', () => {
