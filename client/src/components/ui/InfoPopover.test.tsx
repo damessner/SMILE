@@ -177,4 +177,26 @@ describe('InfoPopover', () => {
     expect(screen.getByText('Bubbled content')).toBeInTheDocument();
     expect(onRowClickBubbled).toHaveBeenCalledTimes(1);
   });
+
+  it('enforces a 24x24px desktop target floor while preserving 44x44px coarse-pointer touch targets', () => {
+    render(
+      <InfoPopover
+        label="Stufe +1 – Details anzeigen"
+        triggerClassName="px-2 py-0.5 rounded-lg text-2xs font-bold"
+        trigger="Stufe +1"
+      >
+        Lobenswert · Verhaltensnote: 1
+      </InfoPopover>,
+    );
+
+    const trigger = screen.getByRole('button', { name: 'Stufe +1 – Details anzeigen' });
+    expect(trigger).toHaveClass(
+      'min-h-6',
+      'min-w-6',
+      'pointer-coarse:min-h-11',
+      'pointer-coarse:min-w-11',
+      'px-2',
+      'py-0.5',
+    );
+  });
 });
