@@ -818,7 +818,7 @@ export const backupRoutes: FastifyPluginAsync = async (fastify) => {
       }
 
       // Ensure backup directory exists if writing safety snapshot
-      await fsPromises.mkdir(backupDir, { recursive: true });
+      await fsPromises.mkdir(backupDir, { recursive: true, mode: 0o700 });
 
       // Pre-restore safety snapshot
       const safetyTimestamp = new Date().toISOString().replace(/[:.]/g, '-');

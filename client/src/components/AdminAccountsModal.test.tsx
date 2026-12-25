@@ -211,6 +211,7 @@ describe('AdminAccountsModal', () => {
     expect(screen.getByText('Keine E-Mail')).toBeInTheDocument();
 
     const editButtons = screen.getAllByRole('button', { name: /e-mail hinterlegen/i });
+    expect(editButtons[1]).toHaveClass('min-h-6', 'focus-ring');
     await user.click(editButtons[1]);
 
     const emailInput = screen.getByLabelText('Wiederherstellungs-E-Mail für maria');

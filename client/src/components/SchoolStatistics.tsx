@@ -1822,17 +1822,17 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
           </div>
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-          {['t0', 't1', 't2', 't3', 't4', 't5'].map((tile) => (
-            <Skeleton key={tile} className="h-20 rounded-2xl" />
+          {['t0', 't1', 't2', 't3', 't4', 't5'].map((key) => (
+            <Skeleton key={key} className="h-20 rounded-2xl" />
           ))}
         </div>
         <div className="surface-1 rounded-2xl overflow-hidden">
           <div className="px-4 py-3 border-b border-hairline">
             <Skeleton className="h-4 w-56" />
           </div>
-          {['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7'].map((row) => (
+          {['r0', 'r1', 'r2', 'r3', 'r4', 'r5', 'r6', 'r7'].map((key) => (
             <div
-              key={row}
+              key={key}
               className="flex items-center gap-3 px-4 py-3 border-b border-hairline last:border-b-0"
             >
               <Skeleton className="h-8 w-8 rounded-xl" />
@@ -2518,8 +2518,8 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                 <div className="segmented w-max">
                   {pupilFilterDefs.map((f) => (
                     <button
-                      type="button"
                       key={f.key}
+                      type="button"
                       className="segmented-item pressable focus-ring"
                       aria-pressed={pupilFilter === f.key}
                       onClick={() => setPupilFilter(f.key)}
@@ -2745,7 +2745,7 @@ export const SchoolStatistics: React.FC<SchoolStatisticsProps> = ({
                               <InfoPopover
                                 align="center"
                                 label={`${p.trend14d.delta > 0 ? `+${p.trend14d.delta}` : p.trend14d.delta} – 14-Tage-Trend Details: Negative Vorfälle (Gelb, Rot, Time-Out) — Letzte 14 Tage: ${p.trend14d.curr} · davor: ${p.trend14d.prev}`}
-                                triggerClassName={`inline-flex items-center gap-0.5 min-h-6 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
+                                triggerClassName={`inline-flex items-center gap-0.5 rounded-md px-1 py-0.5 text-2xs font-bold tabular ${
                                   p.trend14d.delta > 0
                                     ? 'text-critical'
                                     : p.trend14d.delta < 0

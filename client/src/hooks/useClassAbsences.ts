@@ -63,12 +63,6 @@ export function formatMinutesAsClock(minutes: number): string {
   return `${hh}:${mm}`;
 }
 
-export function formatAbsenceTime(value: string | number | null | undefined): string | null {
-  const minutes = parseAbsenceTimeToMinutes(value);
-  if (minutes === null) return null;
-  return formatMinutesAsClock(minutes);
-}
-
 function isIsoDateOnly(value: string | undefined): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
 }

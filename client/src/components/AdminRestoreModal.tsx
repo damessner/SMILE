@@ -385,10 +385,7 @@ export const AdminRestoreModal: React.FC<Props> = ({ onClose }) => {
                   <span>Backups werden geladen...</span>
                 </div>
               ) : loadError ? (
-                <StatusBanner
-                  tone="error"
-                  className="p-4 bg-red-950/50 border-red-800/60 text-critical"
-                >
+                <StatusBanner tone="error" className="p-4">
                   {loadError}
                 </StatusBanner>
               ) : backups.length === 0 ? (

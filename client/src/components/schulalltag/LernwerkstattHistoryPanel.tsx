@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { CheckCircle2, Clock, Download, Loader2, Trash2, TriangleAlert } from 'lucide-react';
 import type { TimeoutItem } from '../../app/hooks/useBehaviorData';
 import type { SchoolClass } from '../../types';
-import { escapeCsvCell } from '../../lib/csvExport';
 import {
   exportTimeoutHistoryCsv,
   getTimeoutHistory,
@@ -55,46 +54,6 @@ export function computeHistoryDateFrom(
   // Austrian school year starts on September 1.
   const startYear = now.getMonth() >= 8 ? now.getFullYear() : now.getFullYear() - 1;
   return `${startYear}-09-01`;
-}
-
-function formatDateTimeDe(iso?: string): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '';
-  return `${date.toLocaleDateString('de-AT')} ${date.toLocaleTimeString('de-AT', {
-    hour: '2-digit',
-    minute: '2-digit',
-  })}`;
-}
-
-/**
- * Builds a UTF-8 German-Excel-dialect CSV string (`;` delimiter, `\r\n` newlines)
- * with formula-injection protection via `escapeCsvCell`.
- */
-export function buildTimeoutHistoryCsv(items: TimeoutItem[]): string {
-  const header = [
-    'Schüler*in',
-    'Klasse',
-    'Art',
-    'Gesendet am',
-    'Gesendet von',
-    'Arbeitsauftrag / Notiz',
-    'Erledigt am',
-    'Erledigt von',
-    'Rückmeldung',
-  ];
-  const rows = items.map((h) => [
-    h.pupil_name,
-    h.class_name,
-    h.kind === 'cooldown' ? 'Cool-Down' : 'Time-Out',
-    formatDateTimeDe(h.sent_at),
-    h.sent_by_short,
-    h.task_assignment,
-    h.resolved_at ? formatDateTimeDe(h.resolved_at) : '',
-    h.resolved_by_short ?? '',
-    h.resolution_note ?? '',
-  ]);
-  return [header, ...rows].map((row) => row.map(escapeCsvCell).join(';')).join('\r\n');
 }
 
 function normalizeHistoryPage(

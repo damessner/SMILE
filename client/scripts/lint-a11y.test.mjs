@@ -590,6 +590,91 @@ describe('lint-a11y WCAG 2.5.8 target size rules', () => {
     assert.match(violations[0], /sub-24px width \(w-5\)/);
     assert.match(violations[1], /sub-24px width \(w-\[22px\]\)/);
   });
+
+  it('flags <button> elements with text-xs paired with py-0 or py-0.5 without min-h-6, while allowing min-h-6 and non-compact wrapped buttons', () => {
+    const code = `
+      export function TextXsCompactButtons() {
+        return (
+          <div>
+            <button type="button" className="focus-ring px-2 py-0.5 text-xs font-semibold">
+              E-Mail ändern
+            </button>
+            <button type="button" className="px-2 py-0 text-xs rounded-md">
+              Kompakt
+            </button>
+            <button type="button" className="min-h-6 px-2 py-0.5 text-xs rounded-md">
+              Sicher
+            </button>
+            <button type="button" className="inline-flex items-center gap-1.5 rounded-lg px-1 py-0.5 text-left">
+              <span className="px-1.5 py-0.5 text-2xs">1. Jg.</span>
+            </button>
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'TextXsCompactButtons.tsx');
+    assert.equal(violations.length, 2);
+    assert.match(violations[0], /text-xs paired with py-0\.5 without min-h-6/);
+    assert.match(violations[1], /text-xs paired with py-0 without min-h-6/);
+  });
+
+  it('flags <InfoPopover> triggerClassName with explicit sub-24px overrides while allowing compact default triggers', () => {
+    const code = `
+      export function PopoverTriggers() {
+        return (
+          <div>
+            <InfoPopover
+              label="Gültig"
+              triggerClassName="px-2 py-0.5 rounded-lg text-2xs font-bold"
+              trigger="Stufe +1"
+            >
+              Details
+            </InfoPopover>
+            <InfoPopover
+              label="Gültig groß"
+              triggerClassName="min-h-8 min-w-8 px-2 py-0.5 text-xs"
+              trigger="Rückstufung"
+            >
+              Details
+            </InfoPopover>
+            <InfoPopover
+              label="Zu niedrig"
+              triggerClassName="h-5 px-2 text-2xs"
+              trigger="Kurz"
+            >
+              Details
+            </InfoPopover>
+            <InfoPopover
+              label="Min-Height Override"
+              triggerClassName="min-h-0 px-2 py-0.5 text-2xs"
+              trigger="Reset"
+            >
+              Details
+            </InfoPopover>
+            <InfoPopover
+              label="Self-closing Override"
+              triggerClassName="w-4 h-4 min-w-0 min-h-auto"
+              trigger="Winzig"
+            />
+          </div>
+        );
+      }
+    `;
+    const violations = lintSourceText(code, 'PopoverTriggers.tsx');
+    assert.equal(violations.length, 3);
+    assert.match(
+      violations[0],
+      /<InfoPopover> violates 24x24px target size minimum.*sub-24px height override \(h-5\) in triggerClassName/,
+    );
+    assert.match(
+      violations[1],
+      /<InfoPopover> violates 24x24px target size minimum.*sub-24px min-height override \(min-h-0\) in triggerClassName/,
+    );
+    assert.match(
+      violations[2],
+      /<InfoPopover> violates 24x24px target size minimum.*sub-24px width override \(w-4\).*sub-24px height override \(h-4\).*sub-24px min-width override \(min-w-0\).*sub-24px min-height override \(min-h-auto\)/,
+    );
+  });
 });
 
 describe('lint-a11y hover-only disclosure guardrails', () => {
