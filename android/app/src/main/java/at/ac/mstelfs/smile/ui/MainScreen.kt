@@ -547,17 +547,25 @@ fun MainScreen(api: ApiClient, user: User) {
 
     if (showOutboxSheet) {
         ModalBottomSheet(
-            onDismissRequest = { showOutboxSheet = false },
+            onDismissRequest = {
+                api.outbox.commitPendingDiscard()
+                showOutboxSheet = false
+            },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = SmileSurfaceCard,
         ) {
             OfflineOutboxSheetContent(
                 snapshot = outboxSnapshot,
-                onClose = { showOutboxSheet = false },
+                onClose = {
+                    api.outbox.commitPendingDiscard()
+                    showOutboxSheet = false
+                },
                 onRetryEntry = { id -> scope.launch { api.outbox.retryEntry(id) } },
-                onDiscardEntry = { id -> api.outbox.remove(id) },
+                onDiscardEntry = { id -> api.outbox.discardWithUndo(id) },
                 onSendAll = { scope.launch { api.outbox.retryAll() } },
                 onClearFailed = { api.outbox.clearFailed() },
+                onUndoDiscard = { api.outbox.undoPendingDiscard() },
+                onCommitPendingDiscard = { api.outbox.commitPendingDiscard() },
             )
         }
     }

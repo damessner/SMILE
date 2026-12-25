@@ -8,6 +8,7 @@ import {
 } from './networkErrors';
 
 export const OUTBOX_REPLAYED_EVENT = 'smile-outbox-replayed';
+export const OUTBOX_UNDO_WINDOW_MS = 7000;
 
 export type OutboxMutationKind =
   | 'card'
@@ -349,6 +350,11 @@ export class OfflineOutboxService {
   private storageMode: OutboxStorageMode = 'memory';
   private dbPromise: Promise<IDBDatabase | null> | null = null;
   private persistenceQueue: Promise<void> = Promise.resolve();
+  private pendingDiscard: {
+    entry: OutboxEntry;
+    originalIndex: number;
+    timer: ReturnType<typeof setTimeout> | null;
+  } | null = null;
   private snapshot: OutboxSnapshot = {
     entries: [],
     pendingCount: 0,
@@ -361,6 +367,7 @@ export class OfflineOutboxService {
   constructor() {
     if (typeof window !== 'undefined') {
       window.addEventListener(SESSION_EXPIRED_EVENT, this.handleSessionExpired);
+      window.addEventListener('pagehide', this.handlePageHide);
     }
   }
 
@@ -368,9 +375,15 @@ export class OfflineOutboxService {
     this.clear();
   };
 
+  private handlePageHide = () => {
+    this.commitPendingDiscard();
+  };
+
   dispose(): void {
+    this.commitPendingDiscard();
     if (typeof window !== 'undefined') {
       window.removeEventListener(SESSION_EXPIRED_EVENT, this.handleSessionExpired);
+      window.removeEventListener('pagehide', this.handlePageHide);
     }
   }
 
@@ -501,6 +514,7 @@ export class OfflineOutboxService {
    * Passing `null` clears all persisted and in-memory entries.
    */
   async activateUser(userId: string | null): Promise<void> {
+    this.commitPendingDiscard();
     if (!userId) {
       this.activeUserId = null;
       this.clear();
@@ -604,6 +618,10 @@ export class OfflineOutboxService {
   }
 
   remove(id: string): boolean {
+    if (this.pendingDiscard?.entry.id === id) {
+      this.commitPendingDiscard();
+      return true;
+    }
     const idx = this.entries.findIndex((e) => e.id === id);
     if (idx === -1) return false;
     this.entries.splice(idx, 1);
@@ -612,7 +630,90 @@ export class OfflineOutboxService {
     return true;
   }
 
+  /**
+   * Soft-deletes a single entry from the active queue immediately (hiding it from UI
+   * and pausing auto-flush for it) and commits permanent removal from local storage
+   * after `undoWindowMs` unless restored via `undoDiscard()`.
+   */
+  softRemove(
+    id: string,
+    undoWindowMs = OUTBOX_UNDO_WINDOW_MS,
+    onCommit?: (entry: OutboxEntry) => void,
+  ): OutboxEntry | null {
+    if (this.pendingDiscard) {
+      this.commitPendingDiscard();
+    }
+    const idx = this.entries.findIndex((e) => e.id === id);
+    if (idx === -1) return null;
+    const target = this.entries[idx];
+    if (!target || target.status === 'sending') return null;
+
+    this.entries.splice(idx, 1);
+    const entryCopy: OutboxEntry = { ...target };
+    const timer = setTimeout(() => {
+      if (this.pendingDiscard?.entry.id === entryCopy.id) {
+        this.commitPendingDiscard();
+        onCommit?.(entryCopy);
+      }
+    }, Math.max(0, undoWindowMs));
+
+    this.pendingDiscard = {
+      entry: entryCopy,
+      originalIndex: idx,
+      timer,
+    };
+    this.emit();
+    return { ...entryCopy };
+  }
+
+  /** Restores the currently soft-deleted entry to its chronological position and persists it. */
+  undoDiscard(id?: string): OutboxEntry | null {
+    const pending = this.pendingDiscard;
+    if (!pending) return null;
+    if (id !== undefined && pending.entry.id !== id) return null;
+
+    if (pending.timer !== null) {
+      clearTimeout(pending.timer);
+    }
+    this.pendingDiscard = null;
+
+    if (this.activeUserId !== null && pending.entry.userId !== this.activeUserId) {
+      return null;
+    }
+
+    const entry = pending.entry;
+    if (!this.entries.some((e) => e.id === entry.id)) {
+      const firstSameOrAfter = this.entries.findIndex((e) => e.createdAt >= entry.createdAt);
+      const firstStrictlyAfter = this.entries.findIndex((e) => e.createdAt > entry.createdAt);
+      const minIdx = firstSameOrAfter === -1 ? this.entries.length : firstSameOrAfter;
+      const maxIdx = firstStrictlyAfter === -1 ? this.entries.length : firstStrictlyAfter;
+      const insertAt = Math.min(Math.max(pending.originalIndex, minIdx), maxIdx);
+      this.entries.splice(insertAt, 0, entry);
+    }
+
+    this.emit();
+    this.persistPut(entry);
+    return { ...entry };
+  }
+
+  /** Permanently commits any pending soft-deleted entry to local storage. */
+  commitPendingDiscard(): OutboxEntry | null {
+    const pending = this.pendingDiscard;
+    if (!pending) return null;
+    if (pending.timer !== null) {
+      clearTimeout(pending.timer);
+    }
+    this.pendingDiscard = null;
+    this.persistDelete(pending.entry.id);
+    return { ...pending.entry };
+  }
+
+  getPendingDiscard(): OutboxEntry | null {
+    return this.pendingDiscard ? { ...this.pendingDiscard.entry } : null;
+  }
+
   clearFailed(): number {
+    this.commitPendingDiscard();
     const failedIds = this.entries.filter((e) => e.status === 'failed').map((e) => e.id);
     if (failedIds.length === 0) return 0;
     const failedSet = new Set(failedIds);
@@ -625,6 +726,10 @@ export class OfflineOutboxService {
   }
 
   clear(): void {
+    if (this.pendingDiscard?.timer != null) {
+      clearTimeout(this.pendingDiscard.timer);
+    }
+    this.pendingDiscard = null;
     this.entries = [];
     this.emit();
     this.persistClearAll();

@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -33,13 +35,24 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import at.ac.mstelfs.smile.data.OutboxEntry
 import at.ac.mstelfs.smile.data.OutboxEntryStatus
 import at.ac.mstelfs.smile.data.OutboxMutationKind
@@ -122,7 +135,25 @@ fun OfflineOutboxSheetContent(
     onDiscardEntry: (String) -> Unit,
     onSendAll: () -> Unit,
     onClearFailed: () -> Unit,
+    onUndoDiscard: () -> Unit = {},
+    onCommitPendingDiscard: () -> Unit = {},
 ) {
+    var showClearFailedDialog by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                onCommitPendingDiscard()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            onCommitPendingDiscard()
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -224,6 +255,72 @@ fun OfflineOutboxSheetContent(
             }
         }
 
+        // Undo Banner for soft-deleted single entry
+        snapshot.pendingDiscard?.let { discarded ->
+            val undoMessage = if (discarded.label.isNotBlank()) {
+                "Eintrag verworfen: ${discarded.label}"
+            } else {
+                "Eintrag verworfen"
+            }
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                shape = RoundedCornerShape(12.dp),
+                color = SmileSurfaceRow,
+                border = BorderStroke(1.dp, OutboxBorder.copy(alpha = 0.75f)),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Undo,
+                        contentDescription = null,
+                        tint = OutboxTextMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Text(
+                        text = undoMessage,
+                        color = OutboxTextPrimary,
+                        fontSize = 13.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = onUndoDiscard,
+                        shape = CircleShape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = OutboxAmberContainer,
+                            contentColor = OutboxOnAmberContainer,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "Rückgängig",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                        )
+                    }
+                    IconButton(
+                        onClick = onCommitPendingDiscard,
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Meldung schließen",
+                            tint = OutboxTextMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+        }
+
         // Sticky Footer
         HorizontalDivider(color = OutboxBorder.copy(alpha = 0.45f))
         Column(
@@ -255,7 +352,7 @@ fun OfflineOutboxSheetContent(
 
             if (snapshot.failedCount > 0) {
                 TextButton(
-                    onClick = onClearFailed,
+                    onClick = { showClearFailedDialog = true },
                     enabled = !snapshot.isFlushing,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
@@ -269,6 +366,62 @@ fun OfflineOutboxSheetContent(
                 }
             }
         }
+    }
+
+    if (showClearFailedDialog && snapshot.failedCount > 0) {
+        val count = snapshot.failedCount
+        val cancelFocusRequester = remember { FocusRequester() }
+        LaunchedEffect(Unit) {
+            cancelFocusRequester.requestFocus()
+        }
+        AlertDialog(
+            onDismissRequest = { showClearFailedDialog = false },
+            containerColor = SmileSurfaceCard,
+            title = {
+                Text(
+                    text = if (count == 1) {
+                        "1 fehlgeschlagenen Eintrag entfernen?"
+                    } else {
+                        "$count fehlgeschlagene Einträge entfernen?"
+                    },
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                )
+            },
+            text = {
+                Text(
+                    text = if (count == 1) {
+                        "Dieser fehlgeschlagene Eintrag wird dauerhaft aus der lokalen Warteschlange entfernt und kann nicht wiederhergestellt werden."
+                    } else {
+                        "Alle $count fehlgeschlagenen Einträge werden dauerhaft aus der lokalen Warteschlange entfernt und können nicht wiederhergestellt werden."
+                    },
+                    color = Color.White.copy(alpha = 0.8f),
+                    fontSize = 13.sp,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showClearFailedDialog = false
+                        onClearFailed()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = OutboxErrorContainer,
+                        contentColor = OutboxOnErrorContainer,
+                    ),
+                ) {
+                    Text("Entfernen", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearFailedDialog = false },
+                    modifier = Modifier.focusRequester(cancelFocusRequester),
+                ) {
+                    Text("Abbrechen")
+                }
+            },
+        )
     }
 }
 

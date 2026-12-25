@@ -263,4 +263,66 @@ final class OfflineOutboxStoreTests: XCTestCase {
         )
         XCTAssertNil(reqWithoutKey.value(forHTTPHeaderField: "Idempotency-Key"))
     }
+
+    func testDiscardWithUndoRestoresChronologicalPositionAndPreservesError() async throws {
+        let url = makeTempURL()
+        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Karte 1")
+        store.enqueue(kind: .note, method: "PUT", path: "/cards/c1/note", bodyData: nil, label: "Notiz 2")
+        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Karte 3")
+
+        let firstId = store.entries[0].id
+        let secondId = store.entries[1].id
+        let thirdId = store.entries[2].id
+
+        store.executor = { entry in
+            if entry.id == firstId { return .clientError("Fehlgeschlagen 1") }
+            if entry.id == secondId { return .clientError("Validierungsfehler") }
+            return .networkError("Offline")
+        }
+        await store.flush()
+        XCTAssertEqual(store.entries.map(\.id), [firstId, secondId, thirdId])
+
+        // Soft-delete middle entry -> hidden immediately and skipped during flush
+        let discarded = store.discardWithUndo(id: secondId, undoWindow: 7.0)
+        XCTAssertEqual(discarded?.id, secondId)
+        XCTAssertEqual(store.pendingDiscard?.id, secondId)
+        XCTAssertEqual(store.entries.map(\.id), [firstId, thirdId])
+
+        // Restore via undo -> returns to middle with failed status & lastError intact
+        let restored = store.undoPendingDiscard()
+        XCTAssertEqual(restored?.id, secondId)
+        XCTAssertNil(store.pendingDiscard)
+        XCTAssertEqual(store.entries.map(\.id), [firstId, secondId, thirdId])
+        XCTAssertEqual(store.entries[1].status, .failed)
+        XCTAssertEqual(store.entries[1].lastError, "Validierungsfehler")
+
+        // Verify persisted on disk
+        let reloaded = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        XCTAssertEqual(reloaded.entries.map(\.id), [firstId, secondId, thirdId])
+        XCTAssertEqual(reloaded.entries[1].lastError, "Validierungsfehler")
+    }
+
+    func testSecondDiscardCommitsFirstAndExpiryCommitsDeletion() async throws {
+        let url = makeTempURL()
+        let store = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Eintrag 1")
+        store.enqueue(kind: .card, method: "POST", path: "/cards", bodyData: nil, label: "Eintrag 2")
+        let firstId = store.entries[0].id
+        let secondId = store.entries[1].id
+
+        // Soft-delete first, then replace with second -> first is permanently committed
+        XCTAssertNotNil(store.discardWithUndo(id: firstId, undoWindow: 7.0))
+        XCTAssertNotNil(store.discardWithUndo(id: secondId, undoWindow: 0.05))
+        XCTAssertEqual(store.pendingDiscard?.id, secondId)
+
+        // Wait for short undo window to expire
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertNil(store.pendingDiscard)
+        XCTAssertNil(store.undoPendingDiscard())
+        XCTAssertEqual(store.totalCount, 0)
+
+        let reloaded = OfflineOutboxStore(fileURL: url, enableNetworkMonitoring: false)
+        XCTAssertEqual(reloaded.totalCount, 0)
+    }
 }

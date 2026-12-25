@@ -5,6 +5,7 @@ import { useNetworkStatus } from './hooks/useNetworkStatus';
 import {
   offlineOutbox,
   OUTBOX_REPLAYED_EVENT,
+  OUTBOX_UNDO_WINDOW_MS,
   useOfflineOutbox,
   type OutboxReplayedEventDetail,
 } from './services/offlineOutbox';
@@ -74,6 +75,7 @@ export function App() {
   const [classSelectVersion, setClassSelectVersion] = useState(0);
   const [outboxDrawerOpen, setOutboxDrawerOpen] = useState(false);
   const [webUntisDrawerOpen, setWebUntisDrawerOpen] = useState(false);
+  const outboxUndoToastIdRef = useRef<number | null>(null);
   const modals = useAppModals();
   const { conferenceModalOpen } = modals;
 
@@ -272,6 +274,61 @@ export function App() {
     });
     handleOutboxFlushResult(result);
   }, [live.classRoundLocks, handleOutboxFlushResult]);
+
+  const dismissOutboxUndoToast = useCallback(() => {
+    if (outboxUndoToastIdRef.current !== null) {
+      toast.dismiss(outboxUndoToastIdRef.current);
+      outboxUndoToastIdRef.current = null;
+    }
+  }, [toast]);
+
+  const handleCloseOutboxDrawer = useCallback(() => {
+    offlineOutbox.commitPendingDiscard();
+    dismissOutboxUndoToast();
+    setOutboxDrawerOpen(false);
+  }, [dismissOutboxUndoToast]);
+
+  const handleDiscardOutboxEntry = useCallback(
+    (id: string) => {
+      dismissOutboxUndoToast();
+      let toastId: number | null = null;
+      const discarded = offlineOutbox.softRemove(id, OUTBOX_UNDO_WINDOW_MS, () => {
+        if (toastId !== null && outboxUndoToastIdRef.current === toastId) {
+          toast.dismiss(toastId);
+          outboxUndoToastIdRef.current = null;
+        }
+      });
+      if (!discarded) return;
+
+      const message = discarded.label
+        ? `Eintrag verworfen: ${discarded.label}`
+        : 'Eintrag verworfen.';
+      toastId = toast.withAction(message, {
+        label: 'Rückgängig',
+        icon: 'undo',
+        onClick: () => {
+          offlineOutbox.undoDiscard(discarded.id);
+          if (outboxUndoToastIdRef.current === toastId) {
+            outboxUndoToastIdRef.current = null;
+          }
+        },
+      });
+      outboxUndoToastIdRef.current = toastId;
+    },
+    [dismissOutboxUndoToast, toast],
+  );
+
+  const handleClearFailedOutbox = useCallback(() => {
+    dismissOutboxUndoToast();
+    offlineOutbox.clearFailed();
+  }, [dismissOutboxUndoToast]);
+
+  useEffect(() => {
+    return () => {
+      offlineOutbox.commitPendingDiscard();
+      dismissOutboxUndoToast();
+    };
+  }, [dismissOutboxUndoToast]);
 
   useEffect(() => {
     if (isOnline && outbox.pendingCount > 0) {
@@ -626,25 +683,21 @@ export function App() {
 
       <ChunkErrorBoundary
         variant="modal"
-        onClose={() => setOutboxDrawerOpen(false)}
+        onClose={handleCloseOutboxDrawer}
         resetKeys={[outboxDrawerOpen]}
       >
-        <Suspense fallback={<ModalLoadingFallback onCancel={() => setOutboxDrawerOpen(false)} />}>
+        <Suspense fallback={<ModalLoadingFallback onCancel={handleCloseOutboxDrawer} />}>
           {outboxDrawerOpen && (
             <OfflineOutboxDrawer
               isOpen={outboxDrawerOpen}
               entries={outbox.entries}
               isOnline={isOnline}
               isFlushing={outbox.isFlushing}
-              onClose={() => setOutboxDrawerOpen(false)}
+              onClose={handleCloseOutboxDrawer}
               onRetryEntry={(id) => void handleRetryOutboxEntry(id)}
-              onDiscardEntry={(id) => {
-                offlineOutbox.remove(id);
-              }}
+              onDiscardEntry={handleDiscardOutboxEntry}
               onSendAll={() => void handleSendAllOutbox()}
-              onClearFailed={() => {
-                offlineOutbox.clearFailed();
-              }}
+              onClearFailed={handleClearFailedOutbox}
             />
           )}
         </Suspense>

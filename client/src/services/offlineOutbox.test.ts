@@ -438,4 +438,147 @@ describe('offlineOutbox', () => {
     expect(offlineOutbox.getPendingCount()).toBe(2);
     expect(offlineOutbox.getFailedCount()).toBe(0);
   });
+
+  it('soft-deletes a single entry, pauses flush for it, and restores it chronologically with status and lastError on undo', async () => {
+    vi.useFakeTimers();
+    try {
+      setNavigatorOnline(false);
+      const e1 = offlineOutbox.enqueue({
+        kind: 'card',
+        label: 'Karte 1',
+        classId: 1,
+        path: '/cards',
+        payload: { pupilId: 1, classId: 1, cardType: 'green' },
+      });
+      vi.advanceTimersByTime(10);
+      const e2 = offlineOutbox.enqueue({
+        kind: 'note',
+        label: 'Notiz 2',
+        classId: 1,
+        path: '/cards/c1/note',
+        payload: { cardId: 'c1', note: 'Wichtige Notiz' },
+      });
+      vi.advanceTimersByTime(10);
+      const e3 = offlineOutbox.enqueue({
+        kind: 'card',
+        label: 'Karte 3',
+        classId: 1,
+        path: '/cards',
+        payload: { pupilId: 3, classId: 1, cardType: 'yellow' },
+      });
+
+      // Turn e2 into a failed entry with a lastError to verify status + lastError preservation.
+      setNavigatorOnline(true);
+      apiJsonMock.mockRejectedValueOnce(new TypeError('Offline'));
+      // Instead, fail e2 directly by mocking first succeeds, second fails with 400, third stays pending on network error.
+      apiJsonMock.mockReset();
+      apiJsonMock
+        .mockResolvedValueOnce({ ok: true })
+        .mockRejectedValueOnce(Object.assign(new Error('Validierungsfehler'), { status: 400 }))
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await offlineOutbox.flush();
+      expect(offlineOutbox.getEntries().map((e) => [e.id, e.status])).toEqual([
+        [e2.id, 'failed'],
+        [e3.id, 'pending'],
+      ]);
+      expect(e1.id).toBeTruthy();
+
+      // Soft-delete e2 (failed) -> immediately hidden from list and not flushed
+      const discarded = offlineOutbox.softRemove(e2.id, 7000);
+      expect(discarded?.id).toBe(e2.id);
+      expect(offlineOutbox.getEntries().map((e) => e.id)).toEqual([e3.id]);
+      expect(offlineOutbox.getPendingDiscard()?.id).toBe(e2.id);
+
+      // Flush while e2 is soft-deleted -> only e3 is attempted
+      apiJsonMock.mockReset();
+      apiJsonMock.mockRejectedValueOnce(new TypeError('Still offline'));
+      await offlineOutbox.flush();
+      expect(apiJsonMock).toHaveBeenCalledTimes(1);
+      expect(apiJsonMock.mock.calls[0]?.[0]).toBe('/cards');
+
+      // Undo before 7s expires -> e2 returns before e3 with original status & lastError
+      const restored = offlineOutbox.undoDiscard(e2.id);
+      expect(restored?.id).toBe(e2.id);
+      expect(offlineOutbox.getPendingDiscard()).toBeNull();
+      expect(offlineOutbox.getEntries().map((e) => e.id)).toEqual([e2.id, e3.id]);
+      expect(offlineOutbox.getEntries()[0]?.status).toBe('failed');
+      expect(offlineOutbox.getEntries()[0]?.lastError).toBe('Validierungsfehler');
+
+      // Verify restored entry is persisted across reload
+      await offlineOutbox.waitForPersistence();
+      const reloaded = new OfflineOutboxService();
+      try {
+        await reloaded.activateUser('teacher-1');
+        expect(reloaded.getEntries().map((e) => e.id)).toEqual([e2.id, e3.id]);
+        expect(reloaded.getEntries()[0]?.status).toBe('failed');
+        expect(reloaded.getEntries()[0]?.lastError).toBe('Validierungsfehler');
+      } finally {
+        reloaded.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('commits permanent deletion after the 7 second window expires, on commitPendingDiscard, or when replaced by a second discard', async () => {
+    vi.useFakeTimers();
+    try {
+      setNavigatorOnline(false);
+      const e1 = offlineOutbox.enqueue({
+        kind: 'card',
+        label: 'Eintrag 1',
+        classId: 1,
+        path: '/cards',
+        payload: { pupilId: 1, classId: 1, cardType: 'green' },
+      });
+      vi.advanceTimersByTime(10);
+      const e2 = offlineOutbox.enqueue({
+        kind: 'card',
+        label: 'Eintrag 2',
+        classId: 1,
+        path: '/cards',
+        payload: { pupilId: 2, classId: 1, cardType: 'yellow' },
+      });
+      vi.advanceTimersByTime(10);
+      const e3 = offlineOutbox.enqueue({
+        kind: 'card',
+        label: 'Eintrag 3',
+        classId: 1,
+        path: '/cards',
+        payload: { pupilId: 3, classId: 1, cardType: 'green' },
+      });
+      await offlineOutbox.waitForPersistence();
+
+      // Soft-delete e1, then immediately soft-delete e2 -> e1 commits permanently, e2 becomes pendingDiscard
+      offlineOutbox.softRemove(e1.id, 7000);
+      const onCommitE2 = vi.fn();
+      offlineOutbox.softRemove(e2.id, 7000, onCommitE2);
+
+      // Cannot undo e1 anymore
+      expect(offlineOutbox.undoDiscard(e1.id)).toBeNull();
+      expect(offlineOutbox.getPendingDiscard()?.id).toBe(e2.id);
+
+      // Advance 7s -> e2 commits permanently
+      vi.advanceTimersByTime(7000);
+      expect(onCommitE2).toHaveBeenCalledTimes(1);
+      expect(offlineOutbox.getPendingDiscard()).toBeNull();
+      expect(offlineOutbox.undoDiscard(e2.id)).toBeNull();
+
+      // Soft-delete e3 and commit explicitly (simulating drawer close)
+      offlineOutbox.softRemove(e3.id, 7000);
+      offlineOutbox.commitPendingDiscard();
+      expect(offlineOutbox.getPendingDiscard()).toBeNull();
+
+      await offlineOutbox.waitForPersistence();
+      const reloaded = new OfflineOutboxService();
+      try {
+        await reloaded.activateUser('teacher-1');
+        expect(reloaded.getEntries()).toEqual([]);
+      } finally {
+        reloaded.dispose();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

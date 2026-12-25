@@ -3,6 +3,8 @@ import SwiftUI
 struct OfflineOutboxSheetView: View {
     @ObservedObject var outbox: OfflineOutboxStore
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var showClearFailedConfirmation = false
 
     private let surfaceBackground = Color(red: 0.075, green: 0.106, blue: 0.180)
     private let cardBackground = Color(red: 0.090, green: 0.122, blue: 0.200)
@@ -92,6 +94,14 @@ struct OfflineOutboxSheetView: View {
                 }
             }
 
+            // Undo Banner for soft-deleted single entry
+            if let discarded = outbox.pendingDiscard {
+                undoBanner(for: discarded)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 10)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+
             // Sticky Footer
             Divider().overlay(borderColor.opacity(0.45))
             VStack(spacing: 8) {
@@ -113,7 +123,7 @@ struct OfflineOutboxSheetView: View {
 
                 if outbox.failedCount > 0 {
                     Button {
-                        outbox.clearFailed()
+                        showClearFailedConfirmation = true
                     } label: {
                         Text("Fehlgeschlagene entfernen")
                             .font(.caption.weight(.semibold))
@@ -130,10 +140,88 @@ struct OfflineOutboxSheetView: View {
             .padding(.bottom, 20)
             .background(surfaceBackground)
         }
+        .animation(.easeOut(duration: 0.2), value: outbox.pendingDiscard?.id)
         .background(surfaceBackground.ignoresSafeArea())
         .presentationDetents([.large])
         .presentationDragIndicator(.visible)
         .preferredColorScheme(.dark)
+        .onDisappear {
+            outbox.commitPendingDiscard()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase != .active {
+                outbox.commitPendingDiscard()
+            }
+        }
+        .confirmationDialog(
+            outbox.failedCount == 1
+                ? "1 fehlgeschlagenen Eintrag entfernen?"
+                : "\(outbox.failedCount) fehlgeschlagene Einträge entfernen?",
+            isPresented: $showClearFailedConfirmation,
+            titleVisibility: .visible
+        ) {
+            Button("Entfernen", role: .destructive) {
+                outbox.clearFailed()
+            }
+            Button("Abbrechen", role: .cancel) {}
+        } message: {
+            Text(
+                outbox.failedCount == 1
+                    ? "Dieser fehlgeschlagene Eintrag wird dauerhaft aus der lokalen Warteschlange entfernt und kann nicht wiederhergestellt werden."
+                    : "Alle \(outbox.failedCount) fehlgeschlagenen Einträge werden dauerhaft aus der lokalen Warteschlange entfernt und können nicht wiederhergestellt werden."
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func undoBanner(for entry: OutboxEntry) -> some View {
+        let message = entry.label.isEmpty
+            ? "Eintrag verworfen"
+            : "Eintrag verworfen: \(entry.label)"
+
+        HStack(spacing: 10) {
+            Image(systemName: "arrow.uturn.backward")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(textMuted)
+                .accessibilityHidden(true)
+
+            Text(message)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(textPrimary)
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Button {
+                outbox.undoPendingDiscard()
+            } label: {
+                Text("Rückgängig")
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(onAmberContainer)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(amberContainer, in: Capsule())
+            }
+            .buttonStyle(.plain)
+
+            Button {
+                outbox.commitPendingDiscard()
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(textMuted)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Meldung schließen")
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .background(cardBackground, in: RoundedRectangle(cornerRadius: 12))
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(borderColor.opacity(0.75), lineWidth: 1)
+        )
+        .accessibilityElement(children: .contain)
     }
 
     @ViewBuilder
@@ -161,7 +249,7 @@ struct OfflineOutboxSheetView: View {
                         .foregroundStyle(errorRed)
                 } else {
                     Button {
-                        outbox.remove(id: entry.id)
+                        outbox.discardWithUndo(id: entry.id)
                     } label: {
                         Image(systemName: "trash")
                             .font(.system(size: 14, weight: .medium))
@@ -215,7 +303,7 @@ struct OfflineOutboxSheetView: View {
                     .disabled(!outbox.isOnline || outbox.isFlushing)
 
                     Button {
-                        outbox.remove(id: entry.id)
+                        outbox.discardWithUndo(id: entry.id)
                     } label: {
                         Text("Verwerfen")
                             .font(.caption.weight(.semibold))
