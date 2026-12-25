@@ -10,6 +10,7 @@ import type { BeobachtungsGridProps } from '../../components/beobachtungsGrid/ty
 import { Schulalltag } from '../../components/Schulalltag';
 import type { AppModals } from '../hooks/useAppModals';
 import type { UseBehaviorDataResult } from '../hooks/useBehaviorData';
+import type { UseWebUntisOutboxResult } from '../hooks/useWebUntisOutbox';
 import type { TimetableSnapshot } from '../helpers';
 import type { RefreshCoordinator } from '../refreshCoordinator';
 import type { AppTab } from '../types';
@@ -48,6 +49,7 @@ export interface MainContentProps {
   timetableSnapshot?: TimetableSnapshot | null;
   behaviorData?: UseBehaviorDataResult;
   refreshCoordinator?: RefreshCoordinator;
+  webUntis?: UseWebUntisOutboxResult;
   ratingPupilId: number | null;
   isLockedByConference: boolean;
   isLiveConnected?: boolean;
@@ -88,6 +90,7 @@ export function MainContent({
   timetableSnapshot,
   behaviorData,
   refreshCoordinator,
+  webUntis,
   ratingPupilId,
   isLockedByConference,
   isLiveConnected,
@@ -162,6 +165,7 @@ export function MainContent({
             onSelectClass={onSelectClass}
             currentUser={currentUser}
             pupils={pupils}
+            webUntis={webUntis}
           />
         </Suspense>
       </ChunkErrorBoundary>
